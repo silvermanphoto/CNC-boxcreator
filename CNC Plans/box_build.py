@@ -27,7 +27,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.51"
+APP_VERSION = "1.52"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -350,12 +350,23 @@ def next_version(out_path):
     return max(existing) + 1 if existing else 1
 
 
+def mac_label_command(filepath, color_idx):
+    """The command that gives a file a Finder color label. The path and the color travel
+    as arguments, never as script text, so no folder name can alter the script (CNC-42)."""
+    return ['osascript',
+            '-e', 'on run argv',
+            '-e', 'set theFile to (POSIX file (item 1 of argv)) as alias',
+            '-e', 'tell application "Finder" to set label index of theFile to ((item 2 of argv) as integer)',
+            '-e', 'end run',
+            str(filepath), str(int(color_idx))]
+
+
 def set_mac_label(filepath, color_idx):
-    """Give a file a Finder color label (6 = green). Does nothing where Finder is absent."""
+    """Give a file a Finder color label (6 = green). The label is a convenience: where
+    Finder is absent, slow or not permitted, the file is simply left unlabeled."""
     try:
-        cmd = ['osascript', '-e', f'tell application "Finder" to set label index of (POSIX file "{filepath}") to {str(color_idx)}']
-        subprocess.run(cmd, capture_output=True)
-    except:
+        subprocess.run(mac_label_command(filepath, color_idx), capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
         pass
 
 
@@ -377,7 +388,9 @@ def generate(config, warnings, out_path):
     inside out_path. Returns (version, folder, Build)."""
     version = next_version(out_path)
     out_dir = out_path / f"Box SVGs v{version}"
-    out_dir.mkdir(parents=True, exist_ok=True)
     build = build_all(config, version, warnings)
+    # The folder is made only once everything is built, so a run that fails leaves no
+    # empty folder behind and does not use up the number (CNC-35).
+    out_dir.mkdir(parents=True, exist_ok=True)
     write_output(out_dir, build, config)
     return version, out_dir, build

@@ -455,12 +455,7 @@ def generate_front_bezel_parts(version):
     perimeter_elements.append(create_svg_header(canvas_w, canvas_h, f"FRONT_BEZEL_PERIMETER"))
     path_d, _, _ = generate_perimeter_with_fingers("FRONT_BEZEL", width_in, height_in, finger_config)
     
-    # Validation
-    try:
-        validate_rail_edge_straightness(path_d, "FRONT_BEZEL_PERIMETER")
-    except ValueError as e:
-        print(f"Validation failed for FRONT_BEZEL: {e}")
-        # raise e
+    validate_rail_edge_straightness(path_d, "FRONT_BEZEL_PERIMETER")   # raises on a crooked edge
     perimeter_elements.append(create_path(path_d, COLOR_PERIMETER))
     perimeter_elements.append(create_svg_footer())
     files[f"FRONT_BEZEL_PERIMETER.v{version}.svg"] = "\n".join(perimeter_elements)
@@ -700,12 +695,7 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
 
     path_d, p_width, p_height = generate_perimeter_with_fingers(rail_name, rail_w_in, rail_h_in, finger_config)
     
-    # Validation
-    try:
-        validate_rail_edge_straightness(path_d, f"{rail_name}_PERIMETER")
-    except ValueError as e:
-        print(f"Validation failed for {rail_name}: {e}")
-        # raise e
+    validate_rail_edge_straightness(path_d, f"{rail_name}_PERIMETER")   # raises on a crooked edge
     
     canvas_w = p_width
     canvas_h = p_height
@@ -776,143 +766,139 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
     
     # BOTTOM HATCH LOGIC (January v1.27-v1.28 spec, with the July H7 lid fit kept)
     if rail_name == "BOTTOM_RAIL" and CONFIG.get('BOTTOM_HATCH_ENABLED', False):
-        try:
-            bh_w_mm = CONFIG.get('BOTTOM_HATCH_WIDTH', 0)
-            bh_x_pct = CONFIG.get('BOTTOM_HATCH_X_PCT', 50.0)
+        bh_w_mm = CONFIG.get('BOTTOM_HATCH_WIDTH', 0)
+        bh_x_pct = CONFIG.get('BOTTOM_HATCH_X_PCT', 50.0)
 
-            bh_w_in = convert_to_inches(bh_w_mm)
-            bh_h_in = BOTTOM_HATCH_HEIGHT_IN   # fixed since January v1.28 (no Height field)
+        bh_w_in = convert_to_inches(bh_w_mm)
+        bh_h_in = BOTTOM_HATCH_HEIGHT_IN   # fixed since January v1.28 (no Height field)
 
-            # Position: the centre is X% along the rail body (the box's inside width),
-            # measured from the inside face of the left side. `ax` is already that point:
-            # the corner fingers protrude to the LEFT of ax. January v1.27 also added one
-            # stock thickness here on the belief that ax was the finger tip; that would
-            # shift the hatch a second time and part it from the 3D preview, so the extra
-            # offset is not carried over.
-            center_x = rail_w_in * (bh_x_pct / 100.0)
+        # Position: the centre is X% along the rail body (the box's inside width),
+        # measured from the inside face of the left side. `ax` is already that point:
+        # the corner fingers protrude to the LEFT of ax. January v1.27 also added one
+        # stock thickness here on the belief that ax was the finger tip; that would
+        # shift the hatch a second time and part it from the 3D preview, so the extra
+        # offset is not carried over.
+        center_x = rail_w_in * (bh_x_pct / 100.0)
 
-            # Y Position: Centered in Depth (rail_h_in = Box Depth)
-            center_y = rail_h_in / 2.0
+        # Y Position: Centered in Depth (rail_h_in = Box Depth)
+        center_y = rail_h_in / 2.0
 
-            bx = ax + center_x - (bh_w_in / 2.0)
-            by = ay + center_y - (bh_h_in / 2.0)
+        bx = ax + center_x - (bh_w_in / 2.0)
+        by = ay + center_y - (bh_h_in / 2.0)
 
-            # Hatch Geometry
-            # 1. CUT on the rail: through opening, shelf (pocket) around it, and four screw
-            #    holes in the lip. Rail/Panel has "Opening"(Through) and "Shelf"(Pocket);
-            #    Lid has "Perimeter"(Outer) and "Rabbet"(Step).
-            gg_in = convert_to_inches(CONFIG.get('FIT_TOLERANCE', 0.5))  # H5 FIX: was GLUE_GAP (never set)
-            flange_w = BOTTOM_HATCH_FLANGE_IN
+        # Hatch Geometry
+        # 1. CUT on the rail: through opening, shelf (pocket) around it, and four screw
+        #    holes in the lip. Rail/Panel has "Opening"(Through) and "Shelf"(Pocket);
+        #    Lid has "Perimeter"(Outer) and "Rabbet"(Step).
+        gg_in = convert_to_inches(CONFIG.get('FIT_TOLERANCE', 0.5))  # H5 FIX: was GLUE_GAP (never set)
+        flange_w = BOTTOM_HATCH_FLANGE_IN
 
-            shelf_x = bx - flange_w
-            shelf_y = by - flange_w
-            shelf_w = bh_w_in + (2 * flange_w)
-            shelf_h = bh_h_in + (2 * flange_w)
+        shelf_x = bx - flange_w
+        shelf_y = by - flange_w
+        shelf_w = bh_w_in + (2 * flange_w)
+        shelf_h = bh_h_in + (2 * flange_w)
 
-            rail_r = BOTTOM_HATCH_RAIL_HOLE_DIA_IN / 2.0
-            lid_r = BOTTOM_HATCH_LID_HOLE_DIA_IN / 2.0
-            # Holes sit 1/4" in from the lip's outer edge to the hole's edge.
-            center_offset = BOTTOM_HATCH_HOLE_INSET_IN + rail_r
+        rail_r = BOTTOM_HATCH_RAIL_HOLE_DIA_IN / 2.0
+        lid_r = BOTTOM_HATCH_LID_HOLE_DIA_IN / 2.0
+        # Holes sit 1/4" in from the lip's outer edge to the hole's edge.
+        center_offset = BOTTOM_HATCH_HOLE_INSET_IN + rail_r
 
-            hatch_elements = []
-            hatch_elements.append(create_svg_header(canvas_w, canvas_h, f"{rail_name}_HATCH_CUT"))
-            # Order matters for the master routing: 0 opening (through), 1 shelf (pocket), then holes.
-            hatch_elements.append(create_rect(bx, by, bh_w_in, bh_h_in, COLOR_PERIMETER)) # Through
-            hatch_elements.append(create_rect(shelf_x, shelf_y, shelf_w, shelf_h, COLOR_RABBETS)) # Shelf
-            for hx, hy in ((shelf_x + center_offset, shelf_y + center_offset),
-                           (shelf_x + shelf_w - center_offset, shelf_y + center_offset),
-                           (shelf_x + center_offset, shelf_y + shelf_h - center_offset),
-                           (shelf_x + shelf_w - center_offset, shelf_y + shelf_h - center_offset)):
-                hatch_elements.append(create_circle(hx, hy, rail_r, COLOR_HOLES))
-            hatch_elements.append(create_svg_footer())
-            files[f"{rail_name}_HATCH_CUT.v{version}.svg"] = "\n".join(hatch_elements)
+        hatch_elements = []
+        hatch_elements.append(create_svg_header(canvas_w, canvas_h, f"{rail_name}_HATCH_CUT"))
+        # Order matters for the master routing: 0 opening (through), 1 shelf (pocket), then holes.
+        hatch_elements.append(create_rect(bx, by, bh_w_in, bh_h_in, COLOR_PERIMETER)) # Through
+        hatch_elements.append(create_rect(shelf_x, shelf_y, shelf_w, shelf_h, COLOR_RABBETS)) # Shelf
+        for hx, hy in ((shelf_x + center_offset, shelf_y + center_offset),
+                       (shelf_x + shelf_w - center_offset, shelf_y + center_offset),
+                       (shelf_x + center_offset, shelf_y + shelf_h - center_offset),
+                       (shelf_x + shelf_w - center_offset, shelf_y + shelf_h - center_offset)):
+            hatch_elements.append(create_circle(hx, hy, rail_r, COLOR_HOLES))
+        hatch_elements.append(create_svg_footer())
+        files[f"{rail_name}_HATCH_CUT.v{version}.svg"] = "\n".join(hatch_elements)
 
-            # 2. LID (Separate Part)
-            # H7 FIX: shrink the lid outer AND plug by the fit tolerance (gg_in) so the lid
-            # drops into the nominal shelf recess. Shelf/opening cut above stay nominal.
-            lid_w, lid_h = bottom_hatch_lid_size_in()   # = shelf size - gg_in
+        # 2. LID (Separate Part)
+        # H7 FIX: shrink the lid outer AND plug by the fit tolerance (gg_in) so the lid
+        # drops into the nominal shelf recess. Shelf/opening cut above stay nominal.
+        lid_w, lid_h = bottom_hatch_lid_size_in()   # = shelf size - gg_in
 
-            # Lid Canvas
-            l_can_w = lid_w + 4.0
-            l_can_h = lid_h + 4.0
-            lx = 2.0
-            ly = 2.0
+        # Lid Canvas
+        l_can_w = lid_w + 4.0
+        l_can_h = lid_h + 4.0
+        lx = 2.0
+        ly = 2.0
 
-            lid_elements = []
-            lid_elements.append(create_svg_header(l_can_w, l_can_h, f"{rail_name}_HATCH_LID"))
+        lid_elements = []
+        lid_elements.append(create_svg_header(l_can_w, l_can_h, f"{rail_name}_HATCH_LID"))
 
-            # Perimeter (shrunk for fit)
-            lid_elements.append(create_rect(lx, ly, lid_w, lid_h, COLOR_PERIMETER))
+        # Perimeter (shrunk for fit)
+        lid_elements.append(create_rect(lx, ly, lid_w, lid_h, COLOR_PERIMETER))
 
-            # Rabbet (Plug). Inner = Opening - fit so the plug enters the hole;
-            # flange width preserved because outer and plug shrink equally.
-            lr_x = lx + flange_w
-            lr_y = ly + flange_w
-            lid_elements.append(create_rect(lr_x, lr_y, bh_w_in - gg_in, bh_h_in - gg_in, COLOR_RABBETS))
+        # Rabbet (Plug). Inner = Opening - fit so the plug enters the hole;
+        # flange width preserved because outer and plug shrink equally.
+        lr_x = lx + flange_w
+        lr_y = ly + flange_w
+        lid_elements.append(create_rect(lr_x, lr_y, bh_w_in - gg_in, bh_h_in - gg_in, COLOR_RABBETS))
 
-            # Lid holes on the rail holes' centres (smaller diameter). The lid is gg_in
-            # smaller than the shelf, so from its own corner the offset is
-            # center_offset - gg_in/2; centred in the shelf, the holes line up exactly.
-            lid_hole_off = center_offset - (gg_in / 2.0)
-            for hx, hy in ((lx + lid_hole_off, ly + lid_hole_off),
-                           (lx + lid_w - lid_hole_off, ly + lid_hole_off),
-                           (lx + lid_hole_off, ly + lid_h - lid_hole_off),
-                           (lx + lid_w - lid_hole_off, ly + lid_h - lid_hole_off)):
-                lid_elements.append(create_circle(hx, hy, lid_r, COLOR_HOLES))
+        # Lid holes on the rail holes' centres (smaller diameter). The lid is gg_in
+        # smaller than the shelf, so from its own corner the offset is
+        # center_offset - gg_in/2; centred in the shelf, the holes line up exactly.
+        lid_hole_off = center_offset - (gg_in / 2.0)
+        for hx, hy in ((lx + lid_hole_off, ly + lid_hole_off),
+                       (lx + lid_w - lid_hole_off, ly + lid_hole_off),
+                       (lx + lid_hole_off, ly + lid_h - lid_hole_off),
+                       (lx + lid_w - lid_hole_off, ly + lid_h - lid_hole_off)):
+            lid_elements.append(create_circle(hx, hy, lid_r, COLOR_HOLES))
 
-            # NEMA 17 motor mount, centred on the lid (January v1.28): body pocket with
-            # rounded corners joined to a wiring channel (one closed path, pocket colour),
-            # and four through holes on the mounting pattern. No centre pilot hole.
-            nema_body_in = convert_to_inches(NEMA17_BODY_MM)
-            nema_mount_in = convert_to_inches(NEMA17_MOUNT_SPACING_MM)
-            nema_hole_r_in = convert_to_inches(NEMA17_MOUNT_HOLE_DIA_MM / 2.0)
-            corner_r_in = convert_to_inches(NEMA17_CORNER_R_MM)
-            wire_w_in = NEMA17_WIRE_CHANNEL_IN
-            wire_l_in = NEMA17_WIRE_CHANNEL_IN
+        # NEMA 17 motor mount, centred on the lid (January v1.28): body pocket with
+        # rounded corners joined to a wiring channel (one closed path, pocket colour),
+        # and four through holes on the mounting pattern. No centre pilot hole.
+        nema_body_in = convert_to_inches(NEMA17_BODY_MM)
+        nema_mount_in = convert_to_inches(NEMA17_MOUNT_SPACING_MM)
+        nema_hole_r_in = convert_to_inches(NEMA17_MOUNT_HOLE_DIA_MM / 2.0)
+        corner_r_in = convert_to_inches(NEMA17_CORNER_R_MM)
+        wire_w_in = NEMA17_WIRE_CHANNEL_IN
+        wire_l_in = NEMA17_WIRE_CHANNEL_IN
 
-            cx = lx + (lid_w / 2.0)
-            cy = ly + (lid_h / 2.0)
+        cx = lx + (lid_w / 2.0)
+        cy = ly + (lid_h / 2.0)
 
-            m_left = cx - nema_body_in / 2
-            m_right = cx + nema_body_in / 2
-            m_top = cy - nema_body_in / 2
-            m_bot = cy + nema_body_in / 2
+        m_left = cx - nema_body_in / 2
+        m_right = cx + nema_body_in / 2
+        m_top = cy - nema_body_in / 2
+        m_bot = cy + nema_body_in / 2
 
-            c_left = cx - wire_w_in / 2
-            c_right = cx + wire_w_in / 2
-            c_top = m_top - wire_l_in
+        c_left = cx - wire_w_in / 2
+        c_right = cx + wire_w_in / 2
+        c_top = m_top - wire_l_in
 
-            # Clockwise, starting at the channel's top-left corner. Named nema_d: reusing
-            # path_d replaced the rail outline this function returns (CNC-19).
-            nema_d = (
-                f"M {f(c_left)} {f(c_top)} "
-                f"L {f(c_right)} {f(c_top)} "
-                f"L {f(c_right)} {f(m_top)} "
-                f"L {f(m_right - corner_r_in)} {f(m_top)} "
-                f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_right)} {f(m_top + corner_r_in)} "
-                f"L {f(m_right)} {f(m_bot - corner_r_in)} "
-                f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_right - corner_r_in)} {f(m_bot)} "
-                f"L {f(m_left + corner_r_in)} {f(m_bot)} "
-                f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_left)} {f(m_bot - corner_r_in)} "
-                f"L {f(m_left)} {f(m_top + corner_r_in)} "
-                f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_left + corner_r_in)} {f(m_top)} "
-                f"L {f(c_left)} {f(m_top)} "
-                f"Z"
-            )
-            lid_elements.append(create_path(nema_d, COLOR_POCKETS))
+        # Clockwise, starting at the channel's top-left corner. Named nema_d: reusing
+        # path_d replaced the rail outline this function returns (CNC-19).
+        nema_d = (
+            f"M {f(c_left)} {f(c_top)} "
+            f"L {f(c_right)} {f(c_top)} "
+            f"L {f(c_right)} {f(m_top)} "
+            f"L {f(m_right - corner_r_in)} {f(m_top)} "
+            f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_right)} {f(m_top + corner_r_in)} "
+            f"L {f(m_right)} {f(m_bot - corner_r_in)} "
+            f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_right - corner_r_in)} {f(m_bot)} "
+            f"L {f(m_left + corner_r_in)} {f(m_bot)} "
+            f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_left)} {f(m_bot - corner_r_in)} "
+            f"L {f(m_left)} {f(m_top + corner_r_in)} "
+            f"A {f(corner_r_in)} {f(corner_r_in)} 0 0 1 {f(m_left + corner_r_in)} {f(m_top)} "
+            f"L {f(c_left)} {f(m_top)} "
+            f"Z"
+        )
+        lid_elements.append(create_path(nema_d, COLOR_POCKETS))
 
-            m_off = nema_mount_in / 2.0
-            for dx, dy in ((-m_off, -m_off), (m_off, -m_off), (-m_off, m_off), (m_off, m_off)):
-                lid_elements.append(create_circle(cx + dx, cy + dy, nema_hole_r_in, COLOR_HOLES))
+        m_off = nema_mount_in / 2.0
+        for dx, dy in ((-m_off, -m_off), (m_off, -m_off), (-m_off, m_off), (m_off, m_off)):
+            lid_elements.append(create_circle(cx + dx, cy + dy, nema_hole_r_in, COLOR_HOLES))
 
-            lid_elements.append(create_svg_footer())
+        lid_elements.append(create_svg_footer())
 
-            # We add this to `files` but we want to pack it separately.
-            # We'll detect it in `generate_master_carbide_layout` by name "BOTTOM_RAIL_HATCH_LID".
-            files[f"{rail_name}_HATCH_LID.v{version}.svg"] = "\n".join(lid_elements)
-
-        except Exception as e:
-            print(f"Error generating Bottom Hatch: {e}")
+        # We add this to `files` but we want to pack it separately.
+        # We'll detect it in `generate_master_carbide_layout` by name "BOTTOM_RAIL_HATCH_LID".
+        files[f"{rail_name}_HATCH_LID.v{version}.svg"] = "\n".join(lid_elements)
 
     return files, path_d
 

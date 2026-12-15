@@ -2,7 +2,7 @@
 """
 Acceptance tests for the generator's engine (box_build, box_parts, sheet_layout), reached
 through cnc_generator, which re-exports them. One test per review finding that changed the
-output or the form's checks. Builds in memory and writes nothing. No window opens; one
+output or the form's checks. Builds in memory and writes nothing to the project. No window opens; one
 test (CNC-33) loads the window's code to call its unit switch on stand-in fields.
 
 Run:  ../venv/bin/python3 test_gen.py     (from the "CNC Plans" folder)
@@ -104,6 +104,10 @@ def run_test():
     test_cnc37_window_warnings_state_what_is_left()
     test_cnc38_form_mistakes_are_plain_sentences()
     test_cnc41_short_box_leaves_cleats_out()
+    test_cnc32_bottom_panel_errors_surface()
+    test_cnc35_failed_run_leaves_no_folder()
+    test_cnc36_crooked_edge_stops_the_run()
+    test_cnc42_finder_label_takes_the_path_as_an_argument()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -609,6 +613,66 @@ def test_cnc41_short_box_leaves_cleats_out():
     cfg, warnings = C.config_from_form(form(height="6", **short))
     assert cfg['CLEATS_ENABLED'] is True and warnings == [], warnings
     print("  PASS [CNC-41] a 5 in high box leaves the cleats out with a warning; a 6 in high box keeps them")
+
+
+def test_cnc32_bottom_panel_errors_surface():
+    # CNC-32: an error while drawing the bottom access panel stops the run; it used to be
+    # printed, and the rail came back without its opening, shelf, holes or lid.
+    cfg = copy.deepcopy(BASE)
+    cfg.update({"BOTTOM_HATCH_ENABLED": True, "BOTTOM_HATCH_WIDTH": None, "BOTTOM_HATCH_X_PCT": 50.0})
+    try:
+        C.build_all(cfg, "TEST")
+    except TypeError:
+        print("  PASS [CNC-32] an error inside the bottom access panel stops the run")
+        return
+    raise AssertionError("CNC-32: a bottom access panel that cannot be drawn was passed over")
+
+
+def test_cnc35_failed_run_leaves_no_folder():
+    # CNC-35: the output folder is made only after everything is built.
+    import tempfile
+    cfg = copy.deepcopy(BASE)
+    cfg.update({"BOTTOM_HATCH_ENABLED": True, "BOTTOM_HATCH_WIDTH": None, "BOTTOM_HATCH_X_PCT": 50.0})
+    with tempfile.TemporaryDirectory() as tmp:
+        out = C.require_output_folder(tmp)
+        try:
+            C.generate(cfg, [], out)
+            raise AssertionError("the broken run did not fail")
+        except TypeError:
+            pass
+        assert os.listdir(tmp) == [], os.listdir(tmp)
+        assert C.next_version(out) == 1
+    print("  PASS [CNC-35] a run that fails leaves no folder and does not use up the number")
+
+
+def test_cnc36_crooked_edge_stops_the_run():
+    # CNC-36: a failed straightness check on a rail or the bezel reaches the caller.
+    import box_parts
+    real = box_parts.validate_rail_edge_straightness
+    for part in ("FRONT_BEZEL_PERIMETER", "TOP_RAIL_PERIMETER"):
+        def crooked(path_d, name, part=part):
+            if name == part:
+                raise ValueError(f"{name}: edge is not straight")
+            return real(path_d, name)
+        box_parts.validate_rail_edge_straightness = crooked
+        try:
+            C.build_all(copy.deepcopy(BASE), "TEST")
+            raise AssertionError(f"CNC-36: a crooked {part} was passed over")
+        except ValueError as e:
+            assert "edge is not straight" in str(e)
+        finally:
+            box_parts.validate_rail_edge_straightness = real
+    print("  PASS [CNC-36] a crooked bezel or rail edge stops the run")
+
+
+def test_cnc42_finder_label_takes_the_path_as_an_argument():
+    # CNC-42: the file's path is handed to osascript as an argument; no line of the
+    # script contains it, so a quote in a folder name cannot change the script.
+    path = '/Users/someone/My "CNC" folder/MASTER_LAYOUT_COMBINED_v1.svg'
+    cmd = C.mac_label_command(path, 6)
+    assert cmd[0] == "osascript" and cmd[-2:] == [path, "6"], cmd
+    assert not any("CNC" in part or "someone" in part for part in cmd[:-2]), cmd
+    print("  PASS [CNC-42] the Finder label script receives the path as an argument")
 
 
 def blender_scripts(cfg):
