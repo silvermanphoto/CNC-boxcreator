@@ -9,14 +9,16 @@ from box_parts import (CONFIG, f, STROKE_WIDTH, COLOR_HOLES, COLOR_RABBETS, COLO
 SHEET_W = 48.0        # every sheet is 48 in wide
 SHEET_H = 48.0        # and starts 48 in long ...
 SHEET_H_LONG = 96.0   # ... growing to a full 48 x 96 in sheet when a part needs it
-PART_GAP = 0.5        # between parts, and from a sheet's top and left edges
+PART_GAP = 0.5        # between parts, and from every edge of a sheet
 SHEET_GAP = 4.0       # between sheets on the master layout's page
 
 
 class BinPacker:
     """Shelf packing: parts are laid in rows ("shelves") across a sheet, longest first,
     each turned whichever way fits. A 48 x 48 in sheet grows to 48 x 96 in before a new
-    sheet is opened."""
+    sheet is opened. Every part keeps `gap` from its neighbors and from all four edges of
+    the sheet (CNC-28: the right and bottom edges had none, so an outside cut could run
+    off the plywood)."""
 
     def __init__(self, gap=PART_GAP):
         self.gap = gap
@@ -66,13 +68,14 @@ class BinPacker:
         if w == h:
             orientations = orientations[:1]
         gap = self.gap
+        right_limit = sheet['w'] - gap + 1e-9
+        bottom_limit = sheet['h'] - gap + 1e-9
 
         # An existing shelf with room.
         for w_curr, h_curr, rotated in orientations:
-            if w_curr > sheet['w'] or h_curr > sheet['h']:
-                continue
             for s_idx, shelf in enumerate(sheet['shelves']):
-                if h_curr <= shelf['h'] and shelf['current_x'] + w_curr <= sheet['w']:
+                if (h_curr <= shelf['h'] and shelf['current_x'] + w_curr <= right_limit
+                        and shelf['y'] + h_curr <= bottom_limit):
                     self._place_in_shelf(sheet, s_idx, w_curr, h_curr, item, rotated)
                     return True
 
@@ -84,7 +87,7 @@ class BinPacker:
         else:
             y_start = gap
         for w_curr, h_curr, rotated in sorted(orientations, key=lambda o: o[1]):
-            if y_start + h_curr <= sheet['h'] and gap + w_curr <= sheet['w']:
+            if y_start + h_curr <= bottom_limit and gap + w_curr <= right_limit:
                 sheet['shelves'].append({'y': y_start, 'h': h_curr, 'current_x': gap})
                 self._place_in_shelf(sheet, len(sheet['shelves']) - 1, w_curr, h_curr, item, rotated)
                 return True
@@ -97,17 +100,20 @@ class BinPacker:
         shelf['current_x'] += w + self.gap
 
 
-def sheet_edge_problems(sheets):
-    """CNC-05: every placed part must lie inside its sheet. Uses the packer's own
-    placements (the SVG parse in verify_dimensions misreads rectangles)."""
+def sheet_edge_problems(sheets, margin=PART_GAP):
+    """CNC-05, CNC-28: every placed part must lie inside its sheet with `margin` to spare
+    on all four sides. Read from the packer's own placements."""
     problems = []
     for s_idx, sheet in enumerate(sheets):
         for p in sheet['items']:
             x1, y1 = p['x'] + p['w'], p['y'] + p['h']
+            where = (f"sheet {s_idx + 1} ({sheet['w']:.0f} x {sheet['h']:.0f} in): it spans x {p['x']:.3f} to "
+                     f"{x1:.3f} in, y {p['y']:.3f} to {y1:.3f} in.")
             if p['x'] < -1e-6 or p['y'] < -1e-6 or x1 > sheet['w'] + 1e-6 or y1 > sheet['h'] + 1e-6:
-                problems.append(f"{p['item']['id']} runs past the edge of sheet {s_idx + 1} "
-                                f"({sheet['w']:.0f} x {sheet['h']:.0f} in): it spans x {p['x']:.3f} to {x1:.3f} in, "
-                                f"y {p['y']:.3f} to {y1:.3f} in.")
+                problems.append(f"{p['item']['id']} runs past the edge of {where}")
+            elif (p['x'] < margin - 1e-6 or p['y'] < margin - 1e-6 or
+                  x1 > sheet['w'] - margin + 1e-6 or y1 > sheet['h'] - margin + 1e-6):
+                problems.append(f"{p['item']['id']} sits within {margin} in of the edge of {where}")
     return problems
 
 
@@ -256,21 +262,22 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
         problems.extend(sheet_edge_problems(packer.sheets))  # CNC-05
         for item in packer.unplaced:                          # CNC-11
             problems.append(f"{item['id']} ({item['w']:.3f} x {item['h']:.3f} in) is too big for a "
-                            f"48 x 96 in sheet and is missing from the master layout.")
+                            f"48 x 96 in sheet with {PART_GAP} in kept clear at every edge, and is "
+                            f"missing from the master layout.")
 
     # 3. WRITE THE SVG
     # Sheets sit side by side, SHEET_GAP apart.
-    total_canvas_w = 0
-    max_canvas_h = 0
+    # CNC-34: the page runs to the last sheet's far edge (it used to stop SHEET_GAP short
+    # for every sheet after the first).
     sheet_offsets = []
     current_x = 0
+    canvas_w = 1.0
+    canvas_h = 1.0
     for sheet in packer.sheets:
         sheet_offsets.append(current_x)
-        total_canvas_w += sheet['w']
-        max_canvas_h = max(max_canvas_h, sheet['h'])
+        canvas_w = max(canvas_w, current_x + sheet['w'])
+        canvas_h = max(canvas_h, sheet['h'])
         current_x += sheet['w'] + SHEET_GAP
-    canvas_w = max(total_canvas_w, 1.0)
-    canvas_h = max(max_canvas_h, 1.0)
 
     lines = []
     lines.append(f'<?xml version="1.0" encoding="UTF-8"?>')
@@ -366,16 +373,74 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     return {f"MASTER_LAYOUT_COMBINED_v{version}.svg": "\n".join(lines)}
 
 
+def path_points(d):
+    """The points an SVG path visits, in the path's own coordinates. Understands the
+    commands the generator writes: M and L (absolute), h and v (relative lengths, used
+    for rectangles), a and A (arcs, by their end point) and z."""
+    points = []
+    x = y = 0.0
+    tokens = re.findall(r'[MLHVAZmlhvaz]|-?\d+\.?\d*(?:[eE][-+]?\d+)?', d)
+    i = 0
+    cmd = None
+    while i < len(tokens):
+        if tokens[i].isalpha():
+            cmd = tokens[i]
+            i += 1
+            if cmd in 'zZ':
+                continue
+        if cmd in 'ML':
+            x, y = float(tokens[i]), float(tokens[i + 1]); i += 2
+        elif cmd in 'ml':
+            x, y = x + float(tokens[i]), y + float(tokens[i + 1]); i += 2
+        elif cmd == 'H':
+            x = float(tokens[i]); i += 1
+        elif cmd == 'h':
+            x += float(tokens[i]); i += 1
+        elif cmd == 'V':
+            y = float(tokens[i]); i += 1
+        elif cmd == 'v':
+            y += float(tokens[i]); i += 1
+        elif cmd == 'A':
+            x, y = float(tokens[i + 5]), float(tokens[i + 6]); i += 7
+        elif cmd == 'a':
+            x, y = x + float(tokens[i + 5]), y + float(tokens[i + 6]); i += 7
+        else:
+            raise ValueError(f"Unreadable path data near '{tokens[i]}' in: {d[:60]}")
+        points.append((x, y))
+    return points
+
+
+def outline_box(d, transform):
+    """Where an outline lands on the master layout: (min x, min y, max x, max y) in
+    inches, after the part's transform `translate(a, b) [rotate(90)] translate(c, e)`.
+    None when the transform is not in that form."""
+    tvals = re.findall(r'translate\(([-\d.]+),\s*([-\d.]+)\)', transform)
+    pts = path_points(d)
+    if len(tvals) < 2 or not pts:
+        return None
+    (a, b), (c, e) = (float(tvals[0][0]), float(tvals[0][1])), (float(tvals[1][0]), float(tvals[1][1]))
+    pts = [(x + c, y + e) for x, y in pts]
+    if 'rotate(90)' in transform:
+        pts = [(-y, x) for x, y in pts]
+    pts = [(x + a, y + b) for x, y in pts]
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
 def verify_dimensions(master_svg, config, extra_problems=None):
-    """
-    M1 FIX: real post-generation check on the master layout (regression net for C1).
-    Parses each part's OUTSIDE-CUT perimeter, applies its transform, and asserts that
-    (a) no part has geometry off-sheet (negative coordinates) and (b) no two parts'
-    perimeters overlap. Returns (True/False, human-readable report).
-    Nested elements carry an id suffix (..._OUTSIDE_CUTS_<n>) and are intentionally
-    excluded, since a nested hatch lid legitimately sits inside its parent's window.
-    CNC-05: problems found by the caller (parts placed past a sheet edge) fail it too.
-    """
+    """The layout check quoted in the result dialog. Reads each part's outside cut back
+    from the master layout and fails if a part has geometry off the sheet, if two parts
+    overlap, or if a part's outside cut is more than one outline (CNC-01: a second
+    outline is stray geometry that cuts a slot through the part). Problems the caller
+    found (a part at a sheet edge, a part too big to place) fail it too.
+    Returns (passed, report).
+
+    A lid nested in the front window carries a numbered id (..._OUTSIDE_CUTS_<n>) and is
+    left out on purpose: it sits inside its parent's outline.
+    CNC-31: outlines are measured by walking the path. Reading every number as an x,y
+    pair took a rectangle's width and height for a second corner, so a 32 x 4 in cleat
+    was checked as 30 x 2 in."""
     problems = list(extra_problems or [])
     if not isinstance(master_svg, str) or "<svg" not in master_svg:
         if problems:
@@ -385,27 +450,12 @@ def verify_dimensions(master_svg, config, extra_problems=None):
     parts = {}
     for d, tf, pid in re.findall(
             r'<path d="([^"]*)" [^>]*transform="([^"]*)" id="(\w+_OUTSIDE_CUTS)"', master_svg):
-        # CNC-01: a part's outside cut must be one closed outline. A second outline on the
-        # same path is stray geometry (it cuts a slot through the part), so fail it.
         n_outlines = d.count("M ")
         if n_outlines > 1:
             problems.append(f"{pid} holds {n_outlines} separate outlines; a part's outside cut must be a single outline.")
-        nums = [float(x) for x in re.findall(r'-?\d+\.?\d*', d)]
-        if len(nums) < 4:
-            continue
-        tvals = re.findall(r'translate\(([-\d.]+),\s*([-\d.]+)\)', tf)
-        if len(tvals) < 2:
-            continue
-        rotated = 'rotate(90)' in tf
-        (a, b) = float(tvals[0][0]), float(tvals[0][1])
-        (c, e) = float(tvals[1][0]), float(tvals[1][1])
-        pts = list(zip(nums[0::2], nums[1::2]))
-        pts = [(x + c, y + e) for x, y in pts]
-        if rotated:
-            pts = [(-y, x) for x, y in pts]
-        pts = [(x + a, y + b) for x, y in pts]
-        xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
-        parts[pid] = (min(xs), min(ys), max(xs), max(ys))
+        box = outline_box(d, tf)
+        if box:
+            parts[pid] = box
 
     if not parts and not problems:
         return True, "Verification: no parts found to check."

@@ -34,16 +34,10 @@ def build(cfg, problems=None):
 
 
 def part_boxes(svg, suffix="_OUTSIDE_CUTS"):
+    """Each part's outline box on the master layout, by path id."""
     out = {}
     for d, tf, pid in re.findall(r'<path d="([^"]*)" [^>]*transform="([^"]*)" id="(\w+' + suffix + r')"', svg):
-        n = [float(x) for x in re.findall(r'-?\d+\.?\d*', d)]
-        t = re.findall(r'translate\(([-\d.]+),\s*([-\d.]+)\)', tf); rot = 'rotate(90)' in tf
-        (a, b), (c, e) = map(lambda p: (float(p[0]), float(p[1])), t)
-        pts = [(x + c, y + e) for x, y in zip(n[0::2], n[1::2])]
-        if rot: pts = [(-y, x) for x, y in pts]
-        pts = [(x + a, y + b) for x, y in pts]
-        out[pid] = (min(p[0] for p in pts), min(p[1] for p in pts),
-                    max(p[0] for p in pts), max(p[1] for p in pts))
+        out[pid] = C.outline_box(d, tf)
     return out
 
 
@@ -100,6 +94,9 @@ def run_test():
     test_cnc13_nesting_clearance()
     test_cnc14_cleat_holes_symmetric()
     test_cnc19_preview_hatch_matches_cut()
+    test_cnc28_sheet_margins()
+    test_cnc31_layout_check_measures_rectangles()
+    test_cnc34_page_spans_every_sheet()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -251,8 +248,7 @@ def test_cnc04_nested_lid_routing():
 
 
 def test_cnc05_sheet_edges():
-    # CNC-05: no part placed past its sheet's edge. Checked from the packer's placements,
-    # since part_boxes misreads rectangle-drawn parts such as cleats.
+    # CNC-05: no part placed past its sheet's edge.
     cases = [(68.25, 43.9, 6.1, (62.18, 36.83), True), (47.75, 20, 2.5, (40, 14), False)]
     for w, h, d, win, cleats in cases:
         cfg = copy.deepcopy(BASE)
@@ -402,6 +398,79 @@ def test_cnc13_nesting_clearance():
     assert nested(build(cfg))
     print("  PASS [CNC-13] lid nests only with bit + 1/8 in of room (0.37 in: yes for 1/8 in bit, no for 1/4 in)")
 
+
+
+def test_cnc28_sheet_margins():
+    # CNC-28: every part keeps 0.5 in from all four edges of its sheet. A 12 in box used
+    # to nest its RIGHT rail from x 45 to 48 in, flush with the sheet's right edge.
+    for w, h, d, stock in ((12, 12, 3, 12.7), (40, 40, 4, 15.0), (63.6, 46.2, 5.1, 15.2)):
+        cfg = copy.deepcopy(BASE)
+        cfg.update({"TOTAL_WIDTH": w * 25.4, "TOTAL_HEIGHT": h * 25.4, "BOX_DEPTH": d * 25.4,
+                    "STOCK_THICKNESS": stock, "WINDOW_WIDTH_IN": w - 3.0, "WINDOW_HEIGHT_IN": h - 3.0,
+                    "CLEATS_ENABLED": True})
+        probs = []
+        svg = build(cfg, problems=probs)
+        assert probs == [], probs
+        boxes = part_boxes(svg)
+        assert len(boxes) == 8, sorted(boxes)
+        for pid, (x0, y0, x1, y1) in boxes.items():
+            left = (x0 // 52) * 52          # 48 in sheets with 4 in between
+            assert x0 - left >= 0.5 - 1e-6 and x1 - left <= 47.5 + 1e-6, f"CNC-28: {pid} spans x {x0 - left:.3f} to {x1 - left:.3f}"
+            assert y0 >= 0.5 - 1e-6 and y1 <= 95.5 + 1e-6, f"CNC-28: {pid} spans y {y0:.3f} to {y1:.3f}"
+    # A 47.3 in panel cannot keep the margin on a 48 in sheet: it is reported, not nested.
+    cfg = copy.deepcopy(BASE)
+    cfg.update({"TOTAL_WIDTH": 47.3 * 25.4, "TOTAL_HEIGHT": 47.3 * 25.4, "WINDOW_WIDTH_IN": 40.0, "WINDOW_HEIGHT_IN": 40.0})
+    probs = []
+    svg = build(cfg, problems=probs)
+    assert len(probs) == 2 and all("too big" in p for p in probs), probs
+    assert not C.verify_dimensions(svg, C.CONFIG, extra_problems=probs)[0]
+    # The edge check reports a part inside the sheet but within the margin.
+    fake = [{"w": 48.0, "h": 48.0, "items": [{"item": {"id": "FRONT"}, "x": 0.5, "y": 0.5, "w": 47.3, "h": 30.0}]}]
+    probs = C.sheet_edge_problems(fake)
+    assert len(probs) == 1 and "FRONT sits within 0.5 in of the edge" in probs[0], probs
+    print("  PASS [CNC-28] 0.5 in kept at every sheet edge on three box sizes; a 47.3 in panel is reported")
+
+
+def test_cnc31_layout_check_measures_rectangles():
+    # CNC-31: a rectangle-drawn part (cleats, both lids) is measured at its real size.
+    cleat = "M 2.0 2.0 h 32.0 v 4.0 h -32.0 z"
+    box = C.outline_box(cleat, "translate(0.5000, 0.5000) translate(-2.0, -2.0)")
+    assert all(abs(a - b) < 1e-9 for a, b in zip(box, (0.5, 0.5, 32.5, 4.5))), box
+    box = C.outline_box(cleat, "translate(10.0000, 0.5000) rotate(90) translate(-2.0, -2.0)")
+    assert all(abs(a - b) < 1e-9 for a, b in zip(box, (6.0, 0.5, 10.0, 32.5))), box
+    # Two cleats overlapping only in their last inch: the old reading (30 x 2 in) passed it.
+    def cleat_path(pid, x):
+        return (f'<path d="{cleat}" fill="none" stroke="#ff00ff" stroke-width="0.001" '
+                f'transform="translate({x:.4f}, 0.5000) translate(-2.0, -2.0)" id="{pid}_OUTSIDE_CUTS" data-name="OUTSIDE CUTS" />')
+    svg = "<svg>\n" + cleat_path("CLEAT_WALL", 0.5) + "\n" + cleat_path("CLEAT_BOX", 31.5) + "\n</svg>"
+    ok, report = C.verify_dimensions(svg, {})
+    assert not ok and "CLEAT_WALL_OUTSIDE_CUTS overlaps CLEAT_BOX_OUTSIDE_CUTS" in report, report
+    svg = "<svg>\n" + cleat_path("CLEAT_WALL", 0.5) + "\n" + cleat_path("CLEAT_BOX", 33.0) + "\n</svg>"
+    assert C.verify_dimensions(svg, {})[0]
+    # In a real layout the cleats' and lids' boxes are their true sizes.
+    cfg = copy.deepcopy(BASE)
+    cfg.update({"TOTAL_WIDTH": 40 * 25.4, "TOTAL_HEIGHT": 40 * 25.4, "BOX_DEPTH": 5.0 * 25.4, "STOCK_THICKNESS": 15.0,
+                "WINDOW_WIDTH_IN": 30.0, "WINDOW_HEIGHT_IN": 30.0, "CLEATS_ENABLED": True,
+                "BOTTOM_HATCH_ENABLED": True, "BOTTOM_HATCH_WIDTH": 4.559 * 25.4, "BOTTOM_HATCH_X_PCT": 50.0})
+    boxes = part_boxes(build(cfg))
+    size = lambda pid: tuple(sorted((round(boxes[pid][2] - boxes[pid][0], 4), round(boxes[pid][3] - boxes[pid][1], 4))))
+    assert size("CLEAT_WALL_OUTSIDE_CUTS") == (4.0, 32.0), size("CLEAT_WALL_OUTSIDE_CUTS")
+    lid_w, lid_h = C.bottom_hatch_lid_size_in()
+    assert size("BOTTOM_HATCH_LID_OUTSIDE_CUTS") == tuple(sorted((round(lid_w, 4), round(lid_h, 4))))
+    print("  PASS [CNC-31] cleats and lids are measured at full size; a one-inch overlap fails the check")
+
+
+def test_cnc34_page_spans_every_sheet():
+    # CNC-34: the master layout's page reaches the last sheet's far edge. Two sheets sit at
+    # 0 and 52 in, so the page is 100 in wide (it was 96).
+    cfg = copy.deepcopy(BASE)
+    cfg.update({"TOTAL_WIDTH": 40 * 25.4, "TOTAL_HEIGHT": 40 * 25.4, "BOX_DEPTH": 4 * 25.4,
+                "WINDOW_WIDTH_IN": 30.0, "WINDOW_HEIGHT_IN": 30.0, "CLEATS_ENABLED": True})
+    svg = build(cfg)
+    page_w = float(re.search(r'<svg[^>]*width="([\d.]+)in"', svg).group(1))
+    right = max(b[2] for b in part_boxes(svg).values())
+    assert page_w == 100.0 and right <= page_w, (page_w, right)
+    print("  PASS [CNC-34] a two-sheet layout's page is 100 in wide and holds every part")
 
 
 def blender_scripts(cfg):
