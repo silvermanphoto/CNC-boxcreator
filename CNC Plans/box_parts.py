@@ -22,8 +22,8 @@ STROKE_WIDTH = "0.001"  # inches - thin stroke for CNC precision
 
 # Rear access panel (January v1.26 spec): fixed lip (rabbet) width and screw holes.
 # REAR_HATCH_FLANGE_IN (0.64" lip around the opening) is in utils.py, shared with the preview.
-REAR_HATCH_PANEL_HOLE_DIA_IN = 0.28125  # 9/32" holes in the back panel's lip, centred in it
-REAR_HATCH_LID_HOLE_DIA_IN = 0.2        # holes in the lid, on the same centres
+REAR_HATCH_PANEL_HOLE_DIA_IN = 0.28125  # 9/32" holes in the back panel's lip, centered in it
+REAR_HATCH_LID_HOLE_DIA_IN = 0.2        # holes in the lid, on the same centers
 # CNC-10: solid wood kept between the hatch shelf (pocketed from the outside face) and the
 # back panel's edge rebate (pocketed from the inside face); where the two meet, the panel
 # is cut through.
@@ -36,7 +36,7 @@ BOTTOM_HATCH_HEIGHT_IN = 3.395          # fixed opening height across the rail's
 CLEAT_HEIGHT_IN = 4.0   # both French cleats; the window's checkbox says the same
 # BOTTOM_HATCH_FLANGE_IN (0.6" lip around the opening) is in utils.py, shared with the preview.
 BOTTOM_HATCH_RAIL_HOLE_DIA_IN = 0.28125 # 9/32" holes in the rail's lip
-BOTTOM_HATCH_LID_HOLE_DIA_IN = 0.2      # holes in the lid, on the same centres
+BOTTOM_HATCH_LID_HOLE_DIA_IN = 0.2      # holes in the lid, on the same centers
 BOTTOM_HATCH_HOLE_INSET_IN = 0.25       # from the lip's outer edge to the hole's edge
 # NEMA 17 motor mount cut into the bottom lid (v1.28)
 NEMA17_BODY_MM = 42.5                   # square body, with clearance
@@ -45,7 +45,7 @@ NEMA17_MOUNT_SPACING_MM = 31.0          # hole pattern, square
 NEMA17_MOUNT_HOLE_DIA_MM = 3.5          # M3 clearance, through
 NEMA17_WIRE_CHANNEL_IN = 0.5            # 0.5" x 0.5" wiring channel off the body's top edge
 # CNC-12: the bottom rail's motor pocket takes the same body size (it was 42.0 mm, with no
-# clearance). Its centre hole must clear the motor's front boss: the 17HM19-2004S datasheet
+# clearance). Its center hole must clear the motor's front boss: the 17HM19-2004S datasheet
 # gives a 22 mm boss, 2 mm high (https://www.oyostepper.com/images/upload/File/17HM19-2004S.pdf),
 # and the maker's model in this folder (17HM19-2004S Stepper Motor.obj) measures a 42.32 mm
 # body and a boss root fillet reaching 22.74 mm at the face. The old 12.7 mm hole held
@@ -534,7 +534,7 @@ def bottom_hatch_lid_size_in():
             BOTTOM_HATCH_HEIGHT_IN + 2 * BOTTOM_HATCH_FLANGE_IN - gg_in)
 
 def validate_motor_pocket(cfg):
-    """CNC-06: the bottom rail's motor pocket is centred in the rail's depth and must fit
+    """CNC-06: the bottom rail's motor pocket is centered in the rail's depth and must fit
     between the front and back panels' plugs (stock/2 each). Returns problems as plain
     sentences for the dialog; empty when it fits or is switched off."""
     if not cfg.get('MOTOR_POCKET_ENABLED', False):
@@ -573,9 +573,9 @@ def validate_bottom_hatch(cfg):
         problems.append(f'its lip would run from {left:.3f}" to {right:.3f}" along a bottom rail that is '
                         f'{rail_w:.3f}" long inside the box.')
     if cfg.get('MOTOR_POCKET_ENABLED', False):
-        # Same origin as generate_rail_parts: the pocket centre sits MOTOR_POCKET_X from the
+        # Same origin as generate_rail_parts: the pocket center sits MOTOR_POCKET_X from the
         # rail's outer end, one stock thickness left of the rail body. Both features are
-        # centred in the rail's depth, so they collide whenever their lengths overlap.
+        # centered in the rail's depth, so they collide whenever their lengths overlap.
         m_c = convert_to_inches(cfg.get('MOTOR_POCKET_X', 0)) - stock
         m_half = convert_to_inches(cfg.get('MOTOR_POCKET_SIZE', MOTOR_POCKET_SIZE_MM)) / 2.0
         if m_c + m_half > left and m_c - m_half < right:
@@ -597,7 +597,7 @@ def rear_hatch_layout_in(cfg):
     rear-hatch check and the Blender preview. The Width/Height percentages set the shelf
     (lid) footprint by the pre-v1.26 rule: opening plus a lip of stock/2 - glue gap each
     side. January v1.26 fixed the lip at REAR_HATCH_FLANGE_IN and shrank the opening to
-    match, so the shelf stays where it was. The opening is centred across the panel, its
+    match, so the shelf stays where it was. The opening is centered across the panel, its
     bottom edge one stock thickness + 0.5" + the raise above the panel's bottom edge."""
     width_in = convert_to_inches(cfg['TOTAL_WIDTH'])
     stock = convert_to_inches(cfg['STOCK_THICKNESS'])
@@ -772,7 +772,7 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
         bh_w_in = convert_to_inches(bh_w_mm)
         bh_h_in = BOTTOM_HATCH_HEIGHT_IN   # fixed since January v1.28 (no Height field)
 
-        # Position: the centre is X% along the rail body (the box's inside width),
+        # Position: the center is X% along the rail body (the box's inside width),
         # measured from the inside face of the left side. `ax` is already that point:
         # the corner fingers protrude to the LEFT of ax. January v1.27 also added one
         # stock thickness here on the belief that ax was the finger tip; that would
@@ -839,9 +839,9 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
         lr_y = ly + flange_w
         lid_elements.append(create_rect(lr_x, lr_y, bh_w_in - gg_in, bh_h_in - gg_in, COLOR_RABBETS))
 
-        # Lid holes on the rail holes' centres (smaller diameter). The lid is gg_in
+        # Lid holes on the rail holes' centers (smaller diameter). The lid is gg_in
         # smaller than the shelf, so from its own corner the offset is
-        # center_offset - gg_in/2; centred in the shelf, the holes line up exactly.
+        # center_offset - gg_in/2; centered in the shelf, the holes line up exactly.
         lid_hole_off = center_offset - (gg_in / 2.0)
         for hx, hy in ((lx + lid_hole_off, ly + lid_hole_off),
                        (lx + lid_w - lid_hole_off, ly + lid_hole_off),
@@ -849,9 +849,9 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
                        (lx + lid_w - lid_hole_off, ly + lid_h - lid_hole_off)):
             lid_elements.append(create_circle(hx, hy, lid_r, COLOR_HOLES))
 
-        # NEMA 17 motor mount, centred on the lid (January v1.28): body pocket with
-        # rounded corners joined to a wiring channel (one closed path, pocket colour),
-        # and four through holes on the mounting pattern. No centre pilot hole.
+        # NEMA 17 motor mount, centered on the lid (January v1.28): body pocket with
+        # rounded corners joined to a wiring channel (one closed path, pocket color),
+        # and four through holes on the mounting pattern. No center pilot hole.
         nema_body_in = convert_to_inches(NEMA17_BODY_MM)
         nema_mount_in = convert_to_inches(NEMA17_MOUNT_SPACING_MM)
         nema_hole_r_in = convert_to_inches(NEMA17_MOUNT_HOLE_DIA_MM / 2.0)
@@ -1019,7 +1019,7 @@ def generate_back_panel_parts(version):
         
         cut_elements.append(create_rect(shelf_x, shelf_y, shelf_w, shelf_h, COLOR_RABBETS))
 
-        # January v1.26: four 9/32" holes in the back panel's lip, centred in the lip.
+        # January v1.26: four 9/32" holes in the back panel's lip, centered in the lip.
         # (Order matters: index 0 opening, 1 shelf, then holes; see the master routing.)
         hole_offset = flange_w / 2.0
         panel_hole_r = REAR_HATCH_PANEL_HOLE_DIA_IN / 2.0
@@ -1059,9 +1059,9 @@ def generate_back_panel_parts(version):
         lid_rab_y = ly + flange_w
         lid_elements.append(create_rect(lid_rab_x, lid_rab_y, hatch_open_w - lid_fit, hatch_open_h - lid_fit, COLOR_RABBETS))
 
-        # January v1.26: 0.2" lid holes on the same centres as the panel holes. The lid is
+        # January v1.26: 0.2" lid holes on the same centers as the panel holes. The lid is
         # lid_fit smaller than the shelf, so measured from its own corner the offset is
-        # hole_offset - lid_fit/2; centred in the shelf, the holes line up exactly.
+        # hole_offset - lid_fit/2; centered in the shelf, the holes line up exactly.
         lid_hole_off = hole_offset - (lid_fit / 2.0)
         lid_hole_r = REAR_HATCH_LID_HOLE_DIA_IN / 2.0
         for hx, hy in ((lx + lid_hole_off, ly + lid_hole_off),

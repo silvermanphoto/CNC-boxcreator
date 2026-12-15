@@ -20,7 +20,7 @@ Each run writes a versioned output folder (`Box SVGs vNNN/`) containing:
   toolpath can be assigned its own depth and tool in CAM.
 - **A combined master layout** — all parts bin-packed onto 48×48-inch artboards
   (auto-rotated for best fit, expandable to 48×96). Each part's paths are grouped
-  under its name, and each path's colour and name give the toolpath to apply:
+  under its name, and each path's color and name give the toolpath to apply:
   outside cut, hole, rabbet pocket, inside window cut or score. The layout carries
   no text.
 - **`config.json`** — the exact parameters that produced the run, so any output
@@ -50,21 +50,66 @@ never installs anything itself. Settings persist between sessions in
 `cnc_generator_settings.example.json` shows its format. The output folder must
 already exist: choose it with Browse.
 
+A mistake in the form (a blank Width, a depth thinner than the stock, a typo in
+a number) stops the run with one sentence naming the field, and nothing is
+written. A feature that does not fit the box, such as a hanging cleat on a box
+under 6 inches high, is left out and listed under WARNINGS in the result dialog.
+On the master layout every part keeps half an inch from each edge of its sheet.
+
+To build an output set without the window, from a saved settings file:
+
+```
+cd "CNC Plans"
+../venv/bin/python3 generate_headless.py cnc_generator_settings.example.json "/path/to/an existing folder"
+```
+
+To check the generator after a change (it builds in memory and writes nothing
+to the project):
+
+```
+cd "CNC Plans"
+../venv/bin/python3 test_gen.py
+```
+
+It must end with `ALL ACCEPTANCE TESTS PASSED`.
+
 The generator understands the practical constraints of a real CNC workflow:
 finger widths are recomputed to divide the rail evenly, joint fit tolerance is a
 parameter rather than an afterthought, and every operation is labeled for the
 person standing at the machine.
 
+## How it is built
+
+The window and the engine are separate. The engine turns settings into files
+and knows nothing about the window, so the command-line run and the tests use
+the same code the Generate button does.
+
+[Diagram source](docs/diagrams/architecture.mmd)
+
+![How the window, the engine and the output files connect](docs/diagrams/rendered/mermaid/architecture.png)
+
 ## Repository tour
 
 ```
-CNC Plans/                   the live generator (cnc_generator.py, with
-                             blender_generator.py and utils.py), its output
-                             sets, and fabrication support files
+CNC Plans/                   the live generator, its output sets, and
+                             fabrication support files
+  cnc_generator.py           start here: opens the window
+  box_window.py              the window: form, 3D preview, result dialogs
+  box_build.py               the engine's front door: form values to settings,
+                             settings to files, files to disk; holds the
+                             app's name and version
+  box_parts.py               the geometry of every part
+  sheet_layout.py            nesting on 48-inch sheets, the master layout
+                             and the layout check
+  blender_generator.py       writes the Blender and TriVision scripts
+  utils.py                   shared measurements and helpers
+  generate_headless.py       the command-line run
+  test_gen.py                the acceptance tests
   ARCHIVED PYTHON CODE/      earlier generator versions (v1.03 … v1.29)
   For Fabrication/           final DWG drawings sent to fabrication
   JOINERY_MATH_FIXES.md      notes on the joint-math corrections
 ARCHIVED PYTHON CODE/        oldest archived version
+docs/diagrams/               the structure map above and its source
 PROJECT CLOSET/              reference material, incl. an MIT-licensed box-joint
                              project (Vectric's Box Creator gadget, which this
                              project outgrew, is not published here)

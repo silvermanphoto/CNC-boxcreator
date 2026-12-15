@@ -524,7 +524,7 @@ class BoxCreatorApp(tk.Tk):
         # Stock Thickness
         self.make_row_with_units(dim_frame, 3, "Stock Thickness", self.vars['stock_thk'], self.vars['stock_unit'])
         
-        # Warning Label: decides whether the joints fit, so label size in the main text colour
+        # Warning Label: decides whether the joints fit, so label size in the main text color
         # (CNC-21: was Futura 9pt, #8c8c8c)
         tk.Label(dim_frame, text="Use calipers to measure exact thickness of stock, or joinery will not be tight",
                  font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY).grid(row=4, column=0, columnspan=5, sticky="w", padx=(5,0), pady=(0, 8))
@@ -632,7 +632,7 @@ class BoxCreatorApp(tk.Tk):
         self.make_row_with_units(b_hatch_frame, 3, "X Position %", self.vars['bottom_hatch_x_pct'], None)
         
         # Status Label: black since January v1.28 (the requested #ffe102 yellow was unreadable
-        # on the light grey background); label size since CNC-20 (was Futura 10).
+        # on the light gray background); label size since CNC-20 (was Futura 10).
         status_lbl = tk.Label(b_hatch_frame, textvariable=self.bottom_hatch_status,
                               font=FONT_LABEL, fg="#000000", padx=5, pady=2)
         status_lbl.grid(row=4, column=0, columnspan=4, sticky="w", pady=(5,0))

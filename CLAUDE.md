@@ -1,14 +1,23 @@
 # JLS CNC Box Creator — Project Notes
 
-> Open findings from the 2026-09 code review: ~/.claude/overseer/reviews/2026-09/CNC-boxcreator.md. Mention them to Joel at the start of each session; delete this line once none are open.
+> Open findings waiting on Joel. From the 2026-09 review (~/.claude/overseer/reviews/2026-09/CNC-boxcreator.md): CNC-16, CNC-24, CNC-25, CNC-26, CNC-27. From the 2026-12 whole-app review (~/.claude/overseer/reviews/ad-hoc/CNC-boxcreator/): CNC-39, CNC-40, CNC-44. Mention them to Joel at the start of each session; delete this line once none are open.
 
 ## Working on the generator
-- Live code: `CNC Plans/cnc_generator.py` (window and geometry), `blender_generator.py` and `utils.py`. The January `CNC GENERATOR - CARBIDE-OPTIMIZED v1.2x.py` monoliths are archived in `CNC Plans/ARCHIVED PYTHON CODE/`; do not edit them.
-- Run: `cd "CNC Plans" && ../venv/bin/python3 cnc_generator.py`. Verify: `../venv/bin/python3 test_gen.py` must print ALL ACCEPTANCE TESTS PASSED (it builds in memory and writes nothing).
-- Version: `APP_VERSION` and the two header lines of `cnc_generator.py` move together, one step per commit that changes output or the window.
-- Output: each run writes `Box SVGs vN/` into the output folder chosen in the window, which must already exist; `cnc_generator_settings.json` is rewritten on every run and stays out of git. Geometry is nominal: Carbide Create applies the bit offsets, and each master-layout path's data-name is its toolpath type.
+- Live code, all in `CNC Plans/`: `cnc_generator.py` (start file, opens the window), `box_window.py` (the window), `box_build.py` (form values to settings, settings to files, files to disk), `box_parts.py` (part geometry), `sheet_layout.py` (nesting, master layout, layout check), `blender_generator.py`, `utils.py`. The map is `docs/diagrams/architecture.mmd`; after changing it or the structure it shows, run `make diagrams` and `make diagrams-check` from the project root. The January `CNC GENERATOR - CARBIDE-OPTIMIZED v1.2x.py` monoliths and the two `cnc_v1_1x.py` copies are archived in `CNC Plans/ARCHIVED PYTHON CODE/`; do not edit them.
+- The engine never imports the window. `cnc_generator.py` re-exports the engine so `import cnc_generator as C` in the tests reaches everything without loading Tk or matplotlib.
+- Run: `cd "CNC Plans" && ../venv/bin/python3 cnc_generator.py`. Without the window: `../venv/bin/python3 generate_headless.py <settings.json> <existing output folder>`. Verify: `../venv/bin/python3 test_gen.py` must print ALL ACCEPTANCE TESTS PASSED (it builds in memory and writes nothing to the project). A git worktree has no `venv`; use the main checkout's by absolute path.
+- Version: `APP_VERSION` in `box_build.py`, one step per commit that changes output or the window. `APP_NAME` beside it is the name shown in the window and written into the generated Blender scripts.
+- A mistake in the form raises `InputError` (in `box_build.py`), which the window shows as one sentence; any other error is shown with its traceback. A feature that does not fit is switched off in the settings and explained in a warning. Do not catch and print an error inside the geometry code: let it reach the dialog.
+- The starting values of every form field live in `FORM_DEFAULTS` in `box_build.py`; Joel's saved `cnc_generator_settings.json` overrides them, so changing a starting value moves no existing design.
+- Output: each run writes `Box SVGs vN/` into the output folder chosen in the window, which must already exist; the folder is made only after everything is built. `cnc_generator_settings.json` is rewritten on every run and stays out of git. Geometry is nominal: Carbide Create applies the bit offsets, and each master-layout path's data-name is its toolpath type. Parts keep 0.5 in from every sheet edge.
 - Done means test_gen passes, the success dialog reports the layout check passed, and the master opens in Carbide Create with one outline per part.
-- The review and fix reports in the project root are public along with the repo.
+- The review and fix reports in the project root are public along with the repo. New review reports go in the private overseer folder named above.
+
+## Current state (2026-12-15)
+- v1.52. The December whole-app review and refactor are landed on main: the single 3,685-line generator became the window and engine files listed above, the app is named JLS CNC Box Creator, and 15 of 18 review findings (CNC-28 to CNC-45) are fixed with a test each.
+- Open by Joel's decision: CNC-39 (two sizes for the motor screw hole, 3.4 mm in the rail and 3.5 mm in the lid), CNC-40 (Motor X "auto" is an unsourced 0.4155 fraction), CNC-44 (the Blender and TriVision script templates are two near-copies of about 900 lines each).
+- Not checked in December: the v1.50 to v1.52 master layout opened in Carbide Create. Nesting positions moved for boxes whose parts sat within 0.5 in of a sheet's right or bottom edge; part shapes did not change.
+- `generated_blender_script.py`, `test_layout.py` and `verify_encasement.py` in `CNC Plans/` are leftovers from before the refactor and were left alone (CNC-26 covers the tracked output files).
 
 ## Git and GitHub sync
 

@@ -166,8 +166,8 @@ def circles(svg):
 
 
 def test_cnc02_rear_hatch():
-    # CNC-02 port of the January v1.26 rear access panel: 0.64" lip, four 9/32" holes centred
-    # in the back panel's lip, 0.2" lid holes on the same centres, lid file named HATCH_LID;
+    # CNC-02 port of the January v1.26 rear access panel: 0.64" lip, four 9/32" holes centered
+    # in the back panel's lip, 0.2" lid holes on the same centers, lid file named HATCH_LID;
     # the July H7 lid fit clearance is kept.
     cfg = copy.deepcopy(BASE)
     cfg.update({"HATCH_ENABLED": True, "HATCH_WIDTH_PCT": 50.0, "HATCH_HEIGHT_PCT": 33.0,
@@ -185,7 +185,7 @@ def test_cnc02_rear_hatch():
     assert abs(lw - (sw - fit)) < 2e-4 and abs(pw - (ow - fit)) < 2e-4 and abs((px - lx) - 0.64) < 2e-4
     lid_holes = circles(fb["HATCH_LID.vT.svg"])
     assert len(lid_holes) == 4 and all(abs(r - 0.1) < 2e-4 for _, _, r in lid_holes), lid_holes
-    dx, dy = sx + fit / 2 - lx, sy + fit / 2 - ly      # lid centred in the shelf
+    dx, dy = sx + fit / 2 - lx, sy + fit / 2 - ly      # lid centered in the shelf
     for (hx, hy, _), (qx, qy, _) in zip(holes, lid_holes):
         assert abs(hx - (qx + dx)) < 3e-4 and abs(hy - (qy + dy)) < 3e-4, "lid and panel holes not concentric"
     svg = build(cfg)
@@ -203,7 +203,7 @@ def path_of(svg, pid):
 def test_cnc02_bottom_hatch():
     # CNC-02 port of the January v1.27-v1.28 bottom access panel: opening fixed at 3.395"
     # high, 0.6" lip, 9/32" rail holes 1/4" in from the lip edge, 0.2" lid holes on the same
-    # centres, NEMA 17 mount in the lid; the July H7 lid fit clearance is kept.
+    # centers, NEMA 17 mount in the lid; the July H7 lid fit clearance is kept.
     cfg = copy.deepcopy(BASE)
     cfg.update({"BOX_DEPTH": 6.1 * 25.4, "FIT_TOLERANCE": 0.4, "BOTTOM_HATCH_ENABLED": True,
                 "BOTTOM_HATCH_WIDTH": 3.0 * 25.4, "BOTTOM_HATCH_HEIGHT": 76.12, "BOTTOM_HATCH_X_PCT": 50.0})
@@ -214,7 +214,7 @@ def test_cnc02_bottom_hatch():
     stock_in = cfg["STOCK_THICKNESS"] / 25.4
     rail_w = cfg["TOTAL_WIDTH"] / 25.4 - 2 * stock_in
     assert abs(oh - 3.395) < 2e-4 and abs(ow - 3.0) < 2e-4, (ow, oh)
-    assert abs((ox + ow / 2) - (2.0 + rail_w * 0.5)) < 2e-4, "opening not centred on the rail body"
+    assert abs((ox + ow / 2) - (2.0 + rail_w * 0.5)) < 2e-4, "opening not centered on the rail body"
     assert abs((ox - sx) - 0.6) < 2e-4 and abs((sh - oh) / 2 - 0.6) < 2e-4, "lip is not 0.6 in"
     holes = circles(cut)
     assert len(holes) == 4 and all(abs(r - 0.140625) < 2e-4 for _, _, r in holes), holes
@@ -226,7 +226,7 @@ def test_cnc02_bottom_hatch():
     lid_holes = [c for c in lid_c if abs(c[2] - 0.1) < 2e-4]
     mount = [c for c in lid_c if abs(c[2] - 1.75 / 25.4) < 2e-4]
     assert len(lid_holes) == 4 and len(mount) == 4, lid_c
-    dx, dy = sx + fit / 2 - lx, sy + fit / 2 - ly      # lid centred in the shelf
+    dx, dy = sx + fit / 2 - lx, sy + fit / 2 - ly      # lid centered in the shelf
     for (hx, hy, _), (qx, qy, _) in zip(holes, lid_holes):
         assert abs(hx - (qx + dx)) < 3e-4 and abs(hy - (qy + dy)) < 3e-4, "lid and rail holes not concentric"
     cx, cy = lx + lw / 2, ly + lh / 2
@@ -368,7 +368,7 @@ def test_cnc11_oversize_parts():
 
 def test_cnc12_motor_pocket_fits_motor():
     # CNC-12: the bottom rail's motor pocket is wider than the 17HM19-2004S body (42.32 mm)
-    # and its centre hole clears the 22 mm front boss; the M3 holes stay on 31 mm centres.
+    # and its center hole clears the 22 mm front boss; the M3 holes stay on 31 mm centers.
     cfg = copy.deepcopy(BASE)
     cfg.update({"MOTOR_POCKET_ENABLED": True, "MOTOR_POCKET_X": 7.0 * 25.4})
     C.CONFIG.clear(); C.CONFIG.update(cfg)
@@ -377,13 +377,13 @@ def test_cnc12_motor_pocket_fits_motor():
     assert pw >= 42.3 / 25.4 and ph >= 42.3 / 25.4, (pw, ph)
     cx, cy = px + pw / 2, py + ph / 2
     holes = circles(fbot["BOTTOM_RAIL_HOLES.vT.svg"])
-    centre = [h for h in holes if abs(h[0] - cx) < 1e-4 and abs(h[1] - cy) < 1e-4]
-    assert len(centre) == 1 and centre[0][2] >= 11.0 / 25.4, holes
-    mounts = [h for h in holes if h not in centre]
+    center = [h for h in holes if abs(h[0] - cx) < 1e-4 and abs(h[1] - cy) < 1e-4]
+    assert len(center) == 1 and center[0][2] >= 11.0 / 25.4, holes
+    mounts = [h for h in holes if h not in center]
     assert len(mounts) == 4 and all(abs(abs(x - cx) - 15.5 / 25.4) < 2e-4 for x, _, _ in mounts), mounts
     svg = build(cfg)
     assert path_of(svg, "BOTTOM_HOLE").count("M ") == 5 and path_of(svg, "BOTTOM_RABBET").count("M ") == 1
-    print("  PASS [CNC-12] motor pocket 42.5 mm, centre hole 23 mm (boss 22 mm), M3 holes on 31 mm")
+    print("  PASS [CNC-12] motor pocket 42.5 mm, center hole 23 mm (boss 22 mm), M3 holes on 31 mm")
 
 
 
