@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """
-Headless acceptance test for the live modular generator (cnc_generator.py).
-
-M7 FIX: previously this imported the abandoned "CNC GENERATOR - CARBIDE-OPTIMIZED v1.26.py"
-monolith. It now drives the live module directly and asserts the fixes from the
-fable-review pass (C1 rail overlap, C2 hatch shelf routing, C3 nested-hatch crash,
-H2 countersink routing). Runs anywhere — no display/GUI required.
+Acceptance tests for the generator's engine (box_build, box_parts, sheet_layout), reached
+through cnc_generator, which re-exports them. One test per review finding that changed the
+output. Builds in memory and writes nothing; needs no window, Tk or matplotlib.
 
 Run:  ../venv/bin/python3 test_gen.py     (from the "CNC Plans" folder)
 """
@@ -29,17 +26,11 @@ BASE = {
 
 
 def build(cfg, problems=None):
-    C.CONFIG.clear(); C.CONFIG.update(cfg)
-    v = "TEST"
-    ff, gf = C.generate_front_bezel_parts(v)
-    f_top, _ = C.generate_rail_parts("TOP_RAIL", True, False, v)
-    f_bot, _ = C.generate_rail_parts("BOTTOM_RAIL", True, True, v)
-    f_left, _ = C.generate_rail_parts("LEFT_RAIL", False, False, v)
-    f_right, _ = C.generate_rail_parts("RIGHT_RAIL", False, False, v)
-    fb, gb = C.generate_back_panel_parts(v)
-    fc, cd = C.generate_french_cleats(v)
-    master = C.generate_master_carbide_layout(v, ff, fb, f_top, f_bot, f_left, f_right, gb, cd, problems=problems)
-    return master["MASTER_LAYOUT_COMBINED_vTEST.svg"]
+    """The master layout for one settings dictionary, built the way the app builds it."""
+    b = C.build_all(cfg, "TEST")
+    if problems is not None:
+        problems.extend(b.layout_problems)
+    return b.files[b.master_key]
 
 
 def part_boxes(svg, suffix="_OUTSIDE_CUTS"):

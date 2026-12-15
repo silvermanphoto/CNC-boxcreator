@@ -1,0 +1,39 @@
+%%{init: {"handDrawnSeed": 1, "flowchart": {"wrappingWidth": 460}, "themeVariables": {"fontSize": "18px", "fontFamily": "Lato", "clusterBkg": "#f7f6f1", "clusterBorder": "#b9b6a8"}}}%%
+flowchart TB
+    joel(["Joel at the window"])
+    cli["generate_headless.py<br/>run from the command line,<br/>no window"]
+    tests["test_gen.py<br/>acceptance tests"]
+
+    subgraph ui["THE WINDOW (needs Tk and matplotlib)"]
+        start["cnc_generator.py<br/>start here"]
+        window["box_window.py<br/>form, 3D preview,<br/>Generate button, result dialog"]
+    end
+
+    subgraph engine["THE ENGINE (plain Python, runs without a window)"]
+        build["box_build.py<br/>1. form values become settings + warnings<br/>2. build every file<br/>3. write the output folder"]
+        parts["box_parts.py<br/>draw each part: rails and finger joints,<br/>front bezel, back panel,<br/>access panels, cleats; fit checks"]
+        layout["sheet_layout.py<br/>nest the parts on 48 in sheets,<br/>master layout, layout check"]
+        blender["blender_generator.py<br/>3D preview scripts for Blender<br/>(unchanged)"]
+    end
+
+    out[("Box SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, Blender scripts")]
+    cc(["Carbide Create,<br/>then the router"])
+
+    joel --> start --> window
+    window -- "form values" --> build
+    cli -- "settings file" --> build
+    tests -- "test settings" --> build
+    build -- "settings" --> parts
+    parts -- "part outlines" --> layout
+    parts -- "part outlines" --> blender
+    build --> out
+    out -- "master layout SVG" --> cc
+
+    classDef uiC fill:#fde9d9,stroke:#b5562b,color:#1a1a1a;
+    classDef engC fill:#e3eef7,stroke:#2f6690,color:#1a1a1a;
+    classDef dataC fill:#eef3df,stroke:#6b7f2a,color:#1a1a1a;
+    classDef outside fill:#ffffff,stroke:#555555,color:#1a1a1a;
+    class start,window uiC;
+    class build,parts,layout,blender engC;
+    class out dataC;
+    class joel,cc,cli,tests outside;
