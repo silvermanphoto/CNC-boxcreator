@@ -2,7 +2,8 @@
 """
 Acceptance tests for the generator's engine (box_build, box_parts, sheet_layout), reached
 through cnc_generator, which re-exports them. One test per review finding that changed the
-output. Builds in memory and writes nothing; needs no window, Tk or matplotlib.
+output or the form's checks. Builds in memory and writes nothing. No window opens; one
+test (CNC-33) loads the window's code to call its unit switch on stand-in fields.
 
 Run:  ../venv/bin/python3 test_gen.py     (from the "CNC Plans" folder)
 """
@@ -97,6 +98,12 @@ def run_test():
     test_cnc28_sheet_margins()
     test_cnc31_layout_check_measures_rectangles()
     test_cnc34_page_spans_every_sheet()
+    test_cnc29_impossible_sizes_are_refused()
+    test_cnc30_starting_values_keep_the_rear_panel()
+    test_cnc33_unit_switch_tracks_blank_fields()
+    test_cnc37_window_warnings_state_what_is_left()
+    test_cnc38_form_mistakes_are_plain_sentences()
+    test_cnc41_short_box_leaves_cleats_out()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -471,6 +478,137 @@ def test_cnc34_page_spans_every_sheet():
     right = max(b[2] for b in part_boxes(svg).values())
     assert page_w == 100.0 and right <= page_w, (page_w, right)
     print("  PASS [CNC-34] a two-sheet layout's page is 100 in wide and holds every part")
+
+
+def form(**changes):
+    """The form's starting values with some fields changed, as config_from_form takes them."""
+    return dict(C.FORM_DEFAULTS, **changes)
+
+
+def input_error(values):
+    """The sentence the window would show for a mistake in the form."""
+    try:
+        C.config_from_form(values)
+    except C.InputError as e:
+        return str(e)
+    raise AssertionError("no InputError was raised")
+
+
+def test_cnc29_impossible_sizes_are_refused():
+    # CNC-29: a blank, zero or impossible main size stops the run before any geometry,
+    # with a sentence that names the field as the window labels it.
+    cases = (
+        (form(width=""), "Width is blank"),
+        (form(height="0"), "Height must be above zero"),
+        (form(depth="-2"), "Depth must be above zero"),
+        (form(stock_thk=""), "Stock Thickness is blank"),
+        (form(finger_width="0"), "Finger Width must be above zero"),
+        (form(depth="0.3"), "Depth (0.300 in) must be more than the Stock Thickness (0.591 in)"),
+        (form(width="1.0"), "Width (1.000 in) must be more than twice the Stock Thickness (1.181 in)"),
+        (form(height="30", height_unit="mm"), "Height (1.181 in) must be more than twice the Stock Thickness"),
+    )
+    for values, expected in cases:
+        msg = input_error(values)
+        assert expected in msg, msg
+    print(f"  PASS [CNC-29] {len(cases)} blank, zero or impossible sizes are refused with the field named")
+
+
+def test_cnc30_starting_values_keep_the_rear_panel():
+    # CNC-30: the starting values build with the rear access panel in place.
+    assert C.FORM_DEFAULTS['hatch_raise'] == "0.27"
+    cfg, warnings = C.config_from_form(form(window_w="30", window_h="30"))
+    assert cfg['HATCH_ENABLED'] and warnings == [], warnings
+    b = C.build_all(cfg, "TEST", warnings)
+    assert b.passed, b.report
+    assert "BACK_PANEL_HATCH_CUT.vTEST.svg" in b.files and "HATCH_LID.vTEST.svg" in b.files, list(b.files)
+    print("  PASS [CNC-30] the starting values (Raise 0.27 in) keep the rear access panel, with no warnings")
+
+
+def test_cnc33_unit_switch_tracks_blank_fields():
+    # CNC-33: switching units on a blank or unreadable field is remembered, so the next
+    # switch converts. Calls the window's own method on stand-in fields; no window opens.
+    import box_window
+
+    class Field:
+        def __init__(self, v): self.v = v
+        def get(self): return self.v
+        def set(self, v): self.v = v
+
+    class Stub:
+        pass
+
+    for start in ("", "abc"):
+        app, unit = Stub(), Field("in")
+        app.vars, app.last_units = {"window_w": Field(start)}, {"window_w": "in"}
+        toggle = lambda: box_window.BoxCreatorApp.handle_unit_toggle(app, "window_w", unit)
+        unit.set("mm"); toggle()
+        assert app.vars["window_w"].get() == start and app.last_units["window_w"] == "mm"
+        app.vars["window_w"].set("25.4")
+        unit.set("in"); toggle()
+        assert app.vars["window_w"].get() == "1.0000", app.vars["window_w"].get()
+    print("  PASS [CNC-33] blank field, switch to mm, type 25.4, switch to in: the field reads 1.0000")
+
+
+def test_cnc37_window_warnings_state_what_is_left():
+    # CNC-37: the warning gives the full-thickness wood left beside the window, and a
+    # window larger than the panel is reported as reduced.
+    small = dict(width="12", height="12", depth="3", stock_thk="0.5", stock_unit="in")
+    cfg, warnings = C.config_from_form(form(window_w="10.5", window_h="10.5", **small))
+    assert 'Window width 10.500" leaves 0.250" of full-thickness plug on each side (the plug is 11.000").' in warnings, warnings
+    assert not any("meets/exceeds" in w for w in warnings)
+    cfg, warnings = C.config_from_form(form(window_w="9", window_h="9", **small))
+    assert not any(w.startswith("Window") for w in warnings), warnings
+    cfg, warnings = C.config_from_form(form(window_w="60", window_h="20"))
+    assert cfg['WINDOW_WIDTH_IN'] == 39.5 and cfg['WINDOW_HEIGHT_IN'] == 20.0
+    assert any(w.startswith('Window width reduced from 60.000" to 39.500"') for w in warnings), warnings
+    assert any("only the half-thickness rim is left" in w for w in warnings), warnings
+    assert not any("height" in w for w in warnings if w.startswith("Window")), warnings
+    print("  PASS [CNC-37] window warnings give the wood left each side; an oversize window is reported as reduced")
+
+
+def test_cnc38_form_mistakes_are_plain_sentences():
+    # CNC-38: every unreadable field raises InputError (which the window shows without a
+    # traceback) and is named as the window labels it; none is silently ignored.
+    cases = (
+        (form(width="4..0"), "Width is not a number: '4..0'"),
+        (form(tool_primary=""), "Router Bit is blank"),
+        (form(tool_primary="1/4"), "Router Bit is not a number: '1/4'"),
+        (form(motor_x_val="left"), "Motor X is not a number: 'left'"),
+        (form(hatch_width_pct="abc"), "The rear access panel's Width % is not a number: 'abc'"),
+        (form(hatch_height_pct=""), "The rear access panel's Height % is blank"),
+        (form(hatch_raise="1,5"), "The rear access panel's Raise Panel is not a number"),
+        (form(bottom_hatch_enabled=True, bottom_hatch_w="4.x"), "The bottom access panel's Width is not a number"),
+        (form(bottom_hatch_enabled=True, bottom_hatch_w="4.559", bottom_hatch_x_pct="mid"),
+         "The bottom access panel's X Position % is not a number: 'mid'"),
+        (form(width="nan"), "Width is not a number"),
+    )
+    for values, expected in cases:
+        msg = input_error(values)
+        assert expected in msg and "Traceback" not in msg, msg
+    assert issubclass(C.InputError, ValueError)
+    try:
+        C.require_output_folder(os.path.join(HERE, "no such folder"))
+        raise AssertionError("a missing output folder was accepted")
+    except C.InputError:
+        pass
+    # A switched-off feature's fields are not read.
+    C.config_from_form(form(hatch_enabled=False, hatch_width_pct="abc", motor_enabled=False))
+    print(f"  PASS [CNC-38] {len(cases)} form mistakes each raise one sentence naming the field")
+
+
+def test_cnc41_short_box_leaves_cleats_out():
+    # CNC-41: a 4 in high cleat is centered a third of the way down the back panel, so a
+    # box under 6 in high cannot carry it: the cleats are left out and the dialog says so.
+    short = dict(width="20", depth="3", window_enabled=False, hatch_enabled=False, motor_enabled=False)
+    cfg, warnings = C.config_from_form(form(height="5", **short))
+    assert cfg['CLEATS_ENABLED'] is False
+    assert any(w.startswith('French cleats left out: a 4" high cleat needs a box at least 6" high') for w in warnings), warnings
+    b = C.build_all(cfg, "TEST", warnings)
+    assert not any("CLEAT" in name.upper() for name in b.files), list(b.files)
+    assert "CLEAT" not in b.files[b.master_key]
+    cfg, warnings = C.config_from_form(form(height="6", **short))
+    assert cfg['CLEATS_ENABLED'] is True and warnings == [], warnings
+    print("  PASS [CNC-41] a 5 in high box leaves the cleats out with a warning; a 6 in high box keeps them")
 
 
 def blender_scripts(cfg):

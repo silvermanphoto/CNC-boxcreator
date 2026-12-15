@@ -718,6 +718,10 @@ class BoxCreatorApp(tk.Tk):
         if new_unit == old_unit:
             return
             
+        # The tracker follows the buttons even when there is nothing to convert, so the
+        # next switch converts from the right unit (CNC-33).
+        self.last_units[val_key] = new_unit
+
         try:
             current_val_str = self.vars[val_key].get().strip()
             if not current_val_str: return
@@ -733,10 +737,7 @@ class BoxCreatorApp(tk.Tk):
                 # mm -> in
                 new_val = val / 25.4
                 self.vars[val_key].set(f"{new_val:.4f}")
-                
-            # Update tracker
-            self.last_units[val_key] = new_unit
-            
+
         except ValueError:
             pass # Ignore invalid numbers
 
@@ -898,7 +899,7 @@ class BoxCreatorApp(tk.Tk):
             values = {key: var.get() for key, var in self.vars.items()}
             raw_out = values['out_folder'].strip()
             if not raw_out:
-                raise ValueError("Please select an Output Folder.")
+                raise box_build.InputError("Choose an Output Folder with Browse.")
 
             config, warnings = box_build.config_from_form(values)
             out_path = box_build.require_output_folder(raw_out)
@@ -914,6 +915,10 @@ class BoxCreatorApp(tk.Tk):
             print(build.report)
             for w in build.warnings:
                 print("WARNING:", w)
+
+        except box_build.InputError as e:
+            # A mistake in the form: its own sentence, nothing else (CNC-38).
+            messagebox.showerror("Check the form", str(e))
 
         except Exception as e:
             import traceback

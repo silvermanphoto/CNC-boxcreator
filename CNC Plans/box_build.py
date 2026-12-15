@@ -14,7 +14,7 @@ from pathlib import Path
 
 import blender_generator
 from utils import convert_to_inches
-from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN,
+from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
                        generate_combined_visualization, hatch_lid_nests,
@@ -27,7 +27,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.50"
+APP_VERSION = "1.51"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -49,12 +49,31 @@ FORM_DEFAULTS = {
     'hatch_enabled': True,
     'hatch_width_pct': "50.0",
     'hatch_height_pct': "33.0",
-    'hatch_raise': "0.0", 'hatch_raise_unit': "in",
+    'hatch_raise': "0.27", 'hatch_raise_unit': "in",   # clears the back panel's glue ledge on 15 mm stock
     'bottom_hatch_enabled': False,
     'bottom_hatch_w': "", 'bottom_hatch_w_unit': "in",
     'bottom_hatch_h': "", 'bottom_hatch_h_unit': "in",   # unused since the height was fixed
     'bottom_hatch_x_pct': "50.0",
 }
+
+# What each field is called in the window, for messages about it.
+FIELD_LABELS = {
+    'width': "Width", 'height': "Height", 'depth': "Depth",
+    'stock_thk': "Stock Thickness", 'tool_primary': "Router Bit", 'glue_gap': "Glue Gap",
+    'finger_width': "Finger Width", 'lid_fit_adjustment': "Shrink Lid Fit",
+    'window_w': "the window's Width", 'window_h': "the window's Height",
+    'motor_x_val': "Motor X",
+    'hatch_width_pct': "the rear access panel's Width %",
+    'hatch_height_pct': "the rear access panel's Height %",
+    'hatch_raise': "the rear access panel's Raise Panel",
+    'bottom_hatch_w': "the bottom access panel's Width",
+    'bottom_hatch_x_pct': "the bottom access panel's X Position %",
+}
+
+
+class InputError(ValueError):
+    """A mistake in the form. The window shows its message alone, as a plain sentence;
+    any other error is unexpected and is shown with its traceback."""
 
 
 @dataclass
@@ -72,19 +91,48 @@ class Build:
 # 1. FORM VALUES -> SETTINGS
 # ==============================================================================
 
-def _to_mm(values, name, unit_name=None):
-    """One form field in millimeters. Blank reads as 0. Without a unit field the value is
-    inches (the Router Bit field)."""
+def _label(name):
+    label = FIELD_LABELS.get(name, name)
+    return label[0].upper() + label[1:]
+
+
+def _number(values, name):
+    """One form field as a number. Blank reads as 0; anything else unreadable is an
+    InputError naming the field as the window labels it."""
     val_str = str(values[name]).strip()
     if not val_str:
         return 0.0
     try:
         val = float(val_str)
     except ValueError:
-        raise ValueError(f"Invalid value for '{name}': '{val_str}'. Please check for typos (like double decimals).")
+        val = float('nan')
+    if val != val or val in (float('inf'), float('-inf')):
+        raise InputError(f"{_label(name)} is not a number: '{val_str}'. "
+                         f"Check for a typo such as a second decimal point.")
+    return val
+
+
+def _to_mm(values, name, unit_name=None):
+    """One form field in millimeters. Blank reads as 0. Without a unit field the value is
+    inches (the Router Bit field)."""
+    val = _number(values, name)
     if unit_name is None or values[unit_name] == "in":
         return val * 25.4
     return val
+
+
+def _percent(values, name):
+    """A percentage field. Blank is a mistake here, where a size's blank means none."""
+    if not str(values[name]).strip():
+        raise InputError(f"{_label(name)} is blank. Enter a percentage.")
+    return _number(values, name)
+
+
+def _require_above_zero(values, *names):
+    for name in names:
+        if _number(values, name) <= 0:
+            what = "is blank" if not str(values[name]).strip() else "must be above zero"
+            raise InputError(f"{_label(name)} {what}. Enter a size above zero.")
 
 
 def config_from_form(values):
@@ -92,12 +140,15 @@ def config_from_form(values):
 
     Settings are millimeters except keys ending _IN (inches). A feature that cannot be
     built is switched off in the settings and explained in a warning; a value that cannot
-    be read raises ValueError naming the field."""
+    be read, or a box that cannot be built, raises InputError naming the field."""
     cfg = {}
     warnings = []
 
+    # The sizes every part depends on must be present before any geometry (CNC-29).
+    _require_above_zero(values, 'width', 'height', 'depth', 'stock_thk', 'finger_width', 'tool_primary')
+
     cfg['STOCK_THICKNESS'] = _to_mm(values, 'stock_thk', 'stock_unit')
-    cfg['TOOL_D_PRIMARY'] = float(values['tool_primary']) * 25.4   # always inches
+    cfg['TOOL_D_PRIMARY'] = _to_mm(values, 'tool_primary')   # always inches
     cfg['FIT_TOLERANCE'] = _to_mm(values, 'glue_gap', 'glue_gap_unit')
     cfg['TARGET_FINGER_WIDTH'] = _to_mm(values, 'finger_width', 'finger_width_unit')
 
@@ -122,27 +173,16 @@ def config_from_form(values):
     # checked by validate_bottom_hatch below, once the box dimensions are known.
     cfg['BOTTOM_HATCH_ENABLED'] = values['bottom_hatch_enabled']
     if cfg['BOTTOM_HATCH_ENABLED']:
-        try:
-            bh_w = _to_mm(values, 'bottom_hatch_w', 'bottom_hatch_w_unit')
-            bh_x_pct = float(values['bottom_hatch_x_pct'])
-            cfg['BOTTOM_HATCH_WIDTH'] = bh_w
-            cfg['BOTTOM_HATCH_HEIGHT'] = BOTTOM_HATCH_HEIGHT_IN * 25.4
-            cfg['BOTTOM_HATCH_X_PCT'] = bh_x_pct
-        except Exception as e:
-            warnings.append(f"Bottom access panel left out: {e}")
-            cfg['BOTTOM_HATCH_ENABLED'] = False
+        cfg['BOTTOM_HATCH_WIDTH'] = _to_mm(values, 'bottom_hatch_w', 'bottom_hatch_w_unit')
+        cfg['BOTTOM_HATCH_HEIGHT'] = BOTTOM_HATCH_HEIGHT_IN * 25.4
+        cfg['BOTTOM_HATCH_X_PCT'] = _percent(values, 'bottom_hatch_x_pct')
 
     # Rear access panel. A mistyped percentage or raise stops the run with the field
     # named (CNC-18).
     cfg['HATCH_ENABLED'] = values['hatch_enabled']
     if cfg['HATCH_ENABLED']:
-        for name, cfg_key, label in (('hatch_width_pct', 'HATCH_WIDTH_PCT', 'Width %'),
-                                     ('hatch_height_pct', 'HATCH_HEIGHT_PCT', 'Height %')):
-            val_str = str(values[name]).strip()
-            try:
-                cfg[cfg_key] = float(val_str)
-            except ValueError:
-                raise ValueError(f"The rear access panel's {label} is not a number: '{val_str}'.")
+        cfg['HATCH_WIDTH_PCT'] = _percent(values, 'hatch_width_pct')
+        cfg['HATCH_HEIGHT_PCT'] = _percent(values, 'hatch_height_pct')
         cfg['HATCH_RAISE_IN'] = convert_to_inches(_to_mm(values, 'hatch_raise', 'hatch_raise_unit'))
 
     cfg['TOTAL_WIDTH'] = _to_mm(values, 'width', 'width_unit')
@@ -150,6 +190,16 @@ def config_from_form(values):
     cfg['BOX_DEPTH'] = _to_mm(values, 'depth', 'depth_unit')
     total_w_in = convert_to_inches(cfg['TOTAL_WIDTH'])
     total_h_in = convert_to_inches(cfg['TOTAL_HEIGHT'])
+
+    # Each side panel is one stock thick, so the box must be wider and taller than two of
+    # them; the front and back plugs each take half the stock out of the depth (CNC-29).
+    for name, key, least, why in (
+            ('width', 'TOTAL_WIDTH', 2 * cfg['STOCK_THICKNESS'], "twice the Stock Thickness"),
+            ('height', 'TOTAL_HEIGHT', 2 * cfg['STOCK_THICKNESS'], "twice the Stock Thickness"),
+            ('depth', 'BOX_DEPTH', cfg['STOCK_THICKNESS'], "the Stock Thickness")):
+        if cfg[key] <= least:
+            raise InputError(f"{_label(name)} ({convert_to_inches(cfg[key]):.3f} in) must be more than {why} "
+                             f"({convert_to_inches(least):.3f} in), or the box has no inside.")
 
     # Front window
     cfg['WINDOW_ENABLED'] = values['window_enabled']
@@ -163,20 +213,26 @@ def config_from_form(values):
             cfg['WINDOW_HEIGHT_IN'] = 0.0
             warnings.append("Window is enabled but its width/height is blank or zero - window was skipped.")
         else:
+            # A window cannot leave less than 0.25 in of panel on each side (CNC-37: say
+            # so when the entered size was reduced).
+            for side, entered, most in (("width", w_in, total_w_in - 0.5), ("height", h_in, total_h_in - 0.5)):
+                if entered > most:
+                    warnings.append(f"Window {side} reduced from {entered:.3f}\" to {most:.3f}\", "
+                                    f"the most that leaves 0.25\" of panel on each side.")
             w_in = min(w_in, total_w_in - 0.5)
             h_in = min(h_in, total_h_in - 0.5)
             # The bezel's full-thickness plug is the panel less the rim on each side. A
             # window wider than the plug cuts the plug away and leaves a half-stock frame.
             plug_w = total_w_in - (2 * rim_width_in)
             plug_h = total_h_in - (2 * rim_width_in)
-            if w_in > plug_w - 0.5:
-                warnings.append(
-                    f"Window width {w_in:.3f}\" meets/exceeds the bezel plug ({plug_w:.3f}\") - "
-                    f"little or no full-thickness plug will remain around the window.")
-            if h_in > plug_h - 0.5:
-                warnings.append(
-                    f"Window height {h_in:.3f}\" meets/exceeds the bezel plug ({plug_h:.3f}\") - "
-                    f"little or no full-thickness plug will remain around the window.")
+            for side, size, plug in (("width", w_in, plug_w), ("height", h_in, plug_h)):
+                left = (plug - size) / 2.0
+                if left <= 0:
+                    warnings.append(f"Window {side} {size:.3f}\" is as large as the bezel's full-thickness plug "
+                                    f"({plug:.3f}\") or larger: only the half-thickness rim is left beside the window.")
+                elif left <= 0.25 + 1e-9:
+                    warnings.append(f"Window {side} {size:.3f}\" leaves {left:.3f}\" of full-thickness plug "
+                                    f"on each side (the plug is {plug:.3f}\").")
             cfg['WINDOW_WIDTH_IN'] = w_in
             cfg['WINDOW_HEIGHT_IN'] = h_in
     else:
@@ -187,14 +243,12 @@ def config_from_form(values):
     cfg['FRONT_RIM_WIDTH_M'] = (total_w_in - cfg.get('WINDOW_WIDTH_IN', 0)) / 2 * 0.0254
 
     # Motor pocket position along the bottom rail, in millimeters from the rail's outer
-    # end. Blank (or unreadable) falls back to 0.4155 of the inside width: an unsourced
-    # legacy fraction, kept so existing output does not move (review finding CNC-40).
+    # end. Blank falls back to 0.4155 of the inside width: an unsourced legacy fraction,
+    # kept so existing output does not move (review finding CNC-40). A value that is not
+    # a number stops the run (CNC-38).
     inside_width_mm = cfg['TOTAL_WIDTH'] - (2 * cfg['STOCK_THICKNESS'])
     user_x = str(values['motor_x_val']).strip()
-    try:
-        cfg['MOTOR_POCKET_X'] = float(user_x) if user_x else 0.4155 * inside_width_mm
-    except ValueError:
-        cfg['MOTOR_POCKET_X'] = 0.4155 * inside_width_mm
+    cfg['MOTOR_POCKET_X'] = _number(values, 'motor_x_val') if user_x else 0.4155 * inside_width_mm
 
     # A feature that does not fit is left out of this run and the dialog says why.
     for problem in validate_motor_pocket(cfg):
@@ -204,6 +258,13 @@ def config_from_form(values):
         warnings.append("Bottom access panel left out: " + problem)
         cfg['BOTTOM_HATCH_ENABLED'] = False
     cfg['CLEATS_ENABLED'] = values['cleats_enabled']   # the rear-panel check reads it
+    # The box cleat is centered on a screw row a third of the way down the back panel, so
+    # half its height must fit above that row (CNC-41).
+    least_h_in = 1.5 * CLEAT_HEIGHT_IN
+    if cfg['CLEATS_ENABLED'] and total_h_in < least_h_in - 1e-6:
+        warnings.append(f'French cleats left out: a {CLEAT_HEIGHT_IN:g}" high cleat needs a box at least '
+                        f'{least_h_in:g}" high, and this one is {total_h_in:.3f}".')
+        cfg['CLEATS_ENABLED'] = False
     for problem in validate_rear_hatch(cfg):
         warnings.append("Rear access panel left out: " + problem)
         cfg['HATCH_ENABLED'] = False
@@ -274,7 +335,7 @@ def require_output_folder(raw_path):
     path once made a stray project folder and restarted the numbering at v1 (CNC-08)."""
     out_path = Path(raw_path)
     if not out_path.is_dir():
-        raise ValueError(f"The output folder does not exist:\n{out_path}\n\nChoose one with Browse.")
+        raise InputError(f"The output folder does not exist:\n{out_path}\n\nChoose one with Browse.")
     return out_path
 
 

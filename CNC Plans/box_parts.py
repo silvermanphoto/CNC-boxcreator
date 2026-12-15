@@ -33,6 +33,7 @@ NEST_CLEAR_EXTRA_IN = 0.125             # CNC-13: wood kept between the window's
 
 # Bottom access panel (January v1.27-v1.28 spec).
 BOTTOM_HATCH_HEIGHT_IN = 3.395          # fixed opening height across the rail's depth (v1.28)
+CLEAT_HEIGHT_IN = 4.0   # both French cleats; the window's checkbox says the same
 # BOTTOM_HATCH_FLANGE_IN (0.6" lip around the opening) is in utils.py, shared with the preview.
 BOTTOM_HATCH_RAIL_HOLE_DIA_IN = 0.28125 # 9/32" holes in the rail's lip
 BOTTOM_HATCH_LID_HOLE_DIA_IN = 0.2      # holes in the lid, on the same centres
@@ -1137,7 +1138,7 @@ def generate_french_cleats(version):
     
     # 80% of the back panel's width, up to the longest that fits a sheet.
     cleat_w = min(width_in * 0.80, CLEAT_MAX_LEN_IN)  # CNC-05: was 48.0, past the sheet margin
-    cleat_h = 4.0 # Fixed 4 inches high
+    cleat_h = CLEAT_HEIGHT_IN
     
     canvas_w = cleat_w + (2 * MARGIN_INCHES)
     canvas_h = cleat_h + (2 * MARGIN_INCHES)
