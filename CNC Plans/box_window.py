@@ -14,7 +14,7 @@ from matplotlib.figure import Figure
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import box_build
-from box_build import APP_VERSION
+from box_build import APP_NAME, APP_VERSION
 from box_parts import BOTTOM_HATCH_HEIGHT_IN
 from utils import BOTTOM_HATCH_FLANGE_IN
 
@@ -374,7 +374,7 @@ class ScrollableFrame(tk.Frame):
 class BoxCreatorApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"CNC Plywood Parametric Box Maker v{APP_VERSION}")
+        self.title(f"{APP_NAME} v{APP_VERSION}")
         self.geometry("900x850") 
         self.configure(bg="#f0f0f0")
         self.resizable(True, True) # User asked for resizable: "resizable in case it is used on a different machine"
@@ -464,7 +464,6 @@ class BoxCreatorApp(tk.Tk):
         INPUT_BG = "#ffffff"         # White input fields
         
         # Fonts
-        # Title "CNC Plywood Parametric Box Maker": 24pt Bold (implied big)
         FONT_TITLE = ("Lato", 24, "bold")
         FONT_SECTION = ("Lato", 12, "bold") # Headers
         FONT_LABEL = ("Lato", 11)
@@ -487,7 +486,7 @@ class BoxCreatorApp(tk.Tk):
         container.pack(fill=tk.BOTH, expand=True, padx=25, pady=20)
 
         # TITLE
-        tk.Label(container, text="CNC Plywood Parametric Box Maker",
+        tk.Label(container, text=APP_NAME,
                  font=FONT_TITLE, bg=BG_COLOR, fg=TEXT_PRIMARY).pack(anchor="w")
 
         # Divider

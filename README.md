@@ -1,4 +1,4 @@
-# CNC Box Creator
+# JLS CNC Box Creator
 
 A desktop tool that turns box dimensions into CNC-ready cut files. Enter stock
 thickness, tool diameter, joint sizing, and panel options in a GUI; get back a

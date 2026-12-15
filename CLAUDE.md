@@ -1,4 +1,4 @@
-# CNC Box Creator — Project Notes
+# JLS CNC Box Creator — Project Notes
 
 > Open findings from the 2026-09 code review: ~/.claude/overseer/reviews/2026-09/CNC-boxcreator.md. Mention them to Joel at the start of each session; delete this line once none are open.
 

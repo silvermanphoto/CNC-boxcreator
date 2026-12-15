@@ -21,9 +21,13 @@ from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
 from sheet_layout import generate_master_carbide_layout, verify_dimensions
 
+# The app's name, shown in the window's title and heading and written into the generated
+# Blender scripts.
+APP_NAME = "JLS CNC Box Creator"
+
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.48"
+APP_VERSION = "1.49"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.

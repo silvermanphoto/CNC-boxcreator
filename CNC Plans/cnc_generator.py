@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CNC Box Creator: start here.
+"""JLS CNC Box Creator: start here.
 
 Run:   cd "CNC Plans" && ../venv/bin/python3 cnc_generator.py
 Test:  ../venv/bin/python3 test_gen.py
