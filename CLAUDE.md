@@ -39,3 +39,5 @@ Rules:
 5. Rule 2 overrides the global rule that databases are committed: never
    commit a database (.db, .sqlite, .sqlite3) to this public repo; ask Joel
    where it should be backed up instead.
+
+> Open findings from the 2026-12 code review: ~/.claude/overseer/reviews/2026-12/CNC-boxcreator.md. Mention them to Joel at the start of each session; delete this line once none are open.
