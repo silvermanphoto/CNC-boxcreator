@@ -932,7 +932,7 @@ class BoxCreatorApp(tk.Tk):
 
     def _update_wood(self):
         """Build the box in the form and draw it. A mistake in the form keeps the last
-        good box on screen and says why underneath; so does a feature that was left out."""
+        good box on screen and says why underneath; a feature that was left out is named there too."""
         self._wood_pending = False
         if self.wood_view is None or self.vars['preview_mode'].get() != "wood":
             return
@@ -940,7 +940,9 @@ class BoxCreatorApp(tk.Tk):
             values = {key: var.get() for key, var in self.vars.items()}
             config, warnings = box_build.config_from_form(values)
             self.wood_view.show(box_model.build_model(config))
-            self.preview_note.set("\n".join(warnings))
+            # Say why a feature that is switched on is missing from the picture. The other
+            # warnings wait for the result dialog, as they do with the sketch.
+            self.preview_note.set("\n".join(w for w in warnings if " left out: " in w))
         except box_build.InputError as e:
             self.preview_note.set(str(e))
         except Exception as e:
