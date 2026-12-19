@@ -945,7 +945,7 @@ def test_wood_view_draws_off_screen():
     Importing the engine loads no window or graphics code."""
     import subprocess
     loaded = subprocess.run([sys.executable, "-c", "import sys, cnc_generator; print([m for m in "
-                             "('numpy', 'tkinter', 'matplotlib', 'moderngl', 'PIL') if m in sys.modules])"],
+                             "('numpy', 'tkinter', 'matplotlib', 'wgpu', 'PIL') if m in sys.modules])"],
                             capture_output=True, text=True, cwd=HERE).stdout.strip()
     assert loaded == "[]", f"importing cnc_generator loaded {loaded}"
     import wood_view

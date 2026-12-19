@@ -881,7 +881,8 @@ class BoxCreatorApp(tk.Tk):
             if key != 'preview_mode':
                 self.vars[key].trace_add('write', self._schedule_wood)
         self.vars['preview_mode'].trace_add('write', self._preview_mode_changed)
-        self._show_preview_mode()
+        # The graphics card takes most of a second to start, once: let the window appear first.
+        self.after(20, self._show_preview_mode)
         
         # Bind for Bottom Access Panel Status Update
         self.vars['bottom_hatch_w'].trace_add('write', self.update_bottom_hatch_status)

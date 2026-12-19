@@ -36,7 +36,7 @@ cd "CNC Plans"
 ```
 
 Requires Python 3 with tkinter (present in the standard python.org installers)
-and the packages listed in `requirements.txt`: matplotlib, moderngl, numpy and
+and the packages listed in `requirements.txt`: matplotlib, wgpu, numpy and
 Pillow. Create the project's own Python
 environment once, from the project folder:
 
@@ -52,8 +52,8 @@ never installs anything itself. Settings persist between sessions in
 already exist: choose it with Browse.
 
 Beside the form, a Sketch / Wood switch chooses the preview. Wood shows the
-assembled box as Baltic birch plywood, drawn by the graphics card from the same
-part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
+assembled box as Baltic birch plywood, drawn by the graphics card (through
+Metal on a Mac) from the same part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
 double-click to return to the opening angle. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
 corners for Carbide Create. A form mistake leaves the last good box on screen

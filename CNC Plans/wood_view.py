@@ -1,9 +1,9 @@
 """The Wood view: the box as Baltic birch plywood, drawn by the graphics card.
 
-WoodRenderer draws a box_model.Model off screen with the moderngl package at double
-size, reduces it and returns a Pillow picture. It opens no window, so the tests use it
-directly. WoodView is the Tk widget that shows those pictures in the app and turns the
-box as the mouse drags it.
+WoodRenderer draws a box_model.Model off screen through Metal, by way of the wgpu
+package, at double size, reduces it and returns a Pillow picture. It opens no window,
+so the tests use it directly. WoodView is the Tk widget that shows those pictures in
+the app and turns the box as the mouse drags it.
 
 The wood is drawn from each point's place in its own part: how deep it lies in the
 sheet decides which ply it belongs to, and whether that ply's fibers run along the
@@ -21,197 +21,223 @@ SHADOW_MAP = 2048                  # the key light's depth picture, in pixels ea
 FIELD_OF_VIEW = 24.0               # degrees, top to bottom
 START_TURN, START_TILT = 31.0, 11.0   # the opening angle: left side and top showing
 WALL_LIGHT = (0.287, 0.383, 0.878)    # toward the lamp that throws the shadow on the wall
+SMOOTHING = 4                      # samples per pixel along every edge
 
-_VERTEX = '''
-#version 330
-uniform mat3 rot;
-uniform vec3 center;
-uniform float dist;
-uniform mat4 proj;
-uniform mat3 light;
-uniform float radius;
-uniform float wall_z;
-uniform vec3 to_light;             // toward the key light, as the viewer sees it
-uniform vec3 wall_light;           // the direction the wall shadow is thrown from
-uniform int mode;                  // 0 picture, 1 the light's depth, 2 shadow on the wall
-in vec3 in_pos;
-in vec3 in_nrm;
-in vec3 in_lpos;
-in vec3 in_lnrm;
-in vec2 in_part;
-out vec3 v_pos;
-out vec3 v_nrm;
-out vec3 v_lpos;
-out vec3 v_lnrm;
-out vec2 v_part;
-out vec3 v_shadow;
-void main() {
-    vec3 p = rot * (in_pos - center);
-    vec3 n = rot * in_nrm;
-    v_pos = p - vec3(0.0, 0.0, dist);
-    v_nrm = n;
-    v_lpos = in_lpos;
-    v_lnrm = in_lnrm;
-    v_part = in_part;
-    // Looked up a little off the surface, so a face does not shadow itself.
-    vec3 l = light * (p + n * radius * (3.0 / 2048.0)) / radius;
-    v_shadow = vec3(l.xy * 0.5 + 0.5, -l.z * 0.5 + 0.5);
-    if (mode == 1) {
-        vec3 d = light * p / radius;
-        gl_Position = vec4(d.xy, -d.z, 1.0);
-    } else if (mode == 2) {
-        vec3 w = p - wall_light * ((p.z - wall_z) / wall_light.z);
-        gl_Position = proj * vec4(w.xy, wall_z - dist, 1.0);
-    } else {
-        gl_Position = proj * vec4(v_pos, 1.0);
-    }
-}
+# What every drawing pass is told about the view. 256 bytes; WoodRenderer.render fills it.
+_SCENE = '''
+struct Scene {
+    rot: mat4x4<f32>,          // the box's directions to the viewer's
+    light: mat4x4<f32>,        // the viewer's directions to the key lamp's
+    proj: mat4x4<f32>,
+    center: vec4<f32>,         // xyz the middle of the box; w how far away the eye is
+    to_light: vec4<f32>,       // xyz toward the key lamp, as the viewer sees it; w the box's radius
+    wall_light: vec4<f32>,     // xyz the direction the wall shadow is thrown from; w where the wall stands
+    wood: vec4<f32>,           // x sheet thickness in inches; y ply count; z how far apart two touching parts may be
+};
+@group(0) @binding(0) var<uniform> scene: Scene;
 '''
 
-_FRAGMENT = '''
-#version 330
-uniform float stock;               // sheet thickness, inches
-uniform float plies;
-uniform vec3 to_light;             // toward the key light, as the viewer sees it
-uniform sampler2DShadow shadow_map;
-in vec3 v_pos;
-in vec3 v_nrm;
-in vec3 v_lpos;
-in vec3 v_lnrm;
-in vec2 v_part;
-in vec3 v_shadow;
-layout(location = 0) out vec4 out_color;
-layout(location = 1) out vec4 out_id;
+_BOX = _SCENE + '''
+@group(1) @binding(0) var shadow_map: texture_depth_2d;
+@group(1) @binding(1) var shadow_sampler: sampler_comparison;
 
-const vec3 BIRCH = vec3(0.970, 0.845, 0.650);      // pale warm face veneer
-const vec3 END_GRAIN = vec3(0.640, 0.465, 0.285);  // a ply seen end on
+struct Corner {
+    @location(0) pos: vec3<f32>,
+    @location(1) nrm: vec3<f32>,
+    @location(2) lpos: vec3<f32>,      // the same point and direction in the part's own sheet
+    @location(3) lnrm: vec3<f32>,
+    @location(4) part: vec2<f32>,      // x the grain's direction, y the part's number
+};
+struct Point {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) pos: vec3<f32>,
+    @location(1) nrm: vec3<f32>,
+    @location(2) lpos: vec3<f32>,
+    @location(3) lnrm: vec3<f32>,
+    @location(4) part: vec2<f32>,
+    @location(5) shadow: vec3<f32>,
+};
 
-float hash(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
+fn turned(v: vec3<f32>) -> vec3<f32> { return (scene.rot * vec4<f32>(v, 0.0)).xyz; }
+fn to_lamp(v: vec3<f32>) -> vec3<f32> { return (scene.light * vec4<f32>(v, 0.0)).xyz; }
+
+@vertex
+fn vs_picture(c: Corner) -> Point {
+    let radius = scene.to_light.w;
+    let p = turned(c.pos - scene.center.xyz);
+    let n = turned(c.nrm);
+    var o: Point;
+    o.pos = p - vec3<f32>(0.0, 0.0, scene.center.w);
+    o.nrm = n;
+    o.lpos = c.lpos;
+    o.lnrm = c.lnrm;
+    o.part = c.part;
+    // Looked up a little off the surface, so a face does not shadow itself.
+    let l = to_lamp(p + n * radius * (3.0 / 2048.0)) / radius;
+    o.shadow = vec3<f32>(0.5 + 0.5 * l.x, 0.5 - 0.5 * l.y, 0.5 - 0.5 * l.z);
+    o.clip = scene.proj * vec4<f32>(o.pos, 1.0);
+    return o;
+}
+
+// What the key lamp sees: only depth is kept.
+@vertex
+fn vs_lamp(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    let d = to_lamp(turned(pos - scene.center.xyz)) / scene.to_light.w;
+    return vec4<f32>(d.xy, 0.5 - 0.5 * d.z, 1.0);
+}
+
+// The box flattened onto the wall behind it, along the wall lamp's rays.
+@vertex
+fn vs_wall(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    let p = turned(pos - scene.center.xyz);
+    let wall_z = scene.wall_light.w;
+    let w = p - scene.wall_light.xyz * ((p.z - wall_z) / scene.wall_light.z);
+    return scene.proj * vec4<f32>(w.xy, wall_z - scene.center.w, 1.0);
+}
+
+@fragment
+fn fs_flat() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
+
+const BIRCH = vec3<f32>(0.970, 0.845, 0.650);        // pale warm face veneer
+const END_GRAIN = vec3<f32>(0.640, 0.465, 0.285);    // a ply seen end on
+
+fn hash(at: vec2<f32>) -> f32 {
+    var p = fract(at * vec2<f32>(123.34, 456.21));
+    p = p + dot(p, p + 45.32);
     return fract(p.x * p.y);
 }
-float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    var f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return mix(mix(hash(i), hash(i + vec2<f32>(1.0, 0.0)), f.x),
+               mix(hash(i + vec2<f32>(0.0, 1.0)), hash(i + vec2<f32>(1.0, 1.0)), f.x), f.y);
 }
 
 // Straight grain: fine streaks across `t`, drawn out along `s`. The streak width
-// follows the size of a pixel, so a faint grain shows on a large box as on a small one.
-float streaks(float t, float s, float seed) {
-    float px = max(length(vec2(dFdx(t), dFdy(t))), 1e-5);
-    float lod = max(log2(px * 7.0), -4.6);
-    float l0 = floor(lod), k = lod - l0;
-    float f0 = exp2(-l0), f1 = exp2(-l0 - 1.0);
-    float a = noise(vec2(t * f0 + seed * 17.0, s * f0 * 0.035 + seed * 5.0));
-    float b = noise(vec2(t * f1 + seed * 17.0, s * f1 * 0.035 + seed * 5.0));
-    return mix(a, b, k) - 0.5;
+// follows `px`, the size of a pixel, so a faint grain shows on a large box as on a
+// small one.
+fn streaks(t: f32, s: f32, seed: f32, px: f32) -> f32 {
+    let lod = max(log2(max(px, 1e-5) * 7.0), -4.6);
+    let l0 = floor(lod);
+    let f0 = exp2(-l0);
+    let f1 = exp2(-l0 - 1.0);
+    let a = noise(vec2<f32>(t * f0 + seed * 17.0, s * f0 * 0.035 + seed * 5.0));
+    let b = noise(vec2<f32>(t * f1 + seed * 17.0, s * f1 * 0.035 + seed * 5.0));
+    return mix(a, b, lod - l0) - 0.5;
 }
 
-// One ply's color at this point: `index` counts plies through the sheet.
-vec3 ply_color(float index) {
-    bool crossed = mod(index, 2.0) > 0.5;                 // alternate plies are turned 90 degrees
-    bool along_x = (v_part.x < 0.5) != crossed;
-    vec3 n = normalize(v_lnrm);
-    float end_on = abs(along_x ? n.x : n.y);              // 1 where the fibers end at the surface
-    float s = along_x ? v_lpos.x : v_lpos.y;
-    float t = (along_x ? v_lpos.y : v_lpos.x) + v_lpos.z * 3.1;
-    float seed = v_part.y * 0.37 + index * 0.11;
-    float grain = streaks(t, s, seed);
-    float cloud = noise(vec2(t * 0.35 + seed * 9.0, s * 0.08)) - 0.5;
-    vec3 long_grain = BIRCH * (1.0 + 0.065 * grain + 0.04 * cloud);
-    long_grain *= mix(vec3(1.0), vec3(0.93, 0.90, 0.86), 1.0 - abs(n.z));   // a cut edge is a shade duller than a face
-    float speck = noise(v_lpos.xy * 40.0 + v_lpos.z * 90.0) - 0.5;
-    vec3 end_grain = END_GRAIN * (1.0 + 0.16 * speck);
+// One ply's color at this point: `index` counts plies through the sheet. `px` holds a
+// pixel's size across the grain for fibers along the part's x, then along its y.
+fn ply_color(index: f32, lpos: vec3<f32>, n: vec3<f32>, part: vec2<f32>, px: vec2<f32>) -> vec3<f32> {
+    let crossed = (abs(index) % 2.0) > 0.5;               // alternate plies are turned 90 degrees
+    let along_x = (part.x < 0.5) != crossed;
+    let end_on = abs(select(n.y, n.x, along_x));          // 1 where the fibers end at the surface
+    let s = select(lpos.y, lpos.x, along_x);
+    let t = select(lpos.x, lpos.y, along_x) + lpos.z * 3.1;
+    let seed = part.y * 0.37 + index * 0.11;
+    let grain = streaks(t, s, seed, select(px.y, px.x, along_x));
+    let cloud = noise(vec2<f32>(t * 0.35 + seed * 9.0, s * 0.08)) - 0.5;
+    var long_grain = BIRCH * (1.0 + 0.065 * grain + 0.04 * cloud);
+    // A cut edge is a shade duller than a face.
+    long_grain = long_grain * mix(vec3<f32>(1.0), vec3<f32>(0.93, 0.90, 0.86), 1.0 - abs(n.z));
+    let speck = noise(lpos.xy * 40.0 + lpos.z * 90.0) - 0.5;
+    let end_grain = END_GRAIN * (1.0 + 0.16 * speck);
     return mix(long_grain, end_grain, smoothstep(0.25, 0.9, end_on));
 }
 
-void main() {
-    vec3 ln = normalize(v_lnrm);
+@fragment
+fn fs_picture(i: Point) -> @location(0) vec4<f32> {
+    let stock = scene.wood.x;
+    let plies = scene.wood.y;
+    let ln = normalize(i.lnrm);
     // Plies: thin face veneers outside, equal plies between.
-    float unit = stock / (plies - 0.6);
-    float face = 0.7 * unit;
-    float z = clamp(v_lpos.z - ln.z * 0.003, 0.0, stock);
-    float q = z < face ? z / face
-            : z > stock - face ? plies - 1.0 + (z - (stock - face)) / face
-            : 1.0 + (z - face) / unit;
+    let unit = stock / (plies - 0.6);
+    let face = 0.7 * unit;
+    let z = clamp(i.lpos.z - ln.z * 0.003, 0.0, stock);
+    var q = 1.0 + (z - face) / unit;
+    q = select(q, plies - 1.0 + (z - (stock - face)) / face, z > stock - face);
+    q = select(q, z / face, z < face);
     q = clamp(q, 0.0, plies - 0.0001);
-    float index = floor(q);
-    vec3 color = ply_color(index);
-    float edge = 1.0 - abs(ln.z);                         // 1 on a cut edge, 0 on a face
-    if (edge > 0.01) {
-        float fw = fwidth(q);
-        // Stripes narrower than a pixel settle to their average.
-        vec3 other = ply_color(index + (fract(q) > 0.5 ? 1.0 : -1.0));
-        color = mix(color, 0.5 * (color + other), edge * smoothstep(0.45, 1.3, fw));
-        // The dark glue line between plies.
-        float to_line = min(fract(q), 1.0 - fract(q));
-        float line = 1.0 - smoothstep(0.03, 0.10 + fw, to_line);
-        color *= 1.0 - 0.30 * edge * line * (1.0 - smoothstep(0.5, 1.4, fw));
-    }
+    // A pixel's size in ply counts and across the grain, measured before anything branches.
+    let fw = fwidth(q);
+    let tx = i.lpos.y + i.lpos.z * 3.1;
+    let ty = i.lpos.x + i.lpos.z * 3.1;
+    let px = vec2<f32>(length(vec2<f32>(dpdx(tx), dpdy(tx))), length(vec2<f32>(dpdx(ty), dpdy(ty))));
+
+    let index = floor(q);
+    let edge = 1.0 - abs(ln.z);                           // 1 on a cut edge, 0 on a face
+    var color = ply_color(index, i.lpos, ln, i.part, px);
+    // Stripes narrower than a pixel settle to their average.
+    let other = ply_color(index + select(-1.0, 1.0, fract(q) > 0.5), i.lpos, ln, i.part, px);
+    color = mix(color, 0.5 * (color + other), edge * smoothstep(0.45, 1.3, fw));
+    // The dark glue line between plies.
+    let to_line = min(fract(q), 1.0 - fract(q));
+    let glue = 1.0 - smoothstep(0.03, 0.10 + fw, to_line);
+    color = color * (1.0 - 0.30 * edge * glue * (1.0 - smoothstep(0.5, 1.4, fw)));
 
     // Light: a key lamp up and to the right with a soft shadow, a weak fill from the
     // left, and daylight from above.
-    vec3 n = normalize(v_nrm);
-    vec3 v = normalize(-v_pos);
-    if (dot(n, v) < 0.0) n = -n;
-    float ndl = max(dot(n, to_light), 0.0);
-    float lit = 0.0;
-    vec2 texel = vec2(1.0 / 2048.0);
-    for (int i = -2; i <= 2; i++)
-        for (int j = -2; j <= 2; j++)
-            lit += texture(shadow_map, vec3(v_shadow.xy + vec2(i, j) * texel * 3.0, v_shadow.z - 0.0016));
-    lit = mix(0.30, 1.0, lit / 25.0);      // the room's own light softens every shadow
-    float fill = max(dot(n, normalize(vec3(-0.65, 0.15, 0.75))), 0.0);
-    float sky = 0.5 + 0.5 * n.y;
-    float light = 0.55 + 0.08 * sky + 0.07 * fill + 0.42 * ndl * lit;
+    let to_light = scene.to_light.xyz;
+    let v = normalize(-i.pos);
+    var n = normalize(i.nrm);
+    n = select(n, -n, dot(n, v) < 0.0);
+    let ndl = max(dot(n, to_light), 0.0);
+    var lit = 0.0;
+    for (var a = -2; a <= 2; a++) {
+        for (var b = -2; b <= 2; b++) {
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler,
+                i.shadow.xy + vec2<f32>(f32(a), f32(b)) * (3.0 / 2048.0), i.shadow.z - 0.0016);
+        }
+    }
+    lit = mix(0.30, 1.0, lit / 25.0);                     // the room's own light softens every shadow
+    let fill = max(dot(n, normalize(vec3<f32>(-0.65, 0.15, 0.75))), 0.0);
+    let sky = 0.5 + 0.5 * n.y;
+    let light = 0.55 + 0.08 * sky + 0.07 * fill + 0.42 * ndl * lit;
     // Satin sheen: a broad, weak highlight, weaker still on end grain.
-    vec3 h = normalize(to_light + v);
-    float sheen = pow(max(dot(n, h), 0.0), 22.0) * lit * 0.11 * (1.0 - 0.7 * edge)
-                + pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.05;
-    out_color = vec4(clamp(color * light + vec3(sheen), 0.0, 1.0), 1.0);
-    out_id = vec4(v_part.y + 1.0, -v_pos.z, 0.0, 1.0);
+    let h = normalize(to_light + v);
+    let sheen = pow(max(dot(n, h), 0.0), 22.0) * lit * 0.11 * (1.0 - 0.7 * edge)
+              + pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.05;
+    return vec4<f32>(clamp(color * light + vec3<f32>(sheen), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
-'''
 
-# The lamp's depth picture and the shadow on the wall need only the shape.
-_FLAT_FRAGMENT = '''
-#version 330
-out vec4 out_color;
-void main() { out_color = vec4(1.0); }
-'''
-
-_SCREEN_VERTEX = '''
-#version 330
-in vec2 in_xy;
-void main() { gl_Position = vec4(in_xy, 0.0, 1.0); }
+// Which part each pixel belongs to, and how far away it is.
+@fragment
+fn fs_ids(i: Point) -> @location(0) vec4<f32> {
+    return vec4<f32>(i.part.y + 1.0, -i.pos.z, 0.0, 1.0);
+}
 '''
 
 # Draws the thin dark seam where two parts meet: a pixel is darkened when a neighbor
 # belongs to another part at nearly the same distance.
-_SEAM_FRAGMENT = '''
-#version 330
-uniform sampler2D picture;
-uniform sampler2D ids;
-uniform float reach;               // how far apart two touching parts may be, inches
-out vec4 out_color;
-void main() {
-    ivec2 at = ivec2(gl_FragCoord.xy);
-    vec4 c = texelFetch(picture, at, 0);
-    vec2 me = texelFetch(ids, at, 0).rg;
-    float seam = 0.0;
+_SEAMS = _SCENE + '''
+@group(0) @binding(1) var picture: texture_2d<f32>;
+@group(0) @binding(2) var ids: texture_2d<f32>;
+
+@vertex
+fn vs_screen(@builtin(vertex_index) k: u32) -> @builtin(position) vec4<f32> {
+    var xy = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+    return vec4<f32>(xy[k], 0.0, 1.0);
+}
+
+@fragment
+fn fs_seams(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let here = vec2<i32>(at.xy);
+    let last = vec2<i32>(textureDimensions(ids)) - vec2<i32>(1, 1);
+    var c = textureLoad(picture, here, 0);
+    let me = textureLoad(ids, here, 0).rg;
+    var seam = 0.0;
     if (me.r > 0.5) {
-        for (int i = -1; i <= 1; i++)
-            for (int j = -1; j <= 1; j++) {
-                vec2 o = texelFetch(ids, at + ivec2(i, j), 0).rg;
-                if (o.r > 0.5 && abs(o.r - me.r) > 0.5 && abs(o.g - me.g) < reach)
-                    seam = max(seam, (i == 0 || j == 0) ? 1.0 : 0.6);
+        for (var a = -1; a <= 1; a++) {
+            for (var b = -1; b <= 1; b++) {
+                let o = textureLoad(ids, clamp(here + vec2<i32>(a, b), vec2<i32>(0, 0), last), 0).rg;
+                if (o.r > 0.5 && abs(o.r - me.r) > 0.5 && abs(o.g - me.g) < scene.wood.z) {
+                    seam = max(seam, select(0.6, 1.0, a == 0 || b == 0));
+                }
             }
+        }
     }
-    c.rgb *= 1.0 - 0.34 * seam;
-    out_color = c;
+    return vec4<f32>(c.rgb * (1.0 - 0.34 * seam), c.a);
 }
 '''
 
@@ -237,36 +263,89 @@ def facing(turn, tilt):
     return _turn('x', tilt) @ _turn('y', turn) @ _UPRIGHT
 
 
+def _as_columns(matrix):
+    """A 3x3 or 4x4 as the 16 numbers of a 4x4 the graphics card reads, column by column."""
+    m = np.eye(4)
+    m[:len(matrix), :len(matrix)] = matrix
+    return m.T.astype('f4').ravel()
+
+
 class WoodRenderer:
-    """Draws a box model off screen. One of these holds one graphics context."""
+    """Draws a box model off screen. One of these holds one graphics device."""
 
     def __init__(self, width=373, height=320, scale=2):
-        import moderngl
-        self._gl = moderngl
+        import wgpu
         self.width, self.height, self.scale = width, height, scale
-        self.ctx = ctx = moderngl.create_standalone_context()
-        big = (width * scale, height * scale)
-        self.program = ctx.program(vertex_shader=_VERTEX, fragment_shader=_FRAGMENT)
-        self.flat = ctx.program(vertex_shader=_VERTEX, fragment_shader=_FLAT_FRAGMENT)
-        self.seams = ctx.program(vertex_shader=_SCREEN_VERTEX, fragment_shader=_SEAM_FRAGMENT)
+        adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+        self.device = device = adapter.request_device_sync()
+        self.graphics = f"{adapter.info.get('device', '')} ({adapter.info.get('backend_type', '')})"
+        use, stage = wgpu.TextureUsage, wgpu.ShaderStage
+        big = (width * scale, height * scale, 1)
 
-        samples = min(4, ctx.max_samples)
-        self.smooth = ctx.framebuffer([ctx.renderbuffer(big, 4, samples=samples)],
-                                      ctx.depth_renderbuffer(big, samples=samples))
-        self.picture_tex = ctx.texture(big, 4)
-        self.picture = ctx.framebuffer([self.picture_tex])
-        self.id_tex = ctx.texture(big, 2, dtype='f4')
-        self.id_color = ctx.texture(big, 4)
-        self.id_pass = ctx.framebuffer([self.id_color, self.id_tex], ctx.depth_renderbuffer(big))
-        self.final = ctx.framebuffer([ctx.texture(big, 4)])
-        self.shadow_tex = ctx.depth_texture((SHADOW_MAP, SHADOW_MAP))
-        self.shadow_tex.compare_func = '<='
-        self.shadow_tex.repeat_x = self.shadow_tex.repeat_y = False
-        self.shadow_pass = ctx.framebuffer(depth_attachment=self.shadow_tex)
-        self.wall = ctx.framebuffer([ctx.texture((width, height), 1)])
+        def texture(size, kind, usage, samples=1):
+            return device.create_texture(size=size, format=kind, usage=usage, sample_count=samples)
 
-        quad = ctx.buffer(np.array([-1, -1, 3, -1, -1, 3], dtype='f4').tobytes())
-        self.seam_quad = ctx.vertex_array(self.seams, [(quad, '2f', 'in_xy')])
+        self.smooth_view = texture(big, "rgba8unorm", use.RENDER_ATTACHMENT, SMOOTHING).create_view()
+        self.smooth_depth = texture(big, "depth32float", use.RENDER_ATTACHMENT, SMOOTHING).create_view()
+        self.picture_view = texture(big, "rgba8unorm", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
+        self.id_view = texture(big, "rg32float", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
+        self.id_depth = texture(big, "depth32float", use.RENDER_ATTACHMENT).create_view()
+        self.final = texture(big, "rgba8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC)
+        self.shadow_view = texture((SHADOW_MAP, SHADOW_MAP, 1), "depth32float",
+                                   use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
+        self.wall = texture((width, height, 1), "r8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC)
+
+        self.scene = device.create_buffer(size=256, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+        scene_entry = {"binding": 0, "visibility": stage.VERTEX | stage.FRAGMENT, "buffer": {"type": "uniform"}}
+        scene_layout = device.create_bind_group_layout(entries=[scene_entry])
+        shadow_layout = device.create_bind_group_layout(entries=[
+            {"binding": 0, "visibility": stage.FRAGMENT, "texture": {"sample_type": "depth"}},
+            {"binding": 1, "visibility": stage.FRAGMENT, "sampler": {"type": "comparison"}}])
+        seam_layout = device.create_bind_group_layout(entries=[
+            scene_entry,
+            {"binding": 1, "visibility": stage.FRAGMENT, "texture": {"sample_type": "float"}},
+            {"binding": 2, "visibility": stage.FRAGMENT, "texture": {"sample_type": "unfilterable-float"}}])
+        self.scene_group = device.create_bind_group(layout=scene_layout, entries=[
+            {"binding": 0, "resource": {"buffer": self.scene}}])
+        self.shadow_group = device.create_bind_group(layout=shadow_layout, entries=[
+            {"binding": 0, "resource": self.shadow_view},
+            {"binding": 1, "resource": device.create_sampler(compare="less-equal", mag_filter="linear",
+                                                             min_filter="linear")}])
+        self.seam_group = device.create_bind_group(layout=seam_layout, entries=[
+            {"binding": 0, "resource": {"buffer": self.scene}},
+            {"binding": 1, "resource": self.picture_view},
+            {"binding": 2, "resource": self.id_view}])
+
+        box = device.create_shader_module(code=_BOX)
+        seams = device.create_shader_module(code=_SEAMS)
+        # One corner of a triangle is 14 numbers: see box_model's mesh.
+        whole = [{"array_stride": 56, "attributes": [
+            {"format": "float32x3", "offset": 0, "shader_location": 0},
+            {"format": "float32x3", "offset": 12, "shader_location": 1},
+            {"format": "float32x3", "offset": 24, "shader_location": 2},
+            {"format": "float32x3", "offset": 36, "shader_location": 3},
+            {"format": "float32x2", "offset": 48, "shader_location": 4}]}]
+        place_only = [{"array_stride": 56, "attributes": [
+            {"format": "float32x3", "offset": 0, "shader_location": 0}]}]
+        depth = {"format": "depth32float", "depth_write_enabled": True, "depth_compare": "less"}
+
+        def pipeline(groups, vertex, buffers, fragment=None, target=None, depth_stencil=None, samples=1):
+            return device.create_render_pipeline(
+                layout=device.create_pipeline_layout(bind_group_layouts=groups),
+                vertex={"module": fragment[0] if vertex == "vs_screen" else box, "entry_point": vertex,
+                        "buffers": buffers},
+                primitive={"topology": "triangle-list", "cull_mode": "none"},
+                depth_stencil=depth_stencil,
+                multisample={"count": samples},
+                fragment=None if fragment is None else {"module": fragment[0], "entry_point": fragment[1],
+                                                        "targets": [{"format": target}]})
+
+        self.lamp_pipeline = pipeline([scene_layout], "vs_lamp", place_only, depth_stencil=depth)
+        self.wall_pipeline = pipeline([scene_layout], "vs_wall", place_only, (box, "fs_flat"), "r8unorm")
+        self.picture_pipeline = pipeline([scene_layout, shadow_layout], "vs_picture", whole,
+                                         (box, "fs_picture"), "rgba8unorm", depth, SMOOTHING)
+        self.id_pipeline = pipeline([scene_layout], "vs_picture", whole, (box, "fs_ids"), "rg32float", depth)
+        self.seam_pipeline = pipeline([seam_layout], "vs_screen", [], (seams, "fs_seams"), "rgba8unorm")
 
         # The lamp: up, to the right and in front. Rows are the lamp's own x and y, then
         # the direction toward it.
@@ -277,21 +356,18 @@ class WoodRenderer:
         self.to_light = to_light
         self.light = np.array([lx, np.cross(to_light, lx), to_light])
 
-        self.vbo = self.vao = self.flat_vao = None
+        self._wgpu = wgpu
+        self.corners_buffer = None
         self.model = None
         self.count = 0
 
     def set_model(self, model):
         """Load a box. Its triangles go to the graphics card once; turning it is then cheap."""
         data = model.mesh()
-        if self.vao is not None:
-            self.vao.release()
-            self.flat_vao.release()
-            self.vbo.release()
-        self.vbo = self.ctx.buffer(data.tobytes())
-        self.vao = self.ctx.vertex_array(self.program, [
-            (self.vbo, '3f 3f 3f 3f 2f', 'in_pos', 'in_nrm', 'in_lpos', 'in_lnrm', 'in_part')])
-        self.flat_vao = self.ctx.vertex_array(self.flat, [(self.vbo, '3f 3f 32x', 'in_pos', 'in_nrm')])
+        if self.corners_buffer is not None:
+            self.corners_buffer.destroy()
+        self.corners_buffer = self.device.create_buffer_with_data(
+            data=data.tobytes(), usage=self._wgpu.BufferUsage.VERTEX)
         self.count = len(data)
         lo, hi = (np.array(b) for b in model.bounds())
         self.center = (lo + hi) / 2.0
@@ -303,71 +379,62 @@ class WoodRenderer:
     def render(self, rotation=None):
         """The loaded box as a Pillow picture, turned by `rotation` (a 3x3 from the box's
         directions to the viewer's; None for the opening angle)."""
-        gl, ctx, prog = self._gl, self.ctx, self.program
+        device = self.device
         rot = start_rotation() if rotation is None else np.asarray(rotation, dtype=np.float64)
         w, h, k = self.width, self.height, self.scale
         radius = self.radius
         dist = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.03
         near, far = dist - radius * 1.1, dist + radius * 4.0
         f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
+        # Depth runs from 0 at the near plane to 1 at the far one.
         proj = np.array([[f * h / w, 0, 0, 0], [0, f, 0, 0],
-                         [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)],
+                         [0, 0, far / (near - far), far * near / (near - far)],
                          [0, 0, -1, 0]])
         # The wall the shadow falls on stands just behind the box's farthest corner.
         wall_z = float((self.corners @ rot.T)[:, 2].min()) - radius * 0.02
+        stock = float(self.model.stock)
+        device.queue.write_buffer(self.scene, 0, np.concatenate([
+            _as_columns(rot), _as_columns(self.light), _as_columns(proj),
+            [*self.center, dist], [*self.to_light, radius], [*WALL_LIGHT, wall_z],
+            [stock, float(self.model.plies), stock * 0.5, 0.0]]).astype('f4').tobytes())
 
-        for p in (prog, self.flat):
-            for name, value in (('rot', rot.T), ('proj', proj.T), ('light', self.light.T)):
-                if name in p:
-                    p[name].write(value.astype('f4').tobytes())
-            for name, value in (('center', tuple(float(c) for c in self.center)), ('dist', dist),
-                                ('radius', radius), ('wall_z', wall_z),
-                                ('to_light', tuple(float(c) for c in self.to_light)),
-                                ('wall_light', WALL_LIGHT)):
-                if name in p:
-                    p[name].value = value
-        prog['stock'].value = float(self.model.stock)
-        prog['plies'].value = float(self.model.plies)
-        prog['shadow_map'].value = 3
-        prog['mode'].value = 0
-        ctx.enable(gl.DEPTH_TEST)
-        ctx.disable(gl.CULL_FACE | gl.BLEND)
+        def draw(encoder, pipeline, groups, color=None, depth=None, resolve=None):
+            passed = encoder.begin_render_pass(
+                color_attachments=[] if color is None else [{
+                    "view": color, "resolve_target": resolve, "clear_value": (0, 0, 0, 0),
+                    "load_op": "clear", "store_op": "discard" if resolve is not None else "store"}],
+                depth_stencil_attachment=None if depth is None else {
+                    "view": depth, "depth_clear_value": 1.0, "depth_load_op": "clear",
+                    "depth_store_op": "store"})
+            passed.set_pipeline(pipeline)
+            for number, group in enumerate(groups):
+                passed.set_bind_group(number, group)
+            if pipeline is self.seam_pipeline:
+                passed.draw(3)
+            else:
+                passed.set_vertex_buffer(0, self.corners_buffer)
+                passed.draw(self.count)
+            passed.end()
 
-        self.flat['mode'].value = 1                 # what the lamp sees
-        self.shadow_pass.use()
-        self.shadow_pass.clear(depth=1.0)
-        self.flat_vao.render()
+        encoder = device.create_command_encoder()
+        scene = [self.scene_group]
+        draw(encoder, self.lamp_pipeline, scene, depth=self.shadow_view)          # what the lamp sees
+        draw(encoder, self.wall_pipeline, scene, color=self.wall.create_view())   # the box's shadow on the wall
+        draw(encoder, self.picture_pipeline, scene + [self.shadow_group],         # the picture, smooth-edged
+             color=self.smooth_view, depth=self.smooth_depth, resolve=self.picture_view)
+        draw(encoder, self.id_pipeline, scene, color=self.id_view, depth=self.id_depth)   # which part is where
+        draw(encoder, self.seam_pipeline, [self.seam_group], color=self.final.create_view())   # the seams
+        device.queue.submit([encoder.finish()])
 
-        self.flat['mode'].value = 2                 # the box's shadow on the wall
-        self.wall.use()
-        self.wall.clear(0.0, 0.0, 0.0, 1.0)
-        ctx.disable(gl.DEPTH_TEST)
-        self.flat_vao.render()
-        ctx.enable(gl.DEPTH_TEST)
-
-        self.shadow_tex.use(3)                      # the picture, smooth-edged
-        self.smooth.use()
-        self.smooth.clear(0.0, 0.0, 0.0, 0.0)
-        self.vao.render()
-        ctx.copy_framebuffer(self.picture, self.smooth)
-
-        self.id_pass.use()                          # which part each pixel belongs to
-        self.id_pass.clear(0.0, 0.0, 0.0, 0.0)
-        self.vao.render()
-
-        self.final.use()                            # the picture with its seams
-        ctx.disable(gl.DEPTH_TEST)
-        self.picture_tex.use(0)
-        self.id_tex.use(1)
-        self.seams['picture'].value = 0
-        self.seams['ids'].value = 1
-        self.seams['reach'].value = float(self.model.stock) * 0.5
-        self.seam_quad.render()
+        def read(texture, across, down, channels):
+            data = device.queue.read_texture(
+                {"texture": texture, "mip_level": 0, "origin": (0, 0, 0)},
+                {"offset": 0, "bytes_per_row": across * channels, "rows_per_image": down}, (across, down, 1))
+            return np.frombuffer(data, dtype=np.uint8)
 
         # Reduce to size and lay the box over the background and its shadow.
-        rgba = np.frombuffer(self.final.read(components=4), dtype=np.uint8)
-        rgba = rgba.reshape(h, k, w, k, 4).astype(np.float32).mean(axis=(1, 3))[::-1]
-        mask = Image.frombytes('L', (w, h), self.wall.read(components=1)).transpose(Image.FLIP_TOP_BOTTOM)
+        rgba = read(self.final, w * k, h * k, 4).reshape(h, k, w, k, 4).astype(np.float32).mean(axis=(1, 3))
+        mask = Image.fromarray(read(self.wall, w, h, 1).reshape(h, w), 'L')
         mask = mask.filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
         shade = np.asarray(mask, dtype=np.float32)[:, :, None] / 255.0
         ground = np.array(BACKGROUND, dtype=np.float32) * (1.0 - shade * np.array([0.23, 0.23, 0.20], dtype=np.float32))
@@ -375,7 +442,9 @@ class WoodRenderer:
         return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), 'RGB')
 
     def release(self):
-        self.ctx.release()
+        if self.corners_buffer is not None:
+            self.corners_buffer.destroy()
+        self.device.destroy()
 
 
 # ==============================================================================

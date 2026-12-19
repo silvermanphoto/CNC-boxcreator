@@ -4,10 +4,10 @@ flowchart TB
     cli["generate_headless.py<br/>run from the command line,<br/>no window"]
     tests["test_gen.py<br/>acceptance tests"]
 
-    subgraph ui["THE WINDOW (needs Tk, matplotlib and moderngl)"]
+    subgraph ui["THE WINDOW (needs Tk, matplotlib and wgpu)"]
         start["cnc_generator.py<br/>start here"]
         window["box_window.py<br/>form, Sketch / Wood preview,<br/>Generate button, result dialog"]
-        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood;<br/>drag to turn it"]
+        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal;<br/>drag to turn it"]
     end
 
     subgraph engine["THE ENGINE (plain Python, runs without a window)"]
