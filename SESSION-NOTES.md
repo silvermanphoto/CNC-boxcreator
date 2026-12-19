@@ -42,8 +42,12 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   drawn off screen by the graphics card (new `wood_view.py`) and handed to the Tk window. Cuts that
   go part-way (rabbets, pockets, hatch shelves) are stacked slices of the outline. Inside corners
   are rounded to the cutter's radius in the picture only; SVG output stays nominal.
-- Stop rule: a small proof inside the real app comes first. If off-screen drawing will not start,
-  the fallback is the `wgpu` package (Apple's Metal), and it needs Joel's yes.
+- Later the same day Joel asked why a new feature should sit on OpenGL, which Apple deprecated,
+  and chose Metal: the drawing uses the `wgpu` package (0.33.0, 2.8 MB build for Apple Silicon,
+  needs Python 3.11 or later) in place of `moderngl`. OpenGL had been proposed first for its
+  114 KB package and least code.
+- Stop rule: a small proof inside the real app comes first. If off-screen drawing through `wgpu`
+  will not start, the build stops and asks Joel; there is no approved fallback.
 - Measurements (default form values, Joel's MacBook, Python 3.12, 2026-12-19):
   - all part outlines: 0.2 ms; a full build of all 30 output files in memory: 1.5 ms;
   - the preview area is 373 by 320 pixels;
