@@ -116,7 +116,12 @@ def run_test():
     test_wood_fingers_fill_their_sockets()
     test_wood_view_draws_off_screen()
     test_wood_view_is_fast_enough()
+    test_wood_view_draws_at_any_size()
     test_wood_face_photograph()
+    print("--- Hinged lid ---")
+    test_hinged_lid_cut()
+    test_hinged_lid_gap_lets_it_swing()
+    test_hinged_lid_stands_open_in_the_model()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -1073,6 +1078,154 @@ def test_wood_view_is_fast_enough():
     assert min(frame_ms) < 30, f"a frame takes {min(frame_ms):.1f} ms"
     print(f"  PASS [Wood] model {min(model_ms):.1f} ms (limit 50), one frame {min(frame_ms):.1f} ms (limit 30), "
           f"{len(mesh) // 3} triangles")
+
+
+def test_wood_view_draws_at_any_size():
+    """The large Wood view: one graphics device draws at the large window's size as well
+    as the preview's. After a change of size the picture is the new size and shows the
+    box; a frame at the window's opening size takes under 40 ms; a picture taller than
+    wide still holds the whole box; releasing gives the device back, and twice is harmless."""
+    import time
+    import wood_view
+    cfg, _ = C.config_from_form(form(window_w="36", window_h="36"))
+    model = C.build_model(cfg)
+
+    def is_wood(p):
+        return p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120
+
+    renderer = wood_view.WoodRenderer(373, 320)
+    try:
+        renderer.set_model(model)
+        small = renderer.render()
+        renderer.resize(1000, 860)
+        large = renderer.render()
+        frame_ms = []
+        for i in range(10):
+            t = time.perf_counter()
+            renderer.render(wood_view.facing(10 + 7 * i, 12))
+            frame_ms.append((time.perf_counter() - t) * 1000)
+        coarse = renderer.render(scale=1)
+        renderer.resize(400, 900)
+        tall = renderer.render(wood_view.facing(0, 0))
+    finally:
+        renderer.release()
+        renderer.release()
+    assert renderer.device is None
+    assert small.size == (373, 320) and large.size == (1000, 860) and coarse.size == (1000, 860)
+    share = {name: sum(map(is_wood, im.getdata())) / (im.width * im.height)
+             for name, im in (("small", small), ("large", large), ("coarse", coarse))}
+    assert abs(share["large"] - share["small"]) < 0.02, f"the box fills {share['small']:.1%} of the small picture and {share['large']:.1%} of the large"
+    assert abs(share["coarse"] - share["large"]) < 0.005, "drawn at its own size the picture differs from the one drawn at double"
+    assert min(frame_ms) < 40, f"a large frame takes {min(frame_ms):.1f} ms"
+    # Front on, the 40 in box is nearly as wide as the tall picture and touches neither side.
+    columns = [x for x in range(tall.width) if any(is_wood(tall.getpixel((x, y))) for y in range(0, tall.height, 4))]
+    assert 4 < columns[0] and columns[-1] < tall.width - 5, f"the box runs from column {columns[0]} to {columns[-1]} of {tall.width}"
+    assert columns[-1] - columns[0] > 0.6 * tall.width
+    print(f"  PASS [Wood] one device draws 373 by 320 and 1,000 by 860 (box {share['small']:.0%} and {share['large']:.0%} of the picture), "
+          f"a large frame {min(frame_ms):.1f} ms (limit 40), a tall picture holds the whole box, release gives the device back")
+# ==============================================================================
+# The hinged lid
+# ==============================================================================
+
+def test_hinged_lid_cut():
+    """Switched off (the starting value), the hinged lid changes no file. Switched on, the
+    front panel's plug is cut smaller by the Lid Gap on every side; its outline, the back
+    panel and every other part stay as they were, and the layout check still passes."""
+    import box_model
+    base = dict(width="14", height="10", depth="5", window_w="10", window_h="6")
+    off_cfg, _ = C.config_from_form(form(**base))
+    assert off_cfg['HINGED_LID'] is False and off_cfg['FRONT_RIM_WIDTH_IN'] == off_cfg['BACK_RIM_WIDTH_IN']
+    off = C.build_all(off_cfg, "TEST")
+    # The gap and side fields are not read while the switch is off.
+    idle_cfg, _ = C.config_from_form(form(lid_gap="0.3", hinge_side="left", **base))
+    assert C.build_all(idle_cfg, "TEST").files == off.files, "the Lid Gap changed a file with the lid switched off"
+
+    gap = 0.08
+    on_cfg, warnings = C.config_from_form(form(hinged_lid_enabled=True, lid_gap=str(gap), hinge_side="left", **base))
+    assert on_cfg['HINGED_LID'] and on_cfg['HINGE_SIDE'] == "left" and not warnings, warnings
+    on = C.build_all(on_cfg, "TEST")
+    assert on.passed, on.report
+    changed = {name for name in off.files if off.files[name] != on.files[name]}
+    cut_files = {name for name in changed if name.endswith(".svg") and "VISUALIZATION" not in name}
+    assert cut_files == {"FRONT_BEZEL_RABBETS.vTEST.svg", on.master_key}, f"cut files that changed: {sorted(cut_files)}"
+    (_, off_plug), (on_outer, on_plug) = (box_model._rects(b.files["FRONT_BEZEL_RABBETS.vTEST.svg"])[:2] for b in (off, on))
+    assert abs(on_outer[2] - 14) < 1e-4 and abs(on_outer[3] - 10) < 1e-4, f"the lid's outline is {on_outer[2]} x {on_outer[3]}"
+    for i, name in enumerate(("left edge", "top edge")):
+        assert abs(on_plug[i] - off_plug[i] - gap) < 1e-4, f"plug {name} moved {on_plug[i] - off_plug[i]}, gap is {gap}"
+    for i, name in ((2, "width"), (3, "height")):
+        assert abs(off_plug[i] - on_plug[i] - 2 * gap) < 1e-4, f"plug {name} shrank {off_plug[i] - on_plug[i]}, twice the gap is {2 * gap}"
+    print(f"  PASS [Lid] off changes no file; on, the plug is {gap} in smaller on every side and only "
+          f"the front panel's step and the master layout change")
+
+
+def test_hinged_lid_gap_lets_it_swing():
+    """The least Lid Gap is the gap at which the plug's far corner, traced through the
+    whole swing about the hinge pin, just clears the side panel opposite; the form
+    refuses a smaller one and names the least that works. The span is the box's size
+    across the hinge, so the hinge side decides it."""
+    import math
+    for span, stock, fit in ((40.0, 0.5906, 0.0), (10.0, 0.75, 0.0), (3.0, 0.5906, 0.0), (6.0, 0.5, 0.01), (2.0, 0.25, -0.005)):
+        least = C.least_lid_gap_in(span, stock, fit)
+        wall = span - stock
+
+        def furthest(gap):
+            x, y = span - stock - fit - gap, -stock     # the plug's far inside corner, from the pin
+            return max(x * math.cos(a) - y * math.sin(a) for a in (math.radians(i / 100.0) for i in range(9001)))
+        assert furthest(least) <= wall + 1e-9, f"span {span}: at the least gap {least:.5f} the corner reaches {furthest(least) - wall:.6f} past the panel"
+        if least > 0.002:
+            assert furthest(least - 0.002) > wall, f"span {span}: a gap 0.002 under the least ({least:.5f}) still clears"
+    small = dict(hinged_lid_enabled=True, width="40", height="3", depth="2", window_enabled=False, hatch_enabled=False)
+    msg = input_error(form(hinge_side="top", **small))
+    assert msg.startswith("Lid Gap (0.0625 in) is too small") and "at least 0.074 in" in msg, msg
+    C.config_from_form(form(hinge_side="top", lid_gap="0.074", **small))
+    C.config_from_form(form(hinge_side="left", **small))        # 40 in across the hinge: the starting gap is plenty
+    assert "Lid Gap must be zero or more" in input_error(form(hinged_lid_enabled=True, lid_gap="-0.01"))
+    assert "Lid Gap is not a number" in input_error(form(hinged_lid_enabled=True, lid_gap="1/16"))
+    assert "Hinge Side" in input_error(form(hinged_lid_enabled=True, hinge_side="front"))
+    print("  PASS [Lid] the least gap just clears the far side panel through the whole swing (5 sizes); "
+          "a smaller gap is refused with the least that works")
+
+
+def test_hinged_lid_stands_open_in_the_model():
+    """In the Wood view's model a hinged lid stands open 30 degrees about the chosen edge
+    of its outer face: that edge stays where it was, the opposite edge comes forward by
+    sin(30) of the span, and the lid's wood passes through no other part."""
+    import math
+    tol = 2e-4
+    base = dict(width="14", height="10", depth="5", window_w="10", window_h="6", motor_enabled=False)
+    shut = C.build_model(C.config_from_form(form(**base))[0]).part("FRONT_BEZEL")
+    assert abs(shut.volume() - C.build_model(C.config_from_form(form(hinge_side="right", **base))[0]).part("FRONT_BEZEL").volume()) < 1e-12
+    for side in C.HINGE_SIDES:
+        cfg, _ = C.config_from_form(form(hinged_lid_enabled=True, hinge_side=side, **base))
+        W, H, D, T = (cfg[k] / 25.4 for k in ('TOTAL_WIDTH', 'TOTAL_HEIGHT', 'BOX_DEPTH', 'STOCK_THICKNESS'))
+        model = C.build_model(cfg)
+        lid = model.part("FRONT_BEZEL")
+        lo, hi = lid.bounds()
+        s, c = math.sin(math.radians(30)), math.cos(math.radians(30))
+        front = -D / 2 - T / 2
+        span, axis, sign = {'top': (H, 2, 1), 'bottom': (H, 2, -1), 'left': (W, 0, -1), 'right': (W, 0, 1)}[side]
+        assert abs(lo[1] - (front - span * s)) < tol, f"{side}: the lid's far edge is at {lo[1]}, expected {front - span * s}"
+        hinge_end = (hi if sign > 0 else lo)[axis]
+        assert abs(hinge_end - sign * span / 2) < tol, f"{side}: the hinge edge is at {hinge_end}"
+        far_end = (lo if sign > 0 else hi)[axis]      # the far rim's inside corner, half the stock behind the face
+        assert abs(far_end - sign * (span / 2 - span * c - T / 2 * s)) < tol, f"{side}: the far edge is at {far_end}"
+        # The pin's line lies on the lid's outer face: a point just inside it is wood.
+        pin = [0.0, front, 0.0]
+        pin[axis] = sign * span / 2
+        inward = [0.0, 0.3 * T * math.sin(math.radians(15)) , 0.0]
+        inward[axis] = -sign * 0.3 * T * math.cos(math.radians(15))
+        assert lid.contains(*(pin[i] + inward[i] for i in range(3))), f"{side}: no wood beside the hinge pin"
+        others = [p for p in model.parts if p is not lid]
+        n, inside, clash = 22, 0, []
+        for i in range(n):
+            for j in range(n):
+                for k in range(n):
+                    pt = tuple(lo[a] + (hi[a] - lo[a]) * (t + 0.5) / n for a, t in ((0, i), (1, j), (2, k)))
+                    if lid.contains(*pt):
+                        inside += 1
+                        clash += [p.name for p in others if p.contains(*pt)]
+        assert inside > 300 and not clash, f"{side}: {len(clash)} of {inside} points in the lid are also in {sorted(set(clash))}"
+    print("  PASS [Lid] in the model the lid stands open 30 degrees about each of the four edges and passes through no other part")
 
 
 if __name__ == "__main__":

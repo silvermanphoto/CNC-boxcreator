@@ -3,6 +3,146 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-19 — WOOD VIEW PHOTO GRAIN
+
+Landed as v1.57: the Wood view's faces show grain from a photograph of a sheet.
+
+### Joel's decisions
+
+- Asked which picture to use, he chose "Use the January picture": `Baltic Birch Plywood Texture
+  63.5x40.tiff` in `25-033 Trivision Kinetic Sculpture/Blender Files/` (5,115 by 3,613 pixels, saved
+  from Photoshop on 2026-01-30, no camera data in the file). It was found on his Mac; he was not
+  asked to shoot one.
+- Two questions asked with it came back unanswered, so the cautious choice was taken for each:
+  - May a grain-only copy go in the public repo? Not answered, so the tile is kept outside the repo.
+    The file's own data does not say whether the picture is Joel's photograph or a stock texture.
+  - How much wood does the picture show across? Not answered; 63.5 in is used, from the file's name.
+    At that size the oval figures are about 5 in long on the box. At 300 pixels per inch (the figure
+    stored in the file) the picture would be 17 in across and the figure 3.7 times smaller.
+
+### Where the tile is
+
+- `~/Library/Application Support/JLS CNC Box Creator/birch_face.jpg`, 496 KB, 2,048 by 1,447 pixels,
+  covering 56.7 by 40.0 in (the picture less a 12% margin used to hide the seam). Joel's
+  `cnc_generator_settings.json` names it as `wood_photo`.
+- To change the picture or its size: `cd "CNC Plans" && ../venv/bin/python3 wood_view.py <photo>
+  <inches across> <tile to write>`, then reopen the app.
+
+### Measurements (Joel's MacBook, Apple M4 Max, preview 373 by 320 pixels)
+
+- One frame of the starting 40 in box: 4.4 ms with the photograph and 4.5 ms without, after v1.55's
+  faster drawing; before that merge, 13.6 to 13.9 ms with and 13.8 to 14.0 ms without.
+- Making the tile from the 55 MB picture: 0.26 s, once. Loading it when the Wood view starts: 6 ms.
+- The photograph changes a face by about 6 of 255 per pixel and the average birch color by about
+  2 of 255; cut edges are unchanged to the last digit.
+
+### How it works, where the code does not say why
+
+- The tile stores each spot divided by the average of the wood within a fifth of the picture, less
+  one. Uneven light and the camera's color cast drop out, and the view keeps the birch color that was
+  matched to Joel's stills. Broad light and dark bands wider than that are lost with the uneven light.
+- The seam is hidden by folding a margin over the opposite side with a blend that keeps the contrast
+  (a plain cross-fade leaves a soft band).
+- Faces of inner plies (pocket floors, rabbets) take the photograph too, along that ply's grain.
+
+### Tried and failed
+
+- `patch` is a reserved word in the shader language; a variable of that name stops the shader loading.
+- Opening the app twice in one Python process for a hidden-window check hangs in Tk's `update` on
+  the second window. One process per check works.
+
+## 2026-12-19 — BUILD WOOD VIEW: joinery review
+
+Joel asked whether the joinery logic works at every size and proportion. No code was changed.
+
+### Measurements (v1.54 code, 15 mm fingers and 15 mm stock unless stated)
+
+- Joint sweep: 124 depths (0.13 to 96 in) x 16 finger widths (1 to 300 mm) x 8 stocks (3 to 25.4 mm)
+  x 9 glue gaps (-0.25 to 25.4 mm). 113,372 boxes built, 28,656 refused by the form's size checks.
+  Each finger of the top rail was measured against its socket in the side rail, at both ends.
+- With a glue gap from zero up to less than the finger width drawn, and 3 or more fingers and gaps:
+  63,603 of 63,877 joints correct (half the glue gap each side of every finger, none at the two
+  outer edges, same count on both parts, symmetric front to back). The other 274 had a gap within
+  0.5% of the finger width, which rounds the finger away at four decimals.
+- Full builds: 22 widths x 22 heights (1.3 to 200 in) x 13 depths x 3 stocks, plain and with every
+  feature on: 37,752 boxes, no crash. Each was refused with one sentence, passed the layout check,
+  or was reported as too big for a sheet. Width and height do not enter the joint.
+- Finger count rule: depth / finger width asked, rounded, and an even count is raised to the next
+  odd one. One finger (a butt joint) below a ratio of 1.5; 3 fingers and gaps from 1.5 to 3.5; 5
+  from 3.5 to 5.5. Finger width drawn against asked: 0.50 to 1.16 with 3, 0.70 to 1.10 with 5,
+  0.79 to 1.07 with 7.
+- Limits that follow: a butt joint below 0.886 in deep; a 1/8 or 1/4 in bit always fits; a 3/8 in
+  bit does not fit between 0.886 and about 1.1 in deep (the gap between the two fingers is the
+  finger width plus the glue gap). Safe rule: finger width asked at least twice the bit.
+- Glue gap at or above the finger width: 15,846 boxes written with fingers missing or inside out
+  under "layout check passed"; 820 stopped with "TOP EDGE NOT STRAIGHT". 0.5 typed with inches
+  chosen on a 2.5 in deep box removes the middle finger and halves the outer two.
+- Shrink Lid Fit 200 mm on a 14 in box writes a front plug -2.93 in wide under "passed"; -20 mm
+  removes the step.
+
+### What it means
+
+- Nothing new in kind: these are the December review's open findings CNC-102 (glue gap) and
+  CNC-106 (finger width, shallow depth, bit, Shrink Lid Fit). This pass adds the limits above.
+- About 60 lines in `generate_perimeter_with_fingers` draw fingers along a part's top and bottom
+  edges; no part asks for them.
+
+### Open
+
+- Joel was asked whether to add the three missing checks to the form (shallow depth, glue gap
+  range, bit against the narrowest cut). No answer yet.
+
+## 2026-12-19 — WOOD VIEW POP-OUT
+
+Built and landed as v1.55: an Enlarge button beside the Sketch / Wood switch opens the Wood view in
+its own resizable window.
+
+### Joel's decision
+
+- Shown one picture (the button to the right of the switch; a window titled "Wood view", 1,000 by
+  860 to start, resizable, drag to turn, following the form) and asked yes or no: "Yes, build it".
+
+### Measurements (Joel's MacBook, Apple M4 Max, macOS 26.2, Python 3.12, the starting 40 in box)
+
+- Before any change, one frame at 1,000 by 860 drawn at double size took 73 ms. The graphics card's
+  share, including reading the picture back, was 3 ms. The rest was arithmetic on the picture in
+  numpy: reducing the double-size picture 52 ms, laying it over the background 14 ms, blurring the
+  wall shadow 5 ms.
+- With Pillow doing the reducing and the laying-over in whole numbers: 15 ms at 1,000 by 860,
+  28.5 ms at 1,728 by 1,050, and 4.6 ms at the preview's 373 by 320 (13.6 ms before).
+- Against the old pictures at 373 by 320 over nine angles: the largest difference is 2 levels of
+  255, and 0.33% of values differ at all (pixels on the box's outline, where rounding differs).
+- In the hidden-window check, one drag step at 1,000 by 860, drawn and handed to Tk: median
+  18.7 ms, worst 21.3 ms. One frame at 1,400 by 900: about 25 ms. Opening the window: 52 ms.
+- A second graphics device in a running app starts in 3 ms (the first takes about 0.6 s).
+- The hand-over to Tk was timed with the window hidden; on screen Tk also has to paint the picture,
+  which a hidden window cannot measure.
+
+### What the build does that the brief did not spell out
+
+- The large view starts at the angle the small view is turned to; after that each turns on its own.
+- The same sweep of the mouse across the picture turns the box the same amount at any picture size.
+- In a picture taller than wide the box is fitted to the width, so a narrow window does not crop it.
+- The large view follows the form with Sketch chosen in the app too, and shows a form mistake or a
+  left-out feature in a strip over the picture's bottom edge, only while there is one.
+- Above 2,400,000 points (larger than a 16 in MacBook's whole screen) the picture is drawn at its own
+  size and not at double, to bound time and graphics memory.
+
+### Tried and failed
+
+- A numpy version that summed whole numbers and reused arrays gave pictures identical to before but
+  still took 37 ms at the large size.
+- Tk does not lay out the app's inner widgets while the window is withdrawn: the switch, the button
+  and the preview all report 1 by 1. The check reads the sizes Tk will ask for and the packing order.
+  A withdrawn `Toplevel` does report its own size after `geometry(...)`, so resizing is checked for real.
+- The closed window's graphics device was destroyed but its Python objects stayed alive, held by the
+  Tk callback on the window's note text. `WoodWindow.destroy` now removes that callback; the check
+  confirms the renderer and device objects are freed.
+
+### Open
+
+- Joel has not yet seen the large window on screen; everything above was checked with hidden windows.
+
 ## 2026-12-19 — BUILD WOOD VIEW
 
 Built and landed as v1.53. The Wood view entry below this one records the request and Joel's choices.
@@ -47,8 +187,8 @@ Built and landed as v1.53. The Wood view entry below this one records the reques
 
 ### Open
 
-- Offered to Joel, not built: a larger pop-out of the Wood view; a photograph of his own Baltic
-  birch sheet as the face texture.
+- Offered to Joel, not built: a photograph of his own Baltic birch sheet as the face texture. (The
+  larger pop-out was built in v1.55; see WOOD VIEW POP-OUT above.)
 
 ## 2026-12-19 — RENAME CNC BOX CREATOR
 

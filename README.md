@@ -60,11 +60,40 @@ corners for Carbide Create. A form mistake leaves the last good box on screen
 with the reason beneath it. On a computer whose graphics card cannot draw off
 screen, the app says so and shows the sketch.
 
+The faces can show the grain of a real sheet. Photograph the sheet square-on in
+even light, then prepare it once, giving the inches of wood the photograph
+shows from side to side:
+
+    cd "CNC Plans" && ../venv/bin/python3 wood_view.py <photo> <inches across> <tile to write>
+
+and name the written tile in `cnc_generator_settings.json` as `"wood_photo"`.
+The tile holds the grain only, with the light evened and the edges made to
+repeat, and it is drawn at true size along each part's grain. Cut edges and end
+grain stay computed. With no tile named, or with the named file missing, the
+faces show computed grain.
+
+The Enlarge button beside the switch opens the Wood view in a window of its
+own, 1,000 by 860 to start. The picture is as large as the window is made, the
+box turns the same way, and it follows the form as the small view does, whether
+Sketch or Wood is chosen in the app.
+
 A mistake in the form (a blank Width, a depth thinner than the stock, a typo in
 a number) stops the run with one sentence naming the field, and nothing is
 written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
+
+**Hinged lid.** With "Front Panel Is a Hinged Lid" switched on, the front panel is
+cut to swing on a hinge in place of being glued in: its stepped plug is made
+smaller by the Lid Gap on every side (1/16 inch to start with) so it drops in and
+out of the rails freely. Hinge Side is the edge that carries the hinge. The app
+checks that the plug's far corner clears the opposite side panel as the lid starts
+to open, taking the hinge pin at the outside corner where the lid's face meets the
+box's side, and names the least gap that works when the entered one is too small.
+The Wood view shows the lid standing open 30 degrees. The hinge itself is fitted
+by hand: the panel is cut inside face up, so the router cannot reach the outer
+face where the hinge sits. Lying on its back the box is a chest; hung on the wall
+it is a cabinet with a door.
 
 On a Mac, `make_mac_app.sh` builds a double-click app, `JLS CNC Box Creator.app`,
 into `/Applications`:
@@ -119,7 +148,8 @@ CNC Plans/                   the live generator, its output sets, and
   cnc_generator.py           start here: opens the window
   box_window.py              the window: form, Sketch / Wood preview, result
                              dialogs
-  wood_view.py               the Wood view: draws the box as birch plywood
+  wood_view.py               the Wood view: draws the box as birch plywood,
+                             in the preview and in its own large window
   box_build.py               the engine's front door: form values to settings,
                              settings to files, files to disk; holds the
                              app's name and version

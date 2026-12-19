@@ -284,10 +284,11 @@ class BoxPreview3D(tk.Frame):
 
 class PillButton(tk.Canvas):
     """Oval pill-shaped button with hover effect."""
-    def __init__(self, parent, width, height, color="#00be03", hover_color=None, fg="white", command=None, text="", font=("Lato", 14, "bold")):
+    def __init__(self, parent, width, height, color="#00be03", hover_color=None, fg="white", command=None, text="", font=("Lato", 14, "bold"), rim=None):
         tk.Canvas.__init__(self, parent, borderwidth=0, relief="flat", highlightthickness=0, bg=parent["bg"])
         self.command = command
         self.fg = fg
+        self.rim = rim                  # a 2 pixel outline in this color, as the Sketch / Wood switch has
         self.normal_color = color
         self.hover_color = hover_color or self._darken_color(color)
         self.btn_width = width
@@ -316,12 +317,14 @@ class PillButton(tk.Canvas):
         r = h // 2  # Radius is half the height for pill shape
 
         # Draw pill shape: left semicircle + rectangle + right semicircle
-        # Left semicircle
-        self.create_oval(0, 0, h, h, fill=fill_color, outline=fill_color)
-        # Right semicircle
-        self.create_oval(w - h, 0, w, h, fill=fill_color, outline=fill_color)
-        # Center rectangle
-        self.create_rectangle(r, 0, w - r, h, fill=fill_color, outline=fill_color)
+        def pill(inset, color):
+            self.create_oval(inset, inset, h - inset, h - inset, fill=color, outline=color)
+            self.create_oval(w - h + inset, inset, w - inset, h - inset, fill=color, outline=color)
+            self.create_rectangle(r, inset, w - r, h - inset, fill=color, outline=color)
+
+        if self.rim:
+            pill(0, self.rim)
+        pill(2 if self.rim else 0, fill_color)
 
         # Text
         self.create_text(w / 2, h / 2, text=self.text_val, fill=self.fg, font=self.btn_font)
@@ -446,6 +449,7 @@ class BoxCreatorApp(tk.Tk):
             'finger_width': 'finger_width_unit',
             'lid_fit_adjustment': 'lid_fit_unit', 'window_w': 'window_w_unit',
             'window_h': 'window_h_unit', 'hatch_raise': 'hatch_raise_unit',
+            'lid_gap': 'lid_gap_unit',
             'bottom_hatch_w': 'bottom_hatch_w_unit', 'bottom_hatch_h': 'bottom_hatch_h_unit'
         }
         # The unit each field was last shown in, so a click on in/mm knows what to
@@ -611,6 +615,25 @@ class BoxCreatorApp(tk.Tk):
         self.make_row_with_units(win_frame, 2, "Height", self.vars['window_h'], self.vars['window_h_unit'])
         self.make_row_with_units(win_frame, 3, "Shrink Lid Fit", self.vars['lid_fit_adjustment'], self.vars['lid_fit_unit'])
 
+        # === SECTION: HINGED LID ===
+        self.make_section_header(left_col, "HINGED LID")
+
+        lid_frame = tk.Frame(left_col, bg=BG_COLOR)
+        lid_frame.pack(fill=tk.X, pady=(5, 0))
+
+        tk.Checkbutton(lid_frame, text="Front Panel Is a Hinged Lid", variable=self.vars['hinged_lid_enabled'],
+                       bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0,5))
+        self.make_row_with_units(lid_frame, 1, "Lid Gap", self.vars['lid_gap'], self.vars['lid_gap_unit'])
+        # The hinge's edge of the front panel: all four choices on show. A row of its
+        # own, so its width does not push the Lid Gap row's columns out of line.
+        side_row = tk.Frame(left_col, bg=BG_COLOR)
+        side_row.pack(fill=tk.X, pady=(0, 15))
+        tk.Label(side_row, text="Hinge Side", font=FONT_LABEL, bg=BG_COLOR, fg=TEXT_PRIMARY,
+                 width=15, anchor="w").pack(side="left", padx=5, pady=3)
+        for side in box_build.HINGE_SIDES:
+            tk.Radiobutton(side_row, text=side.capitalize(), variable=self.vars['hinge_side'], value=side,
+                           bg=BG_COLOR, activebackground=BG_COLOR, font=FONT_LABEL, takefocus=0).pack(side="left")
+
 
         # === SECTION 4: OUTPUT ===
         self.make_section_header(left_col, "OUTPUT")
@@ -700,9 +723,16 @@ class BoxCreatorApp(tk.Tk):
         right_col = tk.Frame(content, bg=BG_COLOR)
         right_col.pack(side="left", fill=tk.BOTH, expand=True, padx=(10,0))
 
-        # Sketch (flat colored panels) or Wood (the parts as plywood, joints and all).
-        ChoiceSwitch(right_col, self.vars['preview_mode'],
-                     [("sketch", "Sketch"), ("wood", "Wood")]).pack(pady=(0, 8))
+        # Sketch (flat colored panels) or Wood (the parts as plywood, joints and all),
+        # and beside it the button that opens the Wood view in a large window of its own.
+        switch_row = tk.Frame(right_col, bg=BG_COLOR)
+        switch_row.pack(pady=(0, 8))
+        ChoiceSwitch(switch_row, self.vars['preview_mode'],
+                     [("sketch", "Sketch"), ("wood", "Wood")]).pack(side="left")
+        PillButton(switch_row, width=88, height=28, color="#ffffff", rim="#333333", fg="#333333",
+                   text="Enlarge", command=self.open_wood_window,
+                   font=("Lato", 12, "bold")).pack(side="left", padx=(10, 0))
+        self.wood_window = None             # the large Wood view, while it is open
 
         # 3D Preview: both views share one place; the chosen one is on top.
         self.preview_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=320)
@@ -931,32 +961,71 @@ class BoxCreatorApp(tk.Tk):
                 self.preview_note.set("")
             self._update_sketch()
 
+    def open_wood_window(self):
+        """The Enlarge button: the Wood view in a large window of its own, turned the way
+        the small one is and following the form as it does. With the window already
+        open, the button brings it forward."""
+        if self.wood_window is not None:
+            self.wood_window.deiconify()
+            self.wood_window.lift()
+            self.wood_window.focus_set()
+            return
+        try:
+            from wood_view import WoodWindow
+            self.wood_window = WoodWindow(self, face_tile=self.wood_photo)
+        except Exception as e:
+            # No graphics package, or a graphics card that will not draw off screen.
+            print(f"Wood view unavailable: {e!r}")
+            self.preview_note.set(f"The Wood view is not available on this computer: {e}")
+            return
+        if self.wood_view is not None:
+            self.wood_window.view.rotation = self.wood_view.rotation.copy()
+        self.wood_window.protocol("WM_DELETE_WINDOW", self.close_wood_window)
+        self._update_wood()
+
+    def close_wood_window(self):
+        """Close the large Wood view. Its graphics device is given back as it goes."""
+        window, self.wood_window = self.wood_window, None
+        if window is not None:
+            window.destroy()
+
     def _schedule_wood(self, *args):
         """A field changed: redraw the Wood view once the burst of changes is over."""
-        if self.vars['preview_mode'].get() != "wood" or self._wood_pending:
+        shown = self.vars['preview_mode'].get() == "wood" or self.wood_window is not None
+        if not shown or self._wood_pending:
             return
         self._wood_pending = True
         self.after_idle(self._update_wood)
 
     def _update_wood(self):
-        """Build the box in the form and draw it. A mistake in the form keeps the last
-        good box on screen and says why underneath; a feature that was left out is named there too."""
+        """Build the box in the form and draw it, in the preview when Wood is chosen there
+        and in the large window when it is open. A mistake in the form keeps the last good
+        box on screen and says why underneath; a feature that was left out is named there too."""
         self._wood_pending = False
-        if self.wood_view is None or self.vars['preview_mode'].get() != "wood":
+        small = self.wood_view if self.vars['preview_mode'].get() == "wood" else None
+        large = self.wood_window
+        views = [v for v in (small, large.view if large is not None else None) if v is not None]
+        if not views:
             return
         try:
             values = {key: var.get() for key, var in self.vars.items()}
             config, warnings = box_build.config_from_form(values)
-            self.wood_view.show(box_model.build_model(config))
+            model = box_model.build_model(config)
+            for view in views:
+                view.show(model)
             # Say why a feature that is switched on is missing from the picture. The other
             # warnings wait for the result dialog, as they do with the sketch.
-            self.preview_note.set("\n".join(w for w in warnings if " left out: " in w))
+            note = "\n".join(w for w in warnings if " left out: " in w)
         except box_build.InputError as e:
-            self.preview_note.set(str(e))
+            note = str(e)
         except Exception as e:
             import traceback
             traceback.print_exc()
-            self.preview_note.set(f"The Wood view could not draw this box: {e}")
+            note = f"The Wood view could not draw this box: {e}"
+        if small is not None:
+            self.preview_note.set(note)
+        if large is not None:
+            large.note.set(note)
 
     def update_bottom_hatch_status(self, *args):
         """Update the status label for Bottom Access Hatch."""
