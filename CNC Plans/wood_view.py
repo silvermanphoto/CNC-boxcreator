@@ -3,7 +3,8 @@
 WoodRenderer draws a box_model.Model off screen through Metal, by way of the wgpu
 package, at double size, reduces it and returns a Pillow picture. It opens no window,
 so the tests use it directly. WoodView is the Tk widget that shows those pictures in
-the app and turns the box as the mouse drags it.
+the app and turns the box as the mouse drags it. WoodWindow is the same view in a
+window of its own, drawn as large as that window is made.
 
 The wood is drawn from each point's place in its own part: how deep it lies in the
 sheet decides which ply it belongs to, and whether that ply's fibers run along the
@@ -14,7 +15,7 @@ pocket floors and rounded finger edges all come from that one rule.
 import math
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 BACKGROUND = (240, 240, 240)       # the app's light gray, #f0f0f0
 SHADOW_MAP = 2048                  # the key light's depth picture, in pixels each way
@@ -22,6 +23,9 @@ FIELD_OF_VIEW = 24.0               # degrees, top to bottom
 START_TURN, START_TILT = 31.0, 11.0   # the opening angle: left side and top showing
 WALL_LIGHT = (0.287, 0.383, 0.878)    # toward the lamp that throws the shadow on the wall
 SMOOTHING = 4                      # samples per pixel along every edge
+# The background's color under each strength of wall shadow, 0 to 255, for red, green and blue.
+_SHADED_GROUND = [[int(ground * (1.0 - strength / 255.0 * tint) + 0.5) for strength in range(256)]
+                  for ground, tint in zip(BACKGROUND, (0.23, 0.23, 0.20))]
 
 # What every drawing pass is told about the view. 256 bytes; WoodRenderer.render fills it.
 _SCENE = '''
@@ -271,29 +275,22 @@ def _as_columns(matrix):
 
 
 class WoodRenderer:
-    """Draws a box model off screen. One of these holds one graphics device."""
+    """Draws a box model off screen. One of these holds one graphics device.
+
+    `scale` is how many times the picture's size it is drawn at before being reduced:
+    2 is the finished picture; render() can be asked for 1, which is quicker and a
+    little coarser, while the box is being turned in a large window."""
 
     def __init__(self, width=373, height=320, scale=2):
         import wgpu
-        self.width, self.height, self.scale = width, height, scale
+        self.scale = scale
         adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
         self.device = device = adapter.request_device_sync()
         self.graphics = f"{adapter.info.get('device', '')} ({adapter.info.get('backend_type', '')})"
         use, stage = wgpu.TextureUsage, wgpu.ShaderStage
-        big = (width * scale, height * scale, 1)
-
-        def texture(size, kind, usage, samples=1):
-            return device.create_texture(size=size, format=kind, usage=usage, sample_count=samples)
-
-        self.smooth_view = texture(big, "rgba8unorm", use.RENDER_ATTACHMENT, SMOOTHING).create_view()
-        self.smooth_depth = texture(big, "depth32float", use.RENDER_ATTACHMENT, SMOOTHING).create_view()
-        self.picture_view = texture(big, "rgba8unorm", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
-        self.id_view = texture(big, "rg32float", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
-        self.id_depth = texture(big, "depth32float", use.RENDER_ATTACHMENT).create_view()
-        self.final = texture(big, "rgba8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC)
-        self.shadow_view = texture((SHADOW_MAP, SHADOW_MAP, 1), "depth32float",
-                                   use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
-        self.wall = texture((width, height, 1), "r8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC)
+        self._shadow = device.create_texture(size=(SHADOW_MAP, SHADOW_MAP, 1), format="depth32float",
+                                             usage=use.RENDER_ATTACHMENT | use.TEXTURE_BINDING)
+        self.shadow_view = self._shadow.create_view()
 
         self.scene = device.create_buffer(size=256, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
         scene_entry = {"binding": 0, "visibility": stage.VERTEX | stage.FRAGMENT, "buffer": {"type": "uniform"}}
@@ -311,10 +308,7 @@ class WoodRenderer:
             {"binding": 0, "resource": self.shadow_view},
             {"binding": 1, "resource": device.create_sampler(compare="less-equal", mag_filter="linear",
                                                              min_filter="linear")}])
-        self.seam_group = device.create_bind_group(layout=seam_layout, entries=[
-            {"binding": 0, "resource": {"buffer": self.scene}},
-            {"binding": 1, "resource": self.picture_view},
-            {"binding": 2, "resource": self.id_view}])
+        self._seam_layout = seam_layout
 
         box = device.create_shader_module(code=_BOX)
         seams = device.create_shader_module(code=_SEAMS)
@@ -360,6 +354,51 @@ class WoodRenderer:
         self.corners_buffer = None
         self.model = None
         self.count = 0
+        self.wall = None
+        self._targets = {}
+        self.resize(width, height)
+
+    def resize(self, width, height):
+        """Draw pictures of this size from now on. The graphics device is kept."""
+        self._drop_targets()
+        self.width, self.height = int(width), int(height)
+        use = self._wgpu.TextureUsage
+        self.wall = self.device.create_texture(size=(self.width, self.height, 1), format="r8unorm",
+                                               usage=use.RENDER_ATTACHMENT | use.COPY_SRC)
+
+    def _drop_targets(self):
+        for target in self._targets.values():
+            for made in target["textures"]:
+                made.destroy()
+        self._targets = {}
+        if self.wall is not None:
+            self.wall.destroy()
+            self.wall = None
+
+    def _target(self, scale):
+        """The pictures the passes draw into at `scale` times the size, made when first asked for."""
+        if scale not in self._targets:
+            use = self._wgpu.TextureUsage
+            big = (self.width * scale, self.height * scale, 1)
+            made = []
+
+            def texture(kind, usage, samples=1):
+                made.append(self.device.create_texture(size=big, format=kind, usage=usage, sample_count=samples))
+                return made[-1]
+
+            t = {"smooth_view": texture("rgba8unorm", use.RENDER_ATTACHMENT, SMOOTHING).create_view(),
+                 "smooth_depth": texture("depth32float", use.RENDER_ATTACHMENT, SMOOTHING).create_view(),
+                 "picture_view": texture("rgba8unorm", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view(),
+                 "id_view": texture("rg32float", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view(),
+                 "id_depth": texture("depth32float", use.RENDER_ATTACHMENT).create_view(),
+                 "final": texture("rgba8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC),
+                 "textures": made}
+            t["seam_group"] = self.device.create_bind_group(layout=self._seam_layout, entries=[
+                {"binding": 0, "resource": {"buffer": self.scene}},
+                {"binding": 1, "resource": t["picture_view"]},
+                {"binding": 2, "resource": t["id_view"]}])
+            self._targets[scale] = t
+        return self._targets[scale]
 
     def set_model(self, model):
         """Load a box. Its triangles go to the graphics card once; turning it is then cheap."""
@@ -376,14 +415,18 @@ class WoodRenderer:
                                  for z in (lo[2], hi[2])]) - self.center
         self.model = model
 
-    def render(self, rotation=None):
+    def render(self, rotation=None, scale=None):
         """The loaded box as a Pillow picture, turned by `rotation` (a 3x3 from the box's
-        directions to the viewer's; None for the opening angle)."""
+        directions to the viewer's; None for the opening angle), drawn at `scale` times
+        its size (None for the renderer's own)."""
         device = self.device
         rot = start_rotation() if rotation is None else np.asarray(rotation, dtype=np.float64)
-        w, h, k = self.width, self.height, self.scale
+        w, h, k = self.width, self.height, self.scale if scale is None else scale
+        target = self._target(k)
         radius = self.radius
-        dist = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.03
+        # The box fits the picture's height; in a picture taller than wide, its width.
+        half = math.atan(math.tan(math.radians(FIELD_OF_VIEW) / 2.0) * min(1.0, w / h))
+        dist = radius / math.sin(half) * 1.03
         near, far = dist - radius * 1.1, dist + radius * 4.0
         f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
         # Depth runs from 0 at the near plane to 1 at the far one.
@@ -421,30 +464,43 @@ class WoodRenderer:
         draw(encoder, self.lamp_pipeline, scene, depth=self.shadow_view)          # what the lamp sees
         draw(encoder, self.wall_pipeline, scene, color=self.wall.create_view())   # the box's shadow on the wall
         draw(encoder, self.picture_pipeline, scene + [self.shadow_group],         # the picture, smooth-edged
-             color=self.smooth_view, depth=self.smooth_depth, resolve=self.picture_view)
-        draw(encoder, self.id_pipeline, scene, color=self.id_view, depth=self.id_depth)   # which part is where
-        draw(encoder, self.seam_pipeline, [self.seam_group], color=self.final.create_view())   # the seams
+             color=target["smooth_view"], depth=target["smooth_depth"], resolve=target["picture_view"])
+        draw(encoder, self.id_pipeline, scene, color=target["id_view"], depth=target["id_depth"])   # which part is where
+        draw(encoder, self.seam_pipeline, [target["seam_group"]], color=target["final"].create_view())   # the seams
         device.queue.submit([encoder.finish()])
 
-        def read(texture, across, down, channels):
+        def read(texture, across, down, channels, mode):
             data = device.queue.read_texture(
                 {"texture": texture, "mip_level": 0, "origin": (0, 0, 0)},
                 {"offset": 0, "bytes_per_row": across * channels, "rows_per_image": down}, (across, down, 1))
-            return np.frombuffer(data, dtype=np.uint8)
+            return Image.frombuffer(mode, (across, down), data, "raw", mode, 0, 1)
 
-        # Reduce to size and lay the box over the background and its shadow.
-        rgba = read(self.final, w * k, h * k, 4).reshape(h, k, w, k, 4).astype(np.float32).mean(axis=(1, 3))
-        mask = Image.fromarray(read(self.wall, w, h, 1).reshape(h, w), 'L')
-        mask = mask.filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
-        shade = np.asarray(mask, dtype=np.float32)[:, :, None] / 255.0
-        ground = np.array(BACKGROUND, dtype=np.float32) * (1.0 - shade * np.array([0.23, 0.23, 0.20], dtype=np.float32))
-        out = rgba[:, :, :3] + ground * (1.0 - rgba[:, :, 3:4] / 255.0)
-        return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), 'RGB')
+        # Reduce to size (each pixel the average of the k by k drawn for it) and lay the
+        # box over the background and its shadow. Pillow does this in whole numbers,
+        # which is what keeps a large picture quick. "CMYK" is only Pillow's name for
+        # four plain channels: red, green, blue and how much of the pixel the box covers.
+        drawn = read(target["final"], w * k, h * k, 4, "CMYK")
+        if k > 1:
+            drawn = drawn.reduce(k)
+        red, green, blue, cover = drawn.split()
+        shade = read(self.wall, w, h, 1, "L").filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
+        ground = Image.merge("RGB", [shade.point(table) for table in _SHADED_GROUND])
+        bare = ImageChops.invert(cover)
+        ground = ImageChops.multiply(ground, Image.merge("RGB", (bare, bare, bare)))
+        return ImageChops.add(Image.merge("RGB", (red, green, blue)), ground)
 
     def release(self):
+        """Give back everything held on the graphics card, the device included."""
+        if self.device is None:
+            return
         if self.corners_buffer is not None:
             self.corners_buffer.destroy()
+            self.corners_buffer = None
+        self._drop_targets()
+        self._shadow.destroy()
+        self.scene.destroy()
         self.device.destroy()
+        self.device = None
 
 
 # ==============================================================================
@@ -454,21 +510,35 @@ class WoodRenderer:
 import tkinter as tk          # noqa: E402  (the renderer above needs no window)
 
 
+# A picture with more points than this is drawn at its own size and not at double, so a
+# very large window stays quick and light on the graphics card's memory.
+DOUBLE_SIZE_LIMIT = 2_400_000
+
+
 class WoodView(tk.Frame):
-    """The Wood view in the app's preview area. Drag to turn the box any way round."""
+    """The Wood view as a Tk widget. Drag to turn the box any way round; double-click
+    for the opening angle. With `fills`, the picture is as large as the space the
+    widget is given, and is drawn again whenever that space changes."""
 
-    DEGREES_PER_PIXEL = 0.55
+    DEGREES_PER_PIXEL = 0.55            # in the preview's 320 pixel high picture
 
-    def __init__(self, parent, width=373, height=320):
+    def __init__(self, parent, width=373, height=320, fills=False):
         super().__init__(parent, bg="#f0f0f0", width=width, height=height)
         self.renderer = WoodRenderer(width, height)      # raises if the graphics card will not draw
         from PIL import ImageTk
+        self._photo_class = ImageTk.PhotoImage
         self._photo = ImageTk.PhotoImage(Image.new('RGB', (width, height), BACKGROUND))
         self.label = tk.Label(self, image=self._photo, bd=0, highlightthickness=0, bg="#f0f0f0")
-        self.label.pack()
         self.rotation = start_rotation()
         self._last = None
-        self._pending = False
+        self._pending = None            # a drawing waiting for the next idle moment
+        self._fitting = None            # a change of size waiting for the window to settle
+        if fills:
+            self.pack_propagate(False)
+            self.label.place(relx=0.5, rely=0.5, anchor="center")
+            self.bind("<Configure>", self._resized)
+        else:
+            self.label.pack()
         self.label.bind("<Button-1>", self._press)
         self.label.bind("<B1-Motion>", self._drag)
         self.label.bind("<Double-Button-1>", self._reset)
@@ -486,23 +556,89 @@ class WoodView(tk.Frame):
             return
         dx, dy = event.x - self._last[0], event.y - self._last[1]
         self._last = (event.x, event.y)
-        k = self.DEGREES_PER_PIXEL
+        # The same sweep of the mouse across the picture turns the box the same amount
+        # at any size.
+        k = self.DEGREES_PER_PIXEL * 320.0 / self.renderer.height
         self.rotation = _turn('x', dy * k) @ _turn('y', dx * k) @ self.rotation
-        if not self._pending:               # one drawing per screen refresh, however fast the mouse
-            self._pending = True
-            self.after_idle(self._redraw)
+        if self._pending is None:           # one drawing per screen refresh, however fast the mouse
+            self._pending = self.after_idle(self._redraw)
 
     def _reset(self, _event):
         self.rotation = start_rotation()
         self._redraw()
 
+    def _resized(self, event):
+        if event.widget is self:            # wait until the window's edge stops moving
+            if self._fitting is not None:
+                self.after_cancel(self._fitting)
+            self._fitting = self.after(40, self._fit)
+
+    def _fit(self):
+        """Make the picture the size the widget now is."""
+        self._fitting = None
+        width, height = self.winfo_width(), self.winfo_height()
+        if (width, height) == (self.renderer.width, self.renderer.height) or min(width, height) < 40:
+            return
+        self.renderer.resize(width, height)
+        self._photo = self._photo_class(Image.new('RGB', (width, height), BACKGROUND))
+        self.label.configure(image=self._photo)
+        self._redraw()
+
     def _redraw(self):
-        self._pending = False
-        if self.renderer.model is not None:
-            self._photo.paste(self.renderer.render(self.rotation))
+        self._pending = None
+        renderer = self.renderer
+        if renderer.model is not None:
+            double = renderer.width * renderer.height <= DOUBLE_SIZE_LIMIT
+            self._photo.paste(renderer.render(self.rotation, scale=2 if double else 1))
 
     def destroy(self):
+        for waiting in (self._pending, self._fitting):
+            if waiting is not None:
+                self.after_cancel(waiting)
         try:
             self.renderer.release()
         finally:
             super().destroy()
+
+
+class WoodWindow(tk.Toplevel):
+    """The Wood view in a window of its own: the same box, turned the same way, with
+    the picture as large as the window. Closing the window gives back its graphics device."""
+
+    def __init__(self, parent, width=1000, height=860):
+        super().__init__(parent)
+        self.title("Wood view")
+        self.configure(bg="#f0f0f0")
+        self._note_trace = None
+        width = min(width, self.winfo_screenwidth() - 80)
+        height = min(height, self.winfo_screenheight() - 140)
+        self.geometry(f"{width}x{height}")
+        self.minsize(320, 280)
+        try:
+            self.view = WoodView(self, width, height, fills=True)
+        except Exception:
+            super().destroy()
+            raise
+        self.view.pack(fill=tk.BOTH, expand=True)
+        # Why the picture is not the box in the form, over the picture's bottom edge;
+        # shown only while there is something to say.
+        self.note = tk.StringVar(self, value="")
+        self._note_label = tk.Label(self, textvariable=self.note, font=("Lato", 14), bg="#f0f0f0", fg="#a01515",
+                                    justify="left", anchor="w", padx=14, pady=10)
+        self._note_trace = self.note.trace_add('write', self._place_note)
+
+    def destroy(self):
+        # Tk would otherwise keep the note's callback, and with it this window and its
+        # view, for as long as the app runs.
+        if self._note_trace is not None:
+            self.note.trace_remove('write', self._note_trace)
+            self._note_trace = None
+        super().destroy()
+
+    def _place_note(self, *_):
+        if self.note.get():
+            self._note_label.configure(wraplength=max(200, self.winfo_width() - 28))
+            self._note_label.place(relx=0.0, rely=1.0, anchor="sw", relwidth=1.0)
+            self._note_label.lift()
+        else:
+            self._note_label.place_forget()

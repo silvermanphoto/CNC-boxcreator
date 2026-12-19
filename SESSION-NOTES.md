@@ -3,6 +3,57 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-19 — WOOD VIEW POP-OUT
+
+Built and landed as v1.55: an Enlarge button beside the Sketch / Wood switch opens the Wood view in
+its own resizable window.
+
+### Joel's decision
+
+- Shown one picture (the button to the right of the switch; a window titled "Wood view", 1,000 by
+  860 to start, resizable, drag to turn, following the form) and asked yes or no: "Yes, build it".
+
+### Measurements (Joel's MacBook, Apple M4 Max, macOS 26.2, Python 3.12, the starting 40 in box)
+
+- Before any change, one frame at 1,000 by 860 drawn at double size took 73 ms. The graphics card's
+  share, including reading the picture back, was 3 ms. The rest was arithmetic on the picture in
+  numpy: reducing the double-size picture 52 ms, laying it over the background 14 ms, blurring the
+  wall shadow 5 ms.
+- With Pillow doing the reducing and the laying-over in whole numbers: 15 ms at 1,000 by 860,
+  28.5 ms at 1,728 by 1,050, and 4.6 ms at the preview's 373 by 320 (13.6 ms before).
+- Against the old pictures at 373 by 320 over nine angles: the largest difference is 2 levels of
+  255, and 0.33% of values differ at all (pixels on the box's outline, where rounding differs).
+- In the hidden-window check, one drag step at 1,000 by 860, drawn and handed to Tk: median
+  18.7 ms, worst 21.3 ms. One frame at 1,400 by 900: about 25 ms. Opening the window: 52 ms.
+- A second graphics device in a running app starts in 3 ms (the first takes about 0.6 s).
+- The hand-over to Tk was timed with the window hidden; on screen Tk also has to paint the picture,
+  which a hidden window cannot measure.
+
+### What the build does that the brief did not spell out
+
+- The large view starts at the angle the small view is turned to; after that each turns on its own.
+- The same sweep of the mouse across the picture turns the box the same amount at any picture size.
+- In a picture taller than wide the box is fitted to the width, so a narrow window does not crop it.
+- The large view follows the form with Sketch chosen in the app too, and shows a form mistake or a
+  left-out feature in a strip over the picture's bottom edge, only while there is one.
+- Above 2,400,000 points (larger than a 16 in MacBook's whole screen) the picture is drawn at its own
+  size and not at double, to bound time and graphics memory.
+
+### Tried and failed
+
+- A numpy version that summed whole numbers and reused arrays gave pictures identical to before but
+  still took 37 ms at the large size.
+- Tk does not lay out the app's inner widgets while the window is withdrawn: the switch, the button
+  and the preview all report 1 by 1. The check reads the sizes Tk will ask for and the packing order.
+  A withdrawn `Toplevel` does report its own size after `geometry(...)`, so resizing is checked for real.
+- The closed window's graphics device was destroyed but its Python objects stayed alive, held by the
+  Tk callback on the window's note text. `WoodWindow.destroy` now removes that callback; the check
+  confirms the renderer and device objects are freed.
+
+### Open
+
+- Joel has not yet seen the large window on screen; everything above was checked with hidden windows.
+
 ## 2026-12-19 — BUILD WOOD VIEW
 
 Built and landed as v1.53. The Wood view entry below this one records the request and Joel's choices.
@@ -47,8 +98,8 @@ Built and landed as v1.53. The Wood view entry below this one records the reques
 
 ### Open
 
-- Offered to Joel, not built: a larger pop-out of the Wood view; a photograph of his own Baltic
-  birch sheet as the face texture.
+- Offered to Joel, not built: a photograph of his own Baltic birch sheet as the face texture. (The
+  larger pop-out was built in v1.55; see WOOD VIEW POP-OUT above.)
 
 ## 2026-12-19 — RENAME CNC BOX CREATOR
 

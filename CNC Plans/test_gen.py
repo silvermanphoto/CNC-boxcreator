@@ -116,6 +116,7 @@ def run_test():
     test_wood_fingers_fill_their_sockets()
     test_wood_view_draws_off_screen()
     test_wood_view_is_fast_enough()
+    test_wood_view_draws_at_any_size()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -997,6 +998,51 @@ def test_wood_view_is_fast_enough():
     assert min(frame_ms) < 30, f"a frame takes {min(frame_ms):.1f} ms"
     print(f"  PASS [Wood] model {min(model_ms):.1f} ms (limit 50), one frame {min(frame_ms):.1f} ms (limit 30), "
           f"{len(mesh) // 3} triangles")
+
+
+def test_wood_view_draws_at_any_size():
+    """The large Wood view: one graphics device draws at the large window's size as well
+    as the preview's. After a change of size the picture is the new size and shows the
+    box; a frame at the window's opening size takes under 40 ms; a picture taller than
+    wide still holds the whole box; releasing gives the device back, and twice is harmless."""
+    import time
+    import wood_view
+    cfg, _ = C.config_from_form(form(window_w="36", window_h="36"))
+    model = C.build_model(cfg)
+
+    def is_wood(p):
+        return p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120
+
+    renderer = wood_view.WoodRenderer(373, 320)
+    try:
+        renderer.set_model(model)
+        small = renderer.render()
+        renderer.resize(1000, 860)
+        large = renderer.render()
+        frame_ms = []
+        for i in range(10):
+            t = time.perf_counter()
+            renderer.render(wood_view.facing(10 + 7 * i, 12))
+            frame_ms.append((time.perf_counter() - t) * 1000)
+        coarse = renderer.render(scale=1)
+        renderer.resize(400, 900)
+        tall = renderer.render(wood_view.facing(0, 0))
+    finally:
+        renderer.release()
+        renderer.release()
+    assert renderer.device is None
+    assert small.size == (373, 320) and large.size == (1000, 860) and coarse.size == (1000, 860)
+    share = {name: sum(map(is_wood, im.getdata())) / (im.width * im.height)
+             for name, im in (("small", small), ("large", large), ("coarse", coarse))}
+    assert abs(share["large"] - share["small"]) < 0.02, f"the box fills {share['small']:.1%} of the small picture and {share['large']:.1%} of the large"
+    assert abs(share["coarse"] - share["large"]) < 0.005, "drawn at its own size the picture differs from the one drawn at double"
+    assert min(frame_ms) < 40, f"a large frame takes {min(frame_ms):.1f} ms"
+    # Front on, the 40 in box is nearly as wide as the tall picture and touches neither side.
+    columns = [x for x in range(tall.width) if any(is_wood(tall.getpixel((x, y))) for y in range(0, tall.height, 4))]
+    assert 4 < columns[0] and columns[-1] < tall.width - 5, f"the box runs from column {columns[0]} to {columns[-1]} of {tall.width}"
+    assert columns[-1] - columns[0] > 0.6 * tall.width
+    print(f"  PASS [Wood] one device draws 373 by 320 and 1,000 by 860 (box {share['small']:.0%} and {share['large']:.0%} of the picture), "
+          f"a large frame {min(frame_ms):.1f} ms (limit 40), a tall picture holds the whole box, release gives the device back")
 
 
 if __name__ == "__main__":

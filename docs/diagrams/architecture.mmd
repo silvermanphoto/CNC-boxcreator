@@ -7,7 +7,7 @@ flowchart TB
     subgraph ui["THE WINDOW (needs Tk, matplotlib and wgpu)"]
         start["cnc_generator.py<br/>start here"]
         window["box_window.py<br/>form, Sketch / Wood preview,<br/>Generate button, result dialog"]
-        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal;<br/>drag to turn it"]
+        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal, in the preview<br/>and in its own large window;<br/>drag to turn it"]
     end
 
     subgraph engine["THE ENGINE (plain Python, runs without a window)"]

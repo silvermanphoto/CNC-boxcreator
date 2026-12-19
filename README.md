@@ -60,6 +60,11 @@ corners for Carbide Create. A form mistake leaves the last good box on screen
 with the reason beneath it. On a computer whose graphics card cannot draw off
 screen, the app says so and shows the sketch.
 
+The Enlarge button beside the switch opens the Wood view in a window of its
+own, 1,000 by 860 to start. The picture is as large as the window is made, the
+box turns the same way, and it follows the form as the small view does, whether
+Sketch or Wood is chosen in the app.
+
 A mistake in the form (a blank Width, a depth thinner than the stock, a typo in
 a number) stops the run with one sentence naming the field, and nothing is
 written. A feature that does not fit the box, such as a hanging cleat on a box
@@ -119,7 +124,8 @@ CNC Plans/                   the live generator, its output sets, and
   cnc_generator.py           start here: opens the window
   box_window.py              the window: form, Sketch / Wood preview, result
                              dialogs
-  wood_view.py               the Wood view: draws the box as birch plywood
+  wood_view.py               the Wood view: draws the box as birch plywood,
+                             in the preview and in its own large window
   box_build.py               the engine's front door: form values to settings,
                              settings to files, files to disk; holds the
                              app's name and version
