@@ -17,7 +17,7 @@
 
 ## Current state (2026-12-19)
 - v1.53 adds the Wood view: a Sketch / Wood switch beside the preview, Wood being the starting choice and the choice kept in the settings file. It shows the assembled box as birch plywood and follows the form as Joel types (model about 9 ms, one frame about 13 ms). Six tests in `test_gen.py` cover it. The assembled box measures Depth plus one stock thickness front to back: the rails are as deep as Depth and the front and back panels each stand half the stock proud.
-- Offered to Joel and not built: a larger pop-out of the Wood view, and a photograph of his own Baltic birch sheet as the face texture.
+- Offered to Joel and not built: a larger pop-out of the Wood view, and a photograph of his own Baltic birch sheet as the face texture. Measurements, decisions and what failed are in `SESSION-NOTES.md` under BUILD WOOD VIEW.
 - v1.52: the December whole-app review and refactor are landed on main: the single 3,685-line generator became the window and engine files listed above, the app is named JLS CNC Box Creator, and 15 of 18 review findings (CNC-28 to CNC-45) are fixed with a test each.
 - Open by Joel's decision: CNC-39 (two sizes for the motor screw hole, 3.4 mm in the rail and 3.5 mm in the lid), CNC-40 (Motor X "auto" is an unsourced 0.4155 fraction), CNC-44 (the Blender and TriVision script templates are two near-copies of about 900 lines each).
 - Not checked in December: the v1.50 to v1.52 master layout opened in Carbide Create. Nesting positions moved for boxes whose parts sat within 0.5 in of a sheet's right or bottom edge; part shapes did not change.

@@ -3,6 +3,53 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-19 — BUILD WOOD VIEW
+
+Built and landed as v1.53. The Wood view entry below this one records the request and Joel's choices.
+
+### Joel's decision in this session
+
+- Asked which drawing route he wanted, with the Wood view finished and passing on OpenGL (`moderngl`):
+  he chose "Port to Metal, then land". The drawing was rewritten for the `wgpu` package (0.33.0) and
+  `moderngl` and `glcontext` were removed from the project's Python environment.
+
+### Measurements (Joel's MacBook, Apple M4 Max, macOS 26.2, Python 3.12, preview 373 by 320 pixels)
+
+- The starting 40 in box with a 36 in window: model and mesh 9 ms, 8,452 triangles.
+- One frame, drawn at double size and reduced: OpenGL 11 to 12 ms, Metal 13.5 ms. A change typed in
+  the form reaches the picture in about 24 ms.
+- Starting the graphics device, once per launch: OpenGL about 30 ms inside the app, Metal about 0.6 s
+  plus 0.2 s for the first picture. The window therefore opens first (ready in about 0.2 s) and the
+  Wood view appears about 0.8 s later.
+- The Metal pictures match the OpenGL ones: mean difference 0.014 of 255 per channel over ten
+  renders, 0.02% of pixels differing by more than 8.
+- Colors measured in Joel's front-on still, scaled so its wall matches the app's background: the
+  bezel face reads about (235, 200, 154) and a side in shade about 0.64 of the face. The Wood view's
+  face reads about (225, 196, 151) and a side turned 44 degrees about 0.76 of the face.
+
+### What the model does that the brief did not spell out
+
+- Front to back the assembled box measures Depth plus one stock thickness: the rails are as deep as
+  Depth and the front and back panels each stand half the stock proud. The brief said the outer size
+  equals the form's Depth; the engine's parts say otherwise, and the test asserts what the parts say.
+- The rounded corner at a finger's root and the rounded corner of the socket it sits in both reach
+  into the glue gap and would overlap there. The top and bottom rails' root corners stop one radius
+  short of their inside face, which leaves that spot to the side rail.
+- Both cleats are shown hooked together on the back, as they hang.
+
+### Tried and failed
+
+- Tk 8.6.13 cannot show a Retina-resolution picture: `image create nsimage` does not exist in it. The
+  Wood view is shown at standard resolution, like the sketch.
+- Mouse events made with `event_generate` are not delivered to a withdrawn window. A hidden-window
+  check calls the handlers directly and confirms the bindings exist.
+- A message to the session that started this one could not be delivered: it was archived.
+
+### Open
+
+- Offered to Joel, not built: a larger pop-out of the Wood view; a photograph of his own Baltic
+  birch sheet as the face texture.
+
 ## 2026-12-19 — RENAME CNC BOX CREATOR
 
 ### The folder rename
