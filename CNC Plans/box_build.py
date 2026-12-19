@@ -7,6 +7,7 @@
 generate() runs steps 2 and 3. Nothing here imports the window, Tk or matplotlib."""
 
 import json
+import math
 import re
 import subprocess
 from dataclasses import dataclass
@@ -27,7 +28,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.55"
+APP_VERSION = "1.56"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -54,6 +55,9 @@ FORM_DEFAULTS = {
     'bottom_hatch_w': "", 'bottom_hatch_w_unit': "in",
     'bottom_hatch_h': "", 'bottom_hatch_h_unit': "in",   # unused since the height was fixed
     'bottom_hatch_x_pct': "50.0",
+    'hinged_lid_enabled': False,                  # the front panel swings on a hinge in place of being glued in
+    'lid_gap': "0.0625", 'lid_gap_unit': "in",    # clearance each side of a hinged lid's plug
+    'hinge_side': "top",                          # the front panel's edge that carries the hinge
     'preview_mode': "wood",                       # the 3D preview: "sketch" or "wood"
 }
 
@@ -69,6 +73,7 @@ FIELD_LABELS = {
     'hatch_raise': "the rear access panel's Raise Panel",
     'bottom_hatch_w': "the bottom access panel's Width",
     'bottom_hatch_x_pct': "the bottom access panel's X Position %",
+    'lid_gap': "Lid Gap",
 }
 
 
@@ -91,6 +96,19 @@ class Build:
 # ==============================================================================
 # 1. FORM VALUES -> SETTINGS
 # ==============================================================================
+
+HINGE_SIDES = ('top', 'bottom', 'left', 'right')
+
+
+def least_lid_gap_in(span_in, stock_in, fit_adj_in=0.0):
+    """The smallest Lid Gap (inches) that lets a hinged lid open. The hinge pin is taken
+    to sit at the outside corner where the lid's outer face meets the box's side: the
+    position that asks for the most room. From there the plug's far inside corner is
+    `reach` across and one stock thickness down, and swings on a circle through both; the
+    circle must stay inside the far side panel's inner face, `span - stock` from the pin."""
+    wall = span_in - stock_in
+    return max(0.0, wall - fit_adj_in - math.sqrt(max(wall * wall - stock_in * stock_in, 0.0)))
+
 
 def _label(name):
     label = FIELD_LABELS.get(name, name)
@@ -160,10 +178,23 @@ def config_from_form(values):
     # Shrink Lid Fit adjustment) is pocketed to half the stock's depth, leaving a plug
     # that drops inside the rails. January v1.29 took the glue gap out of the rim.
     rim_width_in = stock_thk_in + fit_adj_in
-    cfg['FRONT_RIM_WIDTH_IN'] = rim_width_in
+    # A hinged lid: the front panel is left unglued, and its plug is cut smaller by the
+    # Lid Gap on every side so it swings in and out of the rails freely.
+    cfg['HINGED_LID'] = bool(values['hinged_lid_enabled'])
+    lid_gap_in = 0.0
+    if cfg['HINGED_LID']:
+        lid_gap_in = convert_to_inches(_to_mm(values, 'lid_gap', 'lid_gap_unit'))
+        if lid_gap_in < 0:
+            raise InputError(f"{_label('lid_gap')} must be zero or more.")
+        if values['hinge_side'] not in HINGE_SIDES:
+            raise InputError(f"Hinge Side is '{values['hinge_side']}'. Choose top, bottom, left or right.")
+        cfg['HINGE_SIDE'] = values['hinge_side']
+        cfg['LID_GAP_IN'] = lid_gap_in
+    front_rim_in = rim_width_in + lid_gap_in
+    cfg['FRONT_RIM_WIDTH_IN'] = front_rim_in
     cfg['BACK_RIM_WIDTH_IN'] = rim_width_in
     # The Blender scripts still read the older form, stock minus rim.
-    cfg['FRONT_RABBET_WIDTH'] = stock_thk_in - rim_width_in
+    cfg['FRONT_RABBET_WIDTH'] = stock_thk_in - front_rim_in
     cfg['BACK_RABBET_WIDTH'] = stock_thk_in - rim_width_in
     cfg['FRONT_RABBET_DEPTH'] = stock_thk_in / 2.0
     cfg['BACK_RABBET_DEPTH'] = stock_thk_in / 2.0
@@ -202,6 +233,15 @@ def config_from_form(values):
             raise InputError(f"{_label(name)} ({convert_to_inches(cfg[key]):.3f} in) must be more than {why} "
                              f"({convert_to_inches(least):.3f} in), or the box has no inside.")
 
+    # A hinged lid must clear the side panel opposite its hinge as it starts to open.
+    if cfg['HINGED_LID']:
+        span_in = total_h_in if cfg['HINGE_SIDE'] in ('top', 'bottom') else total_w_in
+        least = least_lid_gap_in(span_in, stock_thk_in, fit_adj_in)
+        if lid_gap_in < least - 1e-9:
+            raise InputError(f"{_label('lid_gap')} ({lid_gap_in:.4f} in) is too small for the lid to swing open: "
+                             f"its far edge would rub the side panel opposite the hinge. "
+                             f"Enter at least {math.ceil(round(least * 1000, 6)) / 1000:.3f} in.")
+
     # Front window
     cfg['WINDOW_ENABLED'] = values['window_enabled']
     if cfg['WINDOW_ENABLED']:
@@ -224,8 +264,8 @@ def config_from_form(values):
             h_in = min(h_in, total_h_in - 0.5)
             # The bezel's full-thickness plug is the panel less the rim on each side. A
             # window wider than the plug cuts the plug away and leaves a half-stock frame.
-            plug_w = total_w_in - (2 * rim_width_in)
-            plug_h = total_h_in - (2 * rim_width_in)
+            plug_w = total_w_in - (2 * front_rim_in)
+            plug_h = total_h_in - (2 * front_rim_in)
             for side, size, plug in (("width", w_in, plug_w), ("height", h_in, plug_h)):
                 left = (plug - size) / 2.0
                 if left <= 0:

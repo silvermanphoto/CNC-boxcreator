@@ -445,6 +445,7 @@ class BoxCreatorApp(tk.Tk):
             'finger_width': 'finger_width_unit',
             'lid_fit_adjustment': 'lid_fit_unit', 'window_w': 'window_w_unit',
             'window_h': 'window_h_unit', 'hatch_raise': 'hatch_raise_unit',
+            'lid_gap': 'lid_gap_unit',
             'bottom_hatch_w': 'bottom_hatch_w_unit', 'bottom_hatch_h': 'bottom_hatch_h_unit'
         }
         # The unit each field was last shown in, so a click on in/mm knows what to
@@ -606,6 +607,25 @@ class BoxCreatorApp(tk.Tk):
         self.make_row_with_units(win_frame, 1, "Width", self.vars['window_w'], self.vars['window_w_unit'])
         self.make_row_with_units(win_frame, 2, "Height", self.vars['window_h'], self.vars['window_h_unit'])
         self.make_row_with_units(win_frame, 3, "Shrink Lid Fit", self.vars['lid_fit_adjustment'], self.vars['lid_fit_unit'])
+
+        # === SECTION: HINGED LID ===
+        self.make_section_header(left_col, "HINGED LID")
+
+        lid_frame = tk.Frame(left_col, bg=BG_COLOR)
+        lid_frame.pack(fill=tk.X, pady=(5, 0))
+
+        tk.Checkbutton(lid_frame, text="Front Panel Is a Hinged Lid", variable=self.vars['hinged_lid_enabled'],
+                       bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0,5))
+        self.make_row_with_units(lid_frame, 1, "Lid Gap", self.vars['lid_gap'], self.vars['lid_gap_unit'])
+        # The hinge's edge of the front panel: all four choices on show. A row of its
+        # own, so its width does not push the Lid Gap row's columns out of line.
+        side_row = tk.Frame(left_col, bg=BG_COLOR)
+        side_row.pack(fill=tk.X, pady=(0, 15))
+        tk.Label(side_row, text="Hinge Side", font=FONT_LABEL, bg=BG_COLOR, fg=TEXT_PRIMARY,
+                 width=15, anchor="w").pack(side="left", padx=5, pady=3)
+        for side in box_build.HINGE_SIDES:
+            tk.Radiobutton(side_row, text=side.capitalize(), variable=self.vars['hinge_side'], value=side,
+                           bg=BG_COLOR, activebackground=BG_COLOR, font=FONT_LABEL, takefocus=0).pack(side="left")
 
 
         # === SECTION 4: OUTPUT ===

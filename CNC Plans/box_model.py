@@ -35,6 +35,7 @@ from utils import MARGIN_INCHES, convert_to_inches
 
 POCKET_DEPTH_FRACTION = 0.5    # motor pockets, of the stock thickness (assumed)
 CSINK_DEPTH_FRACTION = 0.25    # countersinks (assumed)
+LID_OPEN_DEGREES = 30.0        # how far a hinged lid stands open in the picture
 ARC_STEPS_PER_QUARTER = 5      # straight pieces in a 90 degree rounded corner
 _EPS = 1e-6
 
@@ -552,6 +553,20 @@ def build_model(config):
         CONFIG.update(saved)
 
 
+def _swing(part, pivot, axis, degrees):
+    """Turn a placed part about the line through `pivot` along the unit vector `axis`."""
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+
+    def turned(v):
+        along = axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2]
+        cross = (axis[1] * v[2] - axis[2] * v[1], axis[2] * v[0] - axis[0] * v[2], axis[0] * v[1] - axis[1] * v[0])
+        return tuple(v[i] * c + cross[i] * s + axis[i] * along * (1.0 - c) for i in range(3))
+
+    arm = turned(tuple(part.origin[i] - pivot[i] for i in range(3)))
+    part.origin = tuple(pivot[i] + arm[i] for i in range(3))
+    part.ex, part.ey, part.ez = turned(part.ex), turned(part.ey), turned(part.ez)
+
+
 def _build(cfg):
     V = "MODEL"
     T = convert_to_inches(cfg['STOCK_THICKNESS'])
@@ -579,6 +594,16 @@ def _build(cfg):
     sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
     rx, ry, rw, rh = geom['rabbet_inner_rect']
     _panel_plug(bezel, (rx - ox, ry - oy, rw, rh), window, radius, half, T)
+    if cfg.get('HINGED_LID'):
+        # A hinged lid is shown ajar, turned about the edge of its outer face that carries the hinge.
+        front = -D / 2.0 - half
+        pivot, axis, turn = {
+            'top': ((0.0, front, H / 2.0), (1, 0, 0), -1),
+            'bottom': ((0.0, front, -H / 2.0), (1, 0, 0), 1),
+            'left': ((-W / 2.0, front, 0.0), (0, 0, 1), -1),
+            'right': ((W / 2.0, front, 0.0), (0, 0, 1), 1),
+        }[cfg.get('HINGE_SIDE', 'top')]
+        _swing(bezel, pivot, axis, turn * LID_OPEN_DEGREES)
     parts.append(bezel)
 
     # --- Rails. Each one's inside face is its z = 0.

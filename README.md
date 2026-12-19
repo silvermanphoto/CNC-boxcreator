@@ -71,6 +71,18 @@ written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
 
+**Hinged lid.** With "Front Panel Is a Hinged Lid" switched on, the front panel is
+cut to swing on a hinge in place of being glued in: its stepped plug is made
+smaller by the Lid Gap on every side (1/16 inch to start with) so it drops in and
+out of the rails freely. Hinge Side is the edge that carries the hinge. The app
+checks that the plug's far corner clears the opposite side panel as the lid starts
+to open, taking the hinge pin at the outside corner where the lid's face meets the
+box's side, and names the least gap that works when the entered one is too small.
+The Wood view shows the lid standing open 30 degrees. The hinge itself is fitted
+by hand: the panel is cut inside face up, so the router cannot reach the outer
+face where the hinge sits. Lying on its back the box is a chest; hung on the wall
+it is a cabinet with a door.
+
 On a Mac, `make_mac_app.sh` builds a double-click app, `JLS CNC Box Creator.app`,
 into `/Applications`:
 
