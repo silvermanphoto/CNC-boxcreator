@@ -83,7 +83,7 @@ in vec3 v_shadow;
 layout(location = 0) out vec4 out_color;
 layout(location = 1) out vec4 out_id;
 
-const vec3 BIRCH = vec3(0.970, 0.860, 0.675);      // pale warm face veneer
+const vec3 BIRCH = vec3(0.970, 0.845, 0.650);      // pale warm face veneer
 const vec3 END_GRAIN = vec3(0.640, 0.465, 0.285);  // a ply seen end on
 
 float hash(vec2 p) {
@@ -160,13 +160,13 @@ void main() {
     float ndl = max(dot(n, to_light), 0.0);
     float lit = 0.0;
     vec2 texel = vec2(1.0 / 2048.0);
-    for (int i = -1; i <= 1; i++)
-        for (int j = -1; j <= 1; j++)
-            lit += texture(shadow_map, vec3(v_shadow.xy + vec2(i, j) * texel * 1.4, v_shadow.z - 0.0012));
-    lit /= 9.0;
+    for (int i = -2; i <= 2; i++)
+        for (int j = -2; j <= 2; j++)
+            lit += texture(shadow_map, vec3(v_shadow.xy + vec2(i, j) * texel * 3.0, v_shadow.z - 0.0016));
+    lit = mix(0.30, 1.0, lit / 25.0);      // the room's own light softens every shadow
     float fill = max(dot(n, normalize(vec3(-0.65, 0.15, 0.75))), 0.0);
     float sky = 0.5 + 0.5 * n.y;
-    float light = 0.62 + 0.08 * sky + 0.10 * fill + 0.26 * ndl * lit;
+    float light = 0.55 + 0.08 * sky + 0.07 * fill + 0.42 * ndl * lit;
     // Satin sheen: a broad, weak highlight, weaker still on end grain.
     vec3 h = normalize(to_light + v);
     float sheen = pow(max(dot(n, h), 0.0), 22.0) * lit * 0.11 * (1.0 - 0.7 * edge)

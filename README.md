@@ -36,7 +36,8 @@ cd "CNC Plans"
 ```
 
 Requires Python 3 with tkinter (present in the standard python.org installers)
-and matplotlib, listed in `requirements.txt`. Create the project's own Python
+and the packages listed in `requirements.txt`: matplotlib, moderngl, numpy and
+Pillow. Create the project's own Python
 environment once, from the project folder:
 
 ```
@@ -49,6 +50,15 @@ never installs anything itself. Settings persist between sessions in
 `cnc_generator_settings.json`, which stays out of git;
 `cnc_generator_settings.example.json` shows its format. The output folder must
 already exist: choose it with Browse.
+
+Beside the form, a Sketch / Wood switch chooses the preview. Wood shows the
+assembled box as Baltic birch plywood, drawn by the graphics card from the same
+part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
+double-click to return to the opening angle. The Wood view rounds every inside
+corner to the bit's radius, as the router will cut it; the SVG files keep square
+corners for Carbide Create. A form mistake leaves the last good box on screen
+with the reason beneath it. On a computer whose graphics card cannot draw off
+screen, the app says so and shows the sketch.
 
 A mistake in the form (a blank Width, a depth thinner than the stock, a typo in
 a number) stops the run with one sentence naming the field, and nothing is
@@ -107,7 +117,9 @@ the same code the Generate button does.
 CNC Plans/                   the live generator, its output sets, and
                              fabrication support files
   cnc_generator.py           start here: opens the window
-  box_window.py              the window: form, 3D preview, result dialogs
+  box_window.py              the window: form, Sketch / Wood preview, result
+                             dialogs
+  wood_view.py               the Wood view: draws the box as birch plywood
   box_build.py               the engine's front door: form values to settings,
                              settings to files, files to disk; holds the
                              app's name and version
@@ -115,6 +127,7 @@ CNC Plans/                   the live generator, its output sets, and
   sheet_layout.py            nesting on 48-inch sheets, the master layout
                              and the layout check
   blender_generator.py       writes the Blender and TriVision scripts
+  box_model.py               the assembled box in 3D, for the Wood view
   utils.py                   shared measurements and helpers
   generate_headless.py       the command-line run
   make_mac_app.sh            builds the double-click Mac app

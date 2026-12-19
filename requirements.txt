@@ -1,3 +1,7 @@
-# The generator's one third-party package (tkinter ships with python.org Python 3).
-# Tested with matplotlib 3.11.2 on Python 3.12.
+# The generator's third-party packages (tkinter ships with python.org Python 3).
+# Tested with matplotlib 3.11.2, moderngl 5.13.0, numpy 2.5.3 and Pillow 12.3.0 on Python 3.12.
 matplotlib>=3.11,<4
+# The Wood view: the graphics card draws the box, numpy and Pillow carry the picture to the window.
+moderngl>=5.12,<6
+numpy>=2,<3
+pillow>=11

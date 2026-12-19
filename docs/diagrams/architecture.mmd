@@ -4,9 +4,10 @@ flowchart TB
     cli["generate_headless.py<br/>run from the command line,<br/>no window"]
     tests["test_gen.py<br/>acceptance tests"]
 
-    subgraph ui["THE WINDOW (needs Tk and matplotlib)"]
+    subgraph ui["THE WINDOW (needs Tk, matplotlib and moderngl)"]
         start["cnc_generator.py<br/>start here"]
-        window["box_window.py<br/>form, 3D preview,<br/>Generate button, result dialog"]
+        window["box_window.py<br/>form, Sketch / Wood preview,<br/>Generate button, result dialog"]
+        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood;<br/>drag to turn it"]
     end
 
     subgraph engine["THE ENGINE (plain Python, runs without a window)"]
@@ -14,6 +15,7 @@ flowchart TB
         parts["box_parts.py<br/>draw each part: rails and finger joints,<br/>front bezel, back panel,<br/>access panels, cleats; fit checks"]
         layout["sheet_layout.py<br/>nest the parts on 48 in sheets,<br/>master layout, layout check"]
         blender["blender_generator.py<br/>3D preview scripts for Blender<br/>(unchanged)"]
+        model["box_model.py<br/>the assembled box in 3D:<br/>each part one stock thick,<br/>inside corners rounded to the bit"]
     end
 
     out[("Box SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, Blender scripts")]
@@ -26,6 +28,11 @@ flowchart TB
     build -- "settings" --> parts
     parts -- "part outlines" --> layout
     parts -- "part outlines" --> blender
+    build -- "settings" --> model
+    parts -- "part outlines" --> model
+    model -- "3D parts" --> wood
+    window -- "shows" --> wood
+    tests -- "test boxes" --> model
     build --> out
     out -- "master layout SVG" --> cc
 
@@ -33,7 +40,7 @@ flowchart TB
     classDef engC fill:#e3eef7,stroke:#2f6690,color:#1a1a1a;
     classDef dataC fill:#eef3df,stroke:#6b7f2a,color:#1a1a1a;
     classDef outside fill:#ffffff,stroke:#555555,color:#1a1a1a;
-    class start,window uiC;
-    class build,parts,layout,blender engC;
+    class start,window,wood uiC;
+    class build,parts,layout,blender,model engC;
     class out dataC;
     class joel,cc,cli,tests outside;
