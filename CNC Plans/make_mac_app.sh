@@ -45,14 +45,19 @@ PLIST
 
 # The launcher is a small compiled program. A shell script cannot do this job: macOS would
 # treat the app as /bin/zsh, which may not read the Desktop folder and cannot ask to.
-# The launcher checks the project is reachable, then replaces itself with Python (exec), so
-# the window belongs to this app's own Dock icon and macOS asks for folder access in this
-# app's name. The window's title shows the version of the code it started.
+# The launcher checks the project is reachable, then runs Python inside itself (it loads
+# Python's library and calls its main function). Starting the python3 program instead would
+# hand the window to a second Dock icon named "Python". This way the window belongs to this
+# app's own Dock icon, and macOS asks for folder access in this app's name. The window's
+# title shows the version of the code it started.
+PYTHON_LIB="$("$PYTHON" -c "import sys, sysconfig; print(sys.base_prefix + '/' + sysconfig.get_config_var('LDLIBRARY').split('/')[-1])")"
+[[ -f "$PYTHON_LIB" ]] || { echo "Python's library was not found: $PYTHON_LIB"; exit 1; }
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 c_string() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 cat > "$BUILD/launcher.c" <<LAUNCHER
 #include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -61,6 +66,9 @@ cat > "$BUILD/launcher.c" <<LAUNCHER
 
 #define CODE_DIR "$(c_string "$HERE")"
 #define PYTHON "$(c_string "$PYTHON")"
+#define PYTHON_LIB "$(c_string "$PYTHON_LIB")"
+
+typedef int (*python_main)(int, char **);
 
 static void alert(const char *text) {
     CFStringRef message = CFStringCreateWithCString(NULL, text, kCFStringEncodingUTF8);
@@ -88,10 +96,17 @@ int main(void) {
     fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
 
-    execl(PYTHON, PYTHON, "cnc_generator.py", (char *)NULL);
-    alert("The project's Python environment could not be started:\n\n" PYTHON
-          "\n\nSee README, Running it, to create it again.");
-    return 1;
+    /* Tells Python which environment it is, as the python3 program in venv/bin would. */
+    setenv("__PYVENV_LAUNCHER__", PYTHON, 1);
+    void *lib = access(PYTHON, X_OK) == 0 ? dlopen(PYTHON_LIB, RTLD_NOW | RTLD_GLOBAL) : NULL;
+    python_main run = lib ? (python_main)dlsym(lib, "Py_BytesMain") : NULL;
+    if (!run) {
+        alert("The project's Python environment could not be started:\n\n" PYTHON
+              "\n\nSee README, Running it, to create it again, then run make_mac_app.sh.");
+        return 1;
+    }
+    char *args[] = { PYTHON, "cnc_generator.py", NULL };
+    return run(2, args);
 }
 LAUNCHER
 xcrun clang -O1 -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -framework CoreFoundation \
