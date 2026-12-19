@@ -1,6 +1,7 @@
-"""The window: the form, the live 3D preview, the Generate button and the result dialog.
-All geometry and file writing is done by box_build; this file only collects the form's
-values and shows what came back."""
+"""The window: the form, the live 3D preview (a flat-panel Sketch or the plywood Wood
+view), the Generate button and the result dialog. All geometry and file writing is done
+by box_build and box_model; this file only collects the form's values and shows what
+came back."""
 
 import json
 import tkinter as tk
@@ -14,6 +15,7 @@ from matplotlib.figure import Figure
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import box_build
+import box_model
 from box_build import APP_NAME, APP_VERSION
 from box_parts import BOTTOM_HATCH_HEIGHT_IN
 from utils import BOTTOM_HATCH_FLANGE_IN
@@ -335,6 +337,45 @@ class PillButton(tk.Canvas):
     def on_leave(self, event):
         self.draw(self.normal_color)
 
+class ChoiceSwitch(tk.Canvas):
+    """Two choices side by side in one pill, both always visible; the chosen one is
+    filled. `variable` holds the chosen value."""
+
+    def __init__(self, parent, variable, choices, width=190, height=28, font=("Lato", 12, "bold")):
+        tk.Canvas.__init__(self, parent, width=width, height=height, borderwidth=0, relief="flat",
+                           highlightthickness=0, bg=parent["bg"])
+        self.variable = variable
+        self.choices = choices          # [(value, label), (value, label)]
+        self.w, self.h, self.font = width, height, font
+        self.bind("<Button-1>", self._click)
+        self.config(cursor="hand2")
+        variable.trace_add('write', lambda *_: self.draw())
+        self.draw()
+
+    def _click(self, event):
+        self.variable.set(self.choices[0 if event.x < self.w / 2 else 1][0])
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.w, self.h
+        dark, light = "#333333", "#ffffff"
+        chosen = self.variable.get()
+
+        def pill(x0, x1, color):
+            self.create_oval(x0, 0, x0 + h, h, fill=color, outline=color)
+            self.create_oval(x1 - h, 0, x1, h, fill=color, outline=color)
+            self.create_rectangle(x0 + h // 2, 0, x1 - h // 2, h, fill=color, outline=color)
+
+        pill(0, w, dark)                        # the rim
+        pill(2, w - 2, light)                   # the track
+        for i, (value, label) in enumerate(self.choices):
+            x0, x1 = (2, w / 2) if i == 0 else (w / 2, w - 2)
+            if value == chosen:
+                pill(x0, x1, dark)
+            self.create_text((x0 + x1) / 2, h / 2, text=label, font=self.font,
+                             fill=light if value == chosen else dark)
+
+
 class ScrollableFrame(tk.Frame):
     """
     A scrollable frame using a Canvas.
@@ -652,9 +693,26 @@ class BoxCreatorApp(tk.Tk):
         right_col = tk.Frame(content, bg=BG_COLOR)
         right_col.pack(side="left", fill=tk.BOTH, expand=True, padx=(10,0))
 
-        # 3D Preview Widget
-        self.preview_3d = BoxPreview3D(right_col, width=373, height=320)
-        self.preview_3d.pack(pady=(0, 10))
+        # Sketch (flat colored panels) or Wood (the parts as plywood, joints and all).
+        ChoiceSwitch(right_col, self.vars['preview_mode'],
+                     [("sketch", "Sketch"), ("wood", "Wood")]).pack(pady=(0, 8))
+
+        # 3D Preview: both views share one place; the chosen one is on top.
+        self.preview_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=320)
+        self.preview_holder.pack(pady=(0, 4))
+        self.preview_3d = BoxPreview3D(self.preview_holder, width=373, height=320)
+        self.preview_3d.grid(row=0, column=0)
+        self.wood_view = None               # made the first time Wood is chosen
+        self._wood_pending = False
+
+        # Under the Wood view: why the picture is not the box in the form (a mistake in
+        # a field, or a feature left out). Its height is kept so nothing below moves.
+        note_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=66)
+        note_holder.pack()
+        note_holder.pack_propagate(False)
+        self.preview_note = tk.StringVar(value="")
+        tk.Label(note_holder, textvariable=self.preview_note, font=FONT_LABEL, bg=BG_COLOR, fg="#a01515",
+                 wraplength=373, justify="left", anchor="nw").pack(fill=tk.BOTH, expand=True)
 
         # Hint text for interaction
         tk.Label(right_col, text="Click and drag to rotate object", font=FONT_HINT, bg=BG_COLOR, fg=TEXT_HINT).pack(anchor="center", pady=(0, 8))
@@ -753,6 +811,8 @@ class BoxCreatorApp(tk.Tk):
     def _setup_live_preview_updates(self):
         """Bind variable changes to update the 3D preview."""
         def on_change(*args):
+            if self.vars['preview_mode'].get() == "wood":
+                return      # the Wood view follows the form through _schedule_wood
             try:
                 # Helper to get inches
                 def get_inches(val_var, unit_var):
@@ -814,8 +874,14 @@ class BoxCreatorApp(tk.Tk):
         for t in traces:
             if t in self.vars:
                 self.vars[t].trace_add('write', on_change)
-        
-        on_change()
+        self._update_sketch = on_change
+
+        # The Wood view is built from every field, so it follows them all.
+        for key in box_build.FORM_DEFAULTS:
+            if key != 'preview_mode':
+                self.vars[key].trace_add('write', self._schedule_wood)
+        self.vars['preview_mode'].trace_add('write', self._preview_mode_changed)
+        self._show_preview_mode()
         
         # Bind for Bottom Access Panel Status Update
         self.vars['bottom_hatch_w'].trace_add('write', self.update_bottom_hatch_status)
@@ -823,6 +889,64 @@ class BoxCreatorApp(tk.Tk):
         self.vars['width'].trace_add('write', self.update_bottom_hatch_status)
         self.vars['stock_thk'].trace_add('write', self.update_bottom_hatch_status)
         
+    def _preview_mode_changed(self, *args):
+        """Sketch or Wood was clicked: show it, and remember the choice at once (the
+        other settings are remembered when Generate runs)."""
+        self._show_preview_mode()
+        try:
+            data = json.loads(self.settings_file.read_text()) if self.settings_file.exists() else {}
+            data['preview_mode'] = self.vars['preview_mode'].get()
+            self.settings_file.write_text(json.dumps(data, indent=4))
+        except (OSError, ValueError) as e:
+            print(f"Failed to save the preview choice: {e}")
+
+    def _show_preview_mode(self):
+        """Put the chosen view on top and bring it up to date with the form."""
+        if self.vars['preview_mode'].get() == "wood":
+            if self.wood_view is None:
+                try:
+                    from wood_view import WoodView
+                    self.wood_view = WoodView(self.preview_holder, width=373, height=320)
+                    self.wood_view.grid(row=0, column=0)
+                except Exception as e:
+                    # No graphics package, or a graphics card that will not draw off screen.
+                    print(f"Wood view unavailable: {e!r}")
+                    self.vars['preview_mode'].set("sketch")
+                    self.preview_note.set(f"The Wood view is not available on this computer: {e}")
+                    return
+            self.wood_view.tkraise()
+            self._update_wood()
+        else:
+            self.preview_3d.tkraise()
+            if not self.preview_note.get().startswith("The Wood view is not available"):
+                self.preview_note.set("")
+            self._update_sketch()
+
+    def _schedule_wood(self, *args):
+        """A field changed: redraw the Wood view once the burst of changes is over."""
+        if self.vars['preview_mode'].get() != "wood" or self._wood_pending:
+            return
+        self._wood_pending = True
+        self.after_idle(self._update_wood)
+
+    def _update_wood(self):
+        """Build the box in the form and draw it. A mistake in the form keeps the last
+        good box on screen and says why underneath; so does a feature that was left out."""
+        self._wood_pending = False
+        if self.wood_view is None or self.vars['preview_mode'].get() != "wood":
+            return
+        try:
+            values = {key: var.get() for key, var in self.vars.items()}
+            config, warnings = box_build.config_from_form(values)
+            self.wood_view.show(box_model.build_model(config))
+            self.preview_note.set("\n".join(warnings))
+        except box_build.InputError as e:
+            self.preview_note.set(str(e))
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self.preview_note.set(f"The Wood view could not draw this box: {e}")
+
     def update_bottom_hatch_status(self, *args):
         """Update the status label for Bottom Access Hatch."""
         if not self.vars['bottom_hatch_enabled'].get():

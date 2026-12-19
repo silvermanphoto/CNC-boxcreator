@@ -27,7 +27,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.52"
+APP_VERSION = "1.53"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -54,6 +54,7 @@ FORM_DEFAULTS = {
     'bottom_hatch_w': "", 'bottom_hatch_w_unit': "in",
     'bottom_hatch_h': "", 'bottom_hatch_h_unit': "in",   # unused since the height was fixed
     'bottom_hatch_x_pct': "50.0",
+    'preview_mode': "wood",                       # the 3D preview: "sketch" or "wood"
 }
 
 # What each field is called in the window, for messages about it.

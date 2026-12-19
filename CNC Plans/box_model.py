@@ -1,0 +1,763 @@
+"""The box as 3D parts, for the window's Wood view. Engine side: no window, no graphics.
+
+build_model(settings) runs the same part generators the SVG files come from and turns
+each part's outlines into solids:
+
+  - A part is its outline pushed through the stock thickness. A cut that goes part-way (a
+    rabbet, a pocket, an access panel's shelf) is two or more slices of the outline
+    stacked through the thickness, so nothing is ever cut from a solid.
+  - Every inside corner is rounded to the router bit's radius, as the machine leaves it.
+    This is in the model only: the SVG output stays nominal.
+  - A finger that seats in a round-bottomed socket has its two inner edges rounded over
+    to the same radius, as on the finished boxes, so mating parts never overlap.
+  - Each part is placed where it sits in the glued-up box, following the recipe in
+    blender_generator's create_shadowbox_assembly, with the front and back panels
+    stepped half the stock into the rails and half proud of them.
+
+Lengths are inches. The box is centered on the origin: X across the width, Y from the
+front (-) to the back (+), Z up.
+
+Three things the cut files do not say are assumed here, for the picture only:
+  - a pocket is half the stock deep, a countersink a quarter (Carbide Create sets these);
+  - the bottom rail's motor pocket is on its outer face, the face its access panel's
+    shelf is cut from;
+  - the bottom lid's wiring channel points to the back of the box.
+"""
+
+import math
+import re
+from bisect import bisect_left, bisect_right
+
+from box_parts import (CONFIG, generate_front_bezel_parts, generate_rail_parts,
+                       generate_back_panel_parts, generate_french_cleats)
+from sheet_layout import path_points
+from utils import MARGIN_INCHES, convert_to_inches
+
+POCKET_DEPTH_FRACTION = 0.5    # motor pockets, of the stock thickness (assumed)
+CSINK_DEPTH_FRACTION = 0.25    # countersinks (assumed)
+ARC_STEPS_PER_QUARTER = 5      # straight pieces in a 90 degree rounded corner
+_EPS = 1e-6
+
+
+def ply_count(stock_mm):
+    """Plies in a Baltic birch sheet of this thickness: 6 mm has 5, 9 mm 7, 12 mm 9,
+    15 mm 11, 18 mm 13 (one ply per 1.5 mm, always an odd number)."""
+    return max(3, 2 * int(round(stock_mm / 3.0)) + 1)
+
+
+# ==============================================================================
+# 1. FLAT SHAPES: rings, rounded corners, triangles
+# ==============================================================================
+# A ring is a closed list of (a, b) points. The solid side of every ring is on its left:
+# an outline runs counter-clockwise, a hole clockwise.
+
+def ring_area(ring):
+    """Signed area: positive when the ring runs counter-clockwise."""
+    s = 0.0
+    x0, y0 = ring[-1]
+    for x1, y1 in ring:
+        s += x0 * y1 - x1 * y0
+        x0, y0 = x1, y1
+    return s / 2.0
+
+
+def clean_ring(points, hole=False):
+    """Drop repeated and collinear points and turn the ring the right way round."""
+    pts = []
+    for p in points:
+        p = (float(p[0]), float(p[1]))
+        if not pts or abs(p[0] - pts[-1][0]) > _EPS or abs(p[1] - pts[-1][1]) > _EPS:
+            pts.append(p)
+    if len(pts) > 1 and abs(pts[0][0] - pts[-1][0]) < _EPS and abs(pts[0][1] - pts[-1][1]) < _EPS:
+        pts.pop()
+    out = []
+    n = len(pts)
+    for i in range(n):
+        (x0, y0), (x1, y1), (x2, y2) = pts[i - 1], pts[i], pts[(i + 1) % n]
+        if abs((x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)) > 1e-9:
+            out.append(pts[i])
+    if len(out) >= 3 and (ring_area(out) < 0) != hole:
+        out.reverse()
+    return out
+
+
+def rect_ring(x, y, w, h, hole=False):
+    return clean_ring([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], hole)
+
+
+def circle_ring(cx, cy, r, hole=True):
+    """A circle as a ring. Small holes get 8 sides, larger ones more."""
+    n = max(8, min(40, int(round(r * 40.0 / 4.0)) * 4))
+    pts = [(cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n))
+           for k in range(n)]
+    if hole:
+        pts.reverse()
+    return pts
+
+
+def round_inside_corners(ring, radius, nubs=None):
+    """The ring with every inside corner of the solid replaced by an arc of `radius`,
+    as a round cutter leaves it. A corner between edges too short for the radius gets
+    the largest arc that fits. When `nubs` is a list, the sliver of wood each arc adds
+    is appended to it as (corner point, radius used, ring)."""
+    n = len(ring)
+    if radius <= 0 or n < 3:
+        return list(ring)
+    out = []
+    for i in range(n):
+        (x0, y0), (x1, y1), (x2, y2) = ring[i - 1], ring[i], ring[(i + 1) % n]
+        l1 = math.hypot(x1 - x0, y1 - y0)
+        l2 = math.hypot(x2 - x1, y2 - y1)
+        d1x, d1y = (x1 - x0) / l1, (y1 - y0) / l1
+        d2x, d2y = (x2 - x1) / l2, (y2 - y1) / l2
+        cross = d1x * d2y - d1y * d2x
+        if cross > -0.5:                    # an outside corner, or one already nearly straight
+            out.append((x1, y1))
+            continue
+        phi = math.atan2(-cross, d1x * d2x + d1y * d2y)   # how far the outline turns
+        tan_half = math.tan(phi / 2.0)
+        t = min(radius * tan_half, l1 / 2.0, l2 / 2.0)
+        rr = t / tan_half
+        ax, ay = x1 - d1x * t, y1 - d1y * t
+        bx, by = x1 + d2x * t, y1 + d2y * t
+        cx, cy = ax + d1y * rr, ay - d1x * rr
+        a0 = math.atan2(ay - cy, ax - cx)
+        steps = max(2, int(math.ceil(ARC_STEPS_PER_QUARTER * phi / (math.pi / 2.0))))
+        arc = [(ax, ay)]
+        for k in range(1, steps):
+            a = a0 - phi * k / steps
+            arc.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        arc.append((bx, by))
+        out.extend(arc)
+        if nubs is not None:
+            nubs.append(((x1, y1), rr, [(x1, y1)] + arc))
+    return out
+
+
+def _stitch(bottom, top, ya, yb, out):
+    """Triangles filling the band between two rows of points, each sorted by x."""
+    i = j = 0
+    m, n = len(bottom) - 1, len(top) - 1
+    while i < m or j < n:
+        if j >= n or (i < m and bottom[i + 1] <= top[j + 1]):
+            out.append((bottom[i], ya, bottom[i + 1], ya, top[j], yb))
+            i += 1
+        else:
+            out.append((top[j], yb, top[j + 1], yb, bottom[i], ya))
+            j += 1
+
+
+def triangulate(rings):
+    """Triangles covering the area enclosed by an outline and its holes.
+
+    Returns (triangles, rings): each triangle is (ax, ay, bx, by, cx, cy), and the rings
+    come back with a point added wherever a triangle corner lands on an edge, so walls
+    built from them meet the triangles corner to corner.
+
+    The shape is cut into bands at every point's height (or every point's x, whichever
+    gives fewer bands). Inside a band the edges crossing it pair up, left then right, and
+    each pair bounds one four-sided piece, which is stitched into triangles."""
+    snapped = [[(round(x, 7), round(y, 7)) for x, y in ring] for ring in rings]
+    xs = {p[0] for ring in snapped for p in ring}
+    ys = {p[1] for ring in snapped for p in ring}
+    swap = len(xs) < len(ys)
+    if swap:
+        snapped = [[(y, x) for x, y in ring] for ring in snapped]
+        ys = xs
+    levels = sorted(ys)
+    index = {y: i for i, y in enumerate(levels)}
+    bands = [[] for _ in range(len(levels) - 1)]
+    on_level = [set() for _ in levels]
+    refined = []
+    for ring in snapped:
+        new_ring = []
+        n = len(ring)
+        for i in range(n):
+            (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % n]
+            new_ring.append((x0, y0))
+            i0, i1 = index[y0], index[y1]
+            on_level[i0].add(x0)
+            if i0 == i1:
+                continue
+            step = 1 if i1 > i0 else -1
+            prev_x = x0
+            for k in range(i0 + step, i1 + step, step):
+                if k == i1:
+                    x = x1
+                else:
+                    x = round(x0 + (x1 - x0) * (levels[k] - y0) / (y1 - y0), 9)
+                    new_ring.append((x, levels[k]))
+                    on_level[k].add(x)
+                if step > 0:
+                    bands[k - 1].append((prev_x, x))
+                else:
+                    bands[k].append((x, prev_x))
+                prev_x = x
+        refined.append(new_ring)
+
+    tris = []
+    level_xs = [sorted(s) for s in on_level]
+    for k, edges in enumerate(bands):
+        edges.sort(key=lambda e: e[0] + e[1])
+        ya, yb = levels[k], levels[k + 1]
+        row_a, row_b = level_xs[k], level_xs[k + 1]
+        for m in range(0, len(edges) - 1, 2):
+            (la, lb), (ra, rb) = edges[m], edges[m + 1]
+            bottom = row_a[bisect_left(row_a, la):bisect_right(row_a, ra)] if ra > la else [la]
+            top = row_b[bisect_left(row_b, lb):bisect_right(row_b, rb)] if rb > lb else [lb]
+            _stitch(bottom, top, ya, yb, tris)
+    if swap:
+        tris = [(t[1], t[0], t[3], t[2], t[5], t[4]) for t in tris]
+        refined = [[(y, x) for x, y in ring] for ring in refined]
+    return tris, refined
+
+
+def triangles_area(tris):
+    return sum(abs((t[2] - t[0]) * (t[5] - t[1]) - (t[4] - t[0]) * (t[3] - t[1])) for t in tris) / 2.0
+
+
+def point_in_ring(x, y, ring):
+    inside = False
+    x0, y0 = ring[-1]
+    for x1, y1 in ring:
+        if (y0 > y) != (y1 > y) and x < x0 + (x1 - x0) * (y - y0) / (y1 - y0):
+            inside = not inside
+        x0, y0 = x1, y1
+    return inside
+
+
+# ==============================================================================
+# 2. SOLIDS AND PARTS
+# ==============================================================================
+
+# How a solid's own (a, b, c) axes map to its part's (x, y, z): columns of a 3x3.
+SHEET = ((1, 0, 0), (0, 1, 0), (0, 0, 1))       # a flat shape in the sheet, pushed through the thickness
+ACROSS = ((0, 1, 0), (0, 0, 1), (1, 0, 0))      # a cross-section, pushed along the part's x
+
+
+class Solid:
+    """A flat shape (an outline and its holes) pushed from c0 to c1 along its third axis."""
+    __slots__ = ("rings", "c0", "c1", "axes", "tris")
+
+    def __init__(self, rings, c0, c1, axes=SHEET):
+        self.tris, self.rings = triangulate(rings)
+        self.c0, self.c1, self.axes = c0, c1, axes
+
+    def volume(self):
+        return triangles_area(self.tris) * (self.c1 - self.c0)
+
+
+class Part:
+    """One piece of plywood in the part's own coordinates (x and y in the sheet as the
+    SVG draws it, z through the thickness from 0 to `thickness`) and where it sits in
+    the box: a point `origin` and the box directions of the part's x, y and z."""
+
+    def __init__(self, name, thickness, grain, origin, ex, ey, ez):
+        self.name = name
+        self.thickness = thickness
+        self.grain = grain          # 0: the wood's face grain runs along the part's x; 1: along y
+        self.origin, self.ex, self.ey, self.ez = origin, ex, ey, ez
+        self.solids = []
+        self.nominal = None         # the outline as the SVG file draws it, before rounding
+
+    def to_box(self, x, y, z):
+        o, ex, ey, ez = self.origin, self.ex, self.ey, self.ez
+        return (o[0] + x * ex[0] + y * ey[0] + z * ez[0],
+                o[1] + x * ex[1] + y * ey[1] + z * ez[1],
+                o[2] + x * ex[2] + y * ey[2] + z * ez[2])
+
+    def local_corners(self):
+        """Corner points of every solid's bounding box, in the part's coordinates."""
+        for s in self.solids:
+            pts = [p for ring in s.rings for p in ring]
+            a0, a1 = min(p[0] for p in pts), max(p[0] for p in pts)
+            b0, b1 = min(p[1] for p in pts), max(p[1] for p in pts)
+            ax = s.axes
+            for a in (a0, a1):
+                for b in (b0, b1):
+                    for c in (s.c0, s.c1):
+                        yield (a * ax[0][0] + b * ax[1][0] + c * ax[2][0],
+                               a * ax[0][1] + b * ax[1][1] + c * ax[2][1],
+                               a * ax[0][2] + b * ax[1][2] + c * ax[2][2])
+
+    def bounds(self):
+        """((min x, y, z), (max x, y, z)) in the box."""
+        pts = [self.to_box(*p) for p in self.local_corners()]
+        return (tuple(min(p[i] for p in pts) for i in range(3)),
+                tuple(max(p[i] for p in pts) for i in range(3)))
+
+    def z_range(self):
+        zs = [p[2] for p in self.local_corners()]
+        return min(zs), max(zs)
+
+    def volume(self):
+        return sum(s.volume() for s in self.solids)
+
+    def contains(self, x, y, z):
+        """Whether a point of the box lies inside this part's wood."""
+        o = self.origin
+        d = (x - o[0], y - o[1], z - o[2])
+        local = [d[0] * e[0] + d[1] * e[1] + d[2] * e[2] for e in (self.ex, self.ey, self.ez)]
+        for s in self.solids:
+            a, b, c = (local[0] * ax[0] + local[1] * ax[1] + local[2] * ax[2] for ax in s.axes)
+            if s.c0 <= c <= s.c1 and point_in_ring(a, b, s.rings[0]) \
+                    and not any(point_in_ring(a, b, hole) for hole in s.rings[1:]):
+                return True
+        return False
+
+
+class Model:
+    """The assembled box: its parts, the stock and the settings' outer sizes (inches)."""
+
+    def __init__(self, parts, stock, plies, width, height, depth):
+        self.parts = parts
+        self.stock = stock
+        self.plies = plies
+        self.width, self.height, self.depth = width, height, depth
+
+    def part(self, name):
+        for p in self.parts:
+            if p.name == name:
+                return p
+        return None
+
+    def bounds(self, names=None):
+        boxes = [p.bounds() for p in self.parts if names is None or p.name in names]
+        return (tuple(min(b[0][i] for b in boxes) for i in range(3)),
+                tuple(max(b[1][i] for b in boxes) for i in range(3)))
+
+    def mesh(self):
+        """Every surface as triangles: a numpy float32 array with one row per triangle
+        corner holding its position in the box (3), the surface direction there (3),
+        its position in the part (3), the direction in the part (3), the part's grain
+        axis (1) and a number that differs from part to part (1)."""
+        return _mesh(self)
+
+
+def sliced(part, outline, cuts, radius, steps=None):
+    """Add to `part` its outline pushed through the thickness, less its cuts.
+
+    `outline` is a counter-clockwise ring. `steps`, when given, replaces it with a list
+    of (ring, z0, z1): a stepped part whose outline differs through the thickness.
+    `cuts` is a list of (ring, z0, z1, polygonal): each removes its ring's area between
+    those heights; a polygonal cut has its corners rounded, a circle is left alone."""
+    T = part.thickness
+    layers = steps if steps is not None else [(outline, 0.0, T)]
+    breaks = sorted({0.0, T} | {z for _, z0, z1 in layers for z in (z0, z1)}
+                    | {z for _, z0, z1, _ in cuts for z in (z0, z1)})
+    rounded_cuts = []
+    for ring, z0, z1, polygonal in cuts:
+        ring = clean_ring(ring, hole=True) if polygonal else ring
+        if polygonal:
+            ring = round_inside_corners(ring, radius)
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        rounded_cuts.append((ring, z0, z1, (min(xs), min(ys), max(xs), max(ys))))
+    rounded_cuts.sort(key=lambda c: -(c[3][2] - c[3][0]) * (c[3][3] - c[3][1]))
+    for za, zb in zip(breaks, breaks[1:]):
+        if zb - za < 1e-9:
+            continue
+        mid = (za + zb) / 2.0
+        for ring, z0, z1 in layers:
+            if not (z0 < mid < z1):
+                continue
+            outer = round_inside_corners(clean_ring(ring), radius)
+            oxs = [p[0] for p in outer]
+            oys = [p[1] for p in outer]
+            kept = []
+            for hole, c0, c1, box in rounded_cuts:
+                if not (c0 < mid < c1):
+                    continue
+                cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+                if not (min(oxs) < cx < max(oxs) and min(oys) < cy < max(oys)):
+                    continue        # a hole beside this step of a stepped part
+                if any(k[0] < cx < k[2] and k[1] < cy < k[3] for _, k in kept):
+                    continue        # already inside a larger cut at this height
+                kept.append((hole, box))
+            part.solids.append(Solid([outer] + [h for h, _ in kept], za, zb))
+
+
+# ==============================================================================
+# 3. READING THE PART FILES
+# ==============================================================================
+
+_NUM = r'(-?\d+\.?\d*)'
+
+
+def _paths(svg):
+    return [path_points(d) for d in re.findall(r'<path d="([^"]*)"', svg)]
+
+
+def _rects(svg):
+    return [tuple(float(v) for v in m) for m in re.findall(
+        r'<rect x="' + _NUM + r'" y="' + _NUM + r'" width="' + _NUM + r'" height="' + _NUM + '"', svg)]
+
+
+def _circles(svg):
+    return [tuple(float(v) for v in m) for m in re.findall(
+        r'<circle cx="' + _NUM + r'" cy="' + _NUM + r'" r="' + _NUM + '"', svg)]
+
+
+def _file(files, stem):
+    """The text of the one file whose name starts with `stem`, or '' when the part has
+    no such cut."""
+    for name, text in files.items():
+        if name.startswith(stem + "."):
+            return text
+    return ""
+
+
+def _shift(points, dx, dy):
+    return [(x - dx, y - dy) for x, y in points]
+
+
+def _origin_of(points):
+    return min(p[0] for p in points), min(p[1] for p in points)
+
+
+# ==============================================================================
+# 4. THE PARTS
+# ==============================================================================
+
+def _panel_plug(part, plug, window, radius, z0, z1):
+    """The half of a stepped panel that drops inside the rails: the plug rectangle less
+    the window. A window as wide or as tall as the plug leaves two strips, or nothing."""
+    px, py, pw, ph = plug
+    if pw <= _EPS or ph <= _EPS:
+        return
+    if window is None:
+        part.solids.append(Solid([rect_ring(px, py, pw, ph)], z0, z1))
+        return
+    wx, wy, ww, wh = window
+    wider = wx <= px + _EPS and wx + ww >= px + pw - _EPS
+    taller = wy <= py + _EPS and wy + wh >= py + ph - _EPS
+    if wider and taller:
+        return
+    if wider:
+        for y0, y1 in ((py, wy), (wy + wh, py + ph)):
+            part.solids.append(Solid([rect_ring(px, y0, pw, y1 - y0)], z0, z1))
+    elif taller:
+        for x0, x1 in ((px, wx), (wx + ww, px + pw)):
+            part.solids.append(Solid([rect_ring(x0, py, x1 - x0, ph)], z0, z1))
+    else:
+        hole = round_inside_corners(rect_ring(wx, wy, ww, wh, hole=True), radius)
+        part.solids.append(Solid([rect_ring(px, py, pw, ph), hole], z0, z1))
+
+
+def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
+    """A rail: its body between x = lo and x = hi, plus every finger beyond them.
+
+    The outline's inside corners are rounded where a finger meets the body. Each finger
+    is a solid of its own, pushed along the rail's length, so that its two inner edges
+    can be rounded over to seat in the mating part's round-bottomed socket.
+
+    As cut, the rounded corner at a finger's root and the rounded corner of the socket
+    that finger sits in both reach into the glue gap beside the finger, and meet there.
+    `clear_sockets` (the top and bottom rails) stops this rail's root corners one radius
+    short of its inside face, which leaves that spot to the side rail."""
+    T = part.thickness
+    ring = clean_ring(outline)
+    part.nominal = ring
+    # The files round to four decimals: take the body's two ends from the outline itself.
+    lo = min((p[0] for p in ring), key=lambda x: abs(x - lo))
+    hi = min((p[0] for p in ring), key=lambda x: abs(x - hi))
+    nubs = []
+    round_inside_corners(ring, radius, nubs)
+    corner_radius = {(round(c[0], 5), round(c[1], 5)): rr for c, rr, _ in nubs}
+
+    n = len(ring)
+    beyond = [(-1 if p[0] < lo - _EPS else 1 if p[0] > hi + _EPS else 0) for p in ring]
+    # Walk the outline once. Points past an end belong to a finger; the body keeps the
+    # rest, with each finger replaced by the stretch of the end line it stands on.
+    start = next(i for i in range(n) if beyond[i] == 0)
+    body, fingers = [], []
+    i = 0
+    while i < n:
+        k = (start + i) % n
+        if beyond[k] == 0:
+            body.append(ring[k])
+            i += 1
+            continue
+        run = []
+        while i < n and beyond[(start + i) % n] == beyond[k]:
+            run.append(ring[(start + i) % n])
+            i += 1
+        edge = lo if beyond[k] < 0 else hi
+        xs = [p[0] for p in run] + [edge]
+        ys = [p[1] for p in run]
+        fingers.append((min(xs), max(xs), min(ys), max(ys), edge))
+        body.extend([(edge, run[0][1]), (edge, run[-1][1])])
+
+    sliced(part, clean_ring(body), cuts, radius)
+    for _, rr, nub in nubs:
+        part.solids.append(Solid([clean_ring(nub)], rr if clear_sockets else 0.0, T))
+    for x0, x1, y0, y1, edge in fingers:
+        r0 = corner_radius.get((round(edge, 5), round(y0, 5)), 0.0)
+        r1 = corner_radius.get((round(edge, 5), round(y1, 5)), 0.0)
+        part.solids.append(Solid([_finger_section(y0, y1, T, r0, r1)], x0, x1, ACROSS))
+
+
+def _finger_section(y0, y1, T, r0, r1):
+    """A finger seen end on: across its width (a) and through the stock (b), with the
+    two corners on the box's inside face (b = 0) rounded to r0 and r1."""
+    pts = []
+    for cx, cy, r, a_from in ((y1 - r1, r1, r1, -90.0), (y0 + r0, r0, r0, 180.0)):
+        if r <= _EPS:
+            pts.append((y1 if a_from < 0 else y0, 0.0))
+        else:
+            for k in range(ARC_STEPS_PER_QUARTER + 1):
+                a = math.radians(a_from + 90.0 * k / ARC_STEPS_PER_QUARTER)
+                pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        if a_from < 0:
+            pts.extend([(y1, T), (y0, T)])
+    return clean_ring(pts)
+
+
+def _lid(name, thickness, outer, plug, cuts, radius, grain, origin, ex, ey, ez):
+    """An access panel's lid: a lip plate over a smaller plug, each half the stock."""
+    part = Part(name, thickness, grain, origin, ex, ey, ez)
+    half = thickness / 2.0
+    part.nominal = rect_ring(*outer)
+    sliced(part, None, cuts, radius,
+           steps=[(rect_ring(*plug), 0.0, half), (rect_ring(*outer), half, thickness)])
+    return part
+
+
+def _cleat(name, thickness, files, stem, radius, origin, ex, ey, ez):
+    """A French cleat: its outline through the stock with countersunk holes, and its top
+    strip (one stock thickness high, above the score line) sawn to 45 degrees."""
+    T = thickness
+    (x0, y0, w, h), = _rects(_file(files, stem + "_PERIMETER"))
+    part = Part(name, T, 0, origin, ex, ey, ez)
+    part.nominal = rect_ring(0.0, 0.0, w, h)
+    cs = T * CSINK_DEPTH_FRACTION
+    cuts = [(circle_ring(cx - x0, cy - y0, r), 0.0, T, False)
+            for cx, cy, r in _circles(_file(files, stem + "_HOLES_THROUGH"))]
+    cuts += [(circle_ring(cx - x0, cy - y0, r), T - cs, T, False)
+             for cx, cy, r in _circles(_file(files, stem + "_HOLES_CSINK"))]
+    sliced(part, rect_ring(0.0, T, w, h - T), cuts, radius)
+    part.solids.append(Solid([clean_ring([(0.0, T), (T, 0.0), (T, T)])], 0.0, w, ACROSS))
+    return part
+
+
+def build_model(config):
+    """The assembled box for one settings dictionary (as config_from_form returns it)."""
+    saved = dict(CONFIG)
+    CONFIG.clear()
+    CONFIG.update(config)
+    try:
+        return _build(config)
+    finally:
+        CONFIG.clear()
+        CONFIG.update(saved)
+
+
+def _build(cfg):
+    V = "MODEL"
+    T = convert_to_inches(cfg['STOCK_THICKNESS'])
+    W = convert_to_inches(cfg['TOTAL_WIDTH'])
+    H = convert_to_inches(cfg['TOTAL_HEIGHT'])
+    D = convert_to_inches(cfg['BOX_DEPTH'])
+    radius = convert_to_inches(cfg.get('TOOL_D_PRIMARY', 6.35)) / 2.0
+    half = T / 2.0
+    pocket = T * POCKET_DEPTH_FRACTION
+    parts = []
+
+    # --- Front bezel: its outer half covers the rails' front edges, its plug drops inside.
+    files, geom = generate_front_bezel_parts(V)
+    outline = path_points(geom['perimeter_d'])
+    ox, oy = _origin_of(outline)
+    bezel = Part("FRONT_BEZEL", T, 0 if W >= H else 1,
+                 (-W / 2.0, -D / 2.0 - half, H / 2.0), (1, 0, 0), (0, 0, -1), (0, 1, 0))
+    bezel.nominal = clean_ring(_shift(outline, ox, oy))
+    window = None
+    if geom['window_d']:
+        wpts = _shift(path_points(geom['window_d']), ox, oy)
+        wx, wy = _origin_of(wpts)
+        window = (wx, wy, max(p[0] for p in wpts) - wx, max(p[1] for p in wpts) - wy)
+    cuts = [(rect_ring(*window, hole=True), 0.0, half, True)] if window else []
+    sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
+    rx, ry, rw, rh = geom['rabbet_inner_rect']
+    _panel_plug(bezel, (rx - ox, ry - oy, rw, rh), window, radius, half, T)
+    parts.append(bezel)
+
+    # --- Rails. Each one's inside face is its z = 0.
+    for name, horizontal, motor, origin, ex, ez in (
+            ("TOP_RAIL", True, False, (-W / 2.0 + T, -D / 2.0, H / 2.0 - T), (1, 0, 0), (0, 0, 1)),
+            ("BOTTOM_RAIL", True, True, (-W / 2.0 + T, -D / 2.0, -H / 2.0 + T), (1, 0, 0), (0, 0, -1)),
+            ("LEFT_RAIL", False, False, (-W / 2.0 + T, -D / 2.0, -H / 2.0), (0, 0, 1), (-1, 0, 0)),
+            ("RIGHT_RAIL", False, False, (W / 2.0 - T, -D / 2.0, -H / 2.0), (0, 0, 1), (1, 0, 0))):
+        files, path_d = generate_rail_parts(name, horizontal, motor, V)
+        m = MARGIN_INCHES   # the rail's body starts here in its file; fingers reach past it
+        outline = _shift(path_points(path_d), m, m)
+        rail = Part(name, T, 0, origin, ex, (0, 1, 0), ez)
+        cuts = []
+        for x, y, w, h in _rects(_file(files, name + "_POCKETS")):
+            cuts.append((rect_ring(x - m, y - m, w, h, hole=True), T - pocket, T, True))
+        for cx, cy, r in _circles(_file(files, name + "_HOLES")):
+            cuts.append((circle_ring(cx - m, cy - m, r), 0.0, T, False))
+        hatch = _file(files, name + "_HATCH_CUT")
+        if hatch:
+            (ox_, oy_, ow, oh), (sx, sy, sw, sh) = _rects(hatch)[:2]
+            cuts.append((rect_ring(ox_ - m, oy_ - m, ow, oh, hole=True), 0.0, T, True))
+            cuts.append((rect_ring(sx - m, sy - m, sw, sh, hole=True), half, T, True))
+            for cx, cy, r in _circles(hatch):
+                cuts.append((circle_ring(cx - m, cy - m, r), 0.0, half, False))
+        if horizontal:
+            _rail(rail, outline, 0.0, W - 2 * T, cuts, radius, clear_sockets=True)
+        else:
+            _rail(rail, outline, T, H - T, cuts, radius)
+        parts.append(rail)
+
+        lid_svg = _file(files, name + "_HATCH_LID")
+        if lid_svg:
+            (lx, ly, lw, lh), (px, py, pw, ph) = _rects(lid_svg)[:2]
+            circles = [(cx - lx, cy - ly, r) for cx, cy, r in _circles(lid_svg)]
+            lid_cuts = [(circle_ring(cx, cy, r), half, T, False) for cx, cy, r in circles[:4]]
+            lid_cuts += [(circle_ring(cx, cy, r), 0.0, T, False) for cx, cy, r in circles[4:]]
+            for pts in _paths(lid_svg):
+                lid_cuts.append((_shift(pts, lx, ly), 0.0, pocket, True))
+            # Centered in the shelf, plug up into the opening, wiring channel to the back.
+            cx_box = -W / 2.0 + T + (sx - m) + sw / 2.0
+            parts.append(_lid("BOTTOM_HATCH_LID", T, (0.0, 0.0, lw, lh), (px - lx, py - ly, pw, ph),
+                              lid_cuts, radius, 0 if lw >= lh else 1,
+                              (cx_box - lw / 2.0, lh / 2.0, -H / 2.0 + T),
+                              (1, 0, 0), (0, -1, 0), (0, 0, -1)))
+
+    # --- Back panel: plug inside the rails (z = 0 is its inside face), shelf and lid outside.
+    files, geom = generate_back_panel_parts(V)
+    outline = path_points(geom['perimeter_d'])
+    ox, oy = _origin_of(outline)
+    back = Part("BACK_PANEL", T, 0 if W >= H else 1,
+                (-W / 2.0, D / 2.0 - half, H / 2.0), (1, 0, 0), (0, 0, -1), (0, 1, 0))
+    back.nominal = clean_ring(_shift(outline, ox, oy))
+    cuts = [(circle_ring(cx - ox, cy - oy, geom['hole_r']), 0.0, T, False) for cx, cy in geom['holes']]
+    hatch = _file(files, "BACK_PANEL_HATCH_CUT")
+    if hatch:
+        (hx, hy, hw, hh), (sx, sy, sw, sh) = _rects(hatch)[:2]
+        cuts.append((rect_ring(hx - ox, hy - oy, hw, hh, hole=True), 0.0, T, True))
+        cuts.append((rect_ring(sx - ox, sy - oy, sw, sh, hole=True), half, T, True))
+        for cx, cy, r in _circles(hatch):
+            cuts.append((circle_ring(cx - ox, cy - oy, r), 0.0, half, False))
+    rx, ry, rw, rh = geom['rabbet_inner_rect']
+    sliced(back, None, cuts, radius,
+           steps=[(rect_ring(rx - ox, ry - oy, rw, rh), 0.0, half), (back.nominal, half, T)])
+    parts.append(back)
+
+    if hatch:
+        lid_svg = _file(files, "HATCH_LID")
+        (lx, ly, lw, lh), (px, py, pw, ph) = _rects(lid_svg)[:2]
+        lid_cuts = [(circle_ring(cx - lx, cy - ly, r), half, T, False) for cx, cy, r in _circles(lid_svg)]
+        top_z = H / 2.0 - (sy - oy) - (sh - lh) / 2.0
+        parts.append(_lid("HATCH_LID", T, (0.0, 0.0, lw, lh), (px - lx, py - ly, pw, ph),
+                          lid_cuts, radius, 0 if lw >= lh else 1,
+                          (-lw / 2.0, D / 2.0 - half, top_z), (1, 0, 0), (0, 0, -1), (0, 1, 0)))
+
+    # --- French cleats, hooked together behind the back panel. The box cleat is centered
+    # on its screw row a third of the way down, bevel at the bottom; the wall cleat hangs
+    # under it, bevel up. Each one's countersunk face is its z = T.
+    files, cleat = generate_french_cleats(V)
+    if cleat:
+        cw, ch = cleat['cleat_w'], cleat['cleat_h']
+        y_panel = D / 2.0 + half
+        z_low = H / 2.0 - H / 3.0 - ch / 2.0
+        parts.append(_cleat("CLEAT_BOX", T, files, "CLEAT_BOX", radius,
+                            (-cw / 2.0, y_panel, z_low), (1, 0, 0), (0, 0, 1), (0, 1, 0)))
+        parts.append(_cleat("CLEAT_WALL", T, files, "CLEAT_WALL", radius,
+                            (-cw / 2.0, y_panel + T, z_low + T), (1, 0, 0), (0, 0, -1), (0, -1, 0)))
+
+    return Model(parts, T, ply_count(cfg['STOCK_THICKNESS']), W, H, D)
+
+
+# ==============================================================================
+# 5. TRIANGLES FOR DRAWING
+# ==============================================================================
+
+def _mesh(model):
+    import numpy as np   # loaded here so that importing the engine stays light
+
+    tri_ab, tri_c, tri_s = [], [], []        # cap triangles: corners, both heights, solid number
+    wall_p, wall_q, wall_n0, wall_n1, wall_c, wall_s = [], [], [], [], [], []
+    axes, frames, origins, grains = [], [], [], []
+    for number, part in enumerate(model.parts):
+        for solid in part.solids:
+            s = len(axes)
+            axes.append(solid.axes)
+            frames.append((part.ex, part.ey, part.ez))
+            origins.append(part.origin)
+            grains.append((float(part.grain), float(number)))
+            tri_ab.extend(solid.tris)
+            tri_c.extend([(solid.c0, solid.c1)] * len(solid.tris))
+            tri_s.extend([s] * len(solid.tris))
+            for ring in solid.rings:
+                n = len(ring)
+                normals = []
+                for i in range(n):
+                    (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % n]
+                    length = math.hypot(x1 - x0, y1 - y0) or 1.0
+                    normals.append(((y1 - y0) / length, -(x1 - x0) / length))
+                for i in range(n):
+                    before, here, after = normals[i - 1], normals[i], normals[(i + 1) % n]
+                    # Across a gentle bend the surface is shaded as one curve; a real
+                    # corner keeps its crease.
+                    n0 = _blend(before, here) if before[0] * here[0] + before[1] * here[1] > 0.6 else here
+                    n1 = _blend(here, after) if after[0] * here[0] + after[1] * here[1] > 0.6 else here
+                    wall_p.append(ring[i])
+                    wall_q.append(ring[(i + 1) % n])
+                    wall_n0.append(n0)
+                    wall_n1.append(n1)
+                    wall_c.append((solid.c0, solid.c1))
+                    wall_s.append(s)
+
+    axes = np.array(axes, dtype=np.float64)                 # (S, 3 axes, 3)
+    frames = np.array(frames, dtype=np.float64)
+    origins = np.array(origins, dtype=np.float64)
+    grains = np.array(grains, dtype=np.float64)
+
+    # Caps: each flat triangle at the solid's lower height (facing down its axis) and
+    # at its upper height (facing up).
+    t = np.array(tri_ab, dtype=np.float64).reshape(-1, 3, 2)
+    tc = np.array(tri_c, dtype=np.float64)
+    ts = np.array(tri_s, dtype=np.int64)
+    k = len(t)
+    cap_abc = np.zeros((2, k, 3, 3))
+    cap_abc[:, :, :, :2] = t[None]
+    cap_abc[0, :, :, 2] = tc[:, 0:1]
+    cap_abc[1, :, :, 2] = tc[:, 1:2]
+    cap_n = np.zeros((2, k, 3, 3))
+    cap_n[0, :, :, 2] = -1.0
+    cap_n[1, :, :, 2] = 1.0
+    cap_s = np.broadcast_to(ts[None, :, None], (2, k, 3))
+
+    # Walls: one four-sided face per edge of every ring, as two triangles.
+    p = np.array(wall_p, dtype=np.float64)
+    q = np.array(wall_q, dtype=np.float64)
+    n0 = np.array(wall_n0, dtype=np.float64)
+    n1 = np.array(wall_n1, dtype=np.float64)
+    wc = np.array(wall_c, dtype=np.float64)
+    ws = np.array(wall_s, dtype=np.int64)
+    m = len(p)
+    corners = ((p, n0, 0), (q, n1, 0), (q, n1, 1), (p, n0, 0), (q, n1, 1), (p, n0, 1))
+    wall_abc = np.zeros((m, 6, 3))
+    wall_nrm = np.zeros((m, 6, 3))
+    for j, (point, normal, top) in enumerate(corners):
+        wall_abc[:, j, :2] = point
+        wall_abc[:, j, 2] = wc[:, top]
+        wall_nrm[:, j, :2] = normal
+    wall_solid = np.broadcast_to(ws[:, None], (m, 6))
+
+    abc = np.concatenate([cap_abc.reshape(-1, 3), wall_abc.reshape(-1, 3)])
+    nrm = np.concatenate([cap_n.reshape(-1, 3), wall_nrm.reshape(-1, 3)])
+    sol = np.concatenate([cap_s.reshape(-1), wall_solid.reshape(-1)])
+
+    local_p = np.einsum('ni,nij->nj', abc, axes[sol])
+    local_n = np.einsum('ni,nij->nj', nrm, axes[sol])
+    box_p = np.einsum('ni,nij->nj', local_p, frames[sol]) + origins[sol]
+    box_n = np.einsum('ni,nij->nj', local_n, frames[sol])
+    return np.concatenate([box_p, box_n, local_p, local_n, grains[sol]], axis=1).astype(np.float32)
+
+
+def _blend(n0, n1):
+    x, y = n0[0] + n1[0], n0[1] + n1[1]
+    length = math.hypot(x, y) or 1.0
+    return (x / length, y / length)

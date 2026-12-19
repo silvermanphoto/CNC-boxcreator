@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-Acceptance tests for the generator's engine (box_build, box_parts, sheet_layout), reached
-through cnc_generator, which re-exports them. One test per review finding that changed the
-output or the form's checks. Builds in memory and writes nothing to the project. No window opens; one
-test (CNC-33) loads the window's code to call its unit switch on stand-in fields.
+Acceptance tests for the generator's engine (box_build, box_parts, sheet_layout, box_model),
+reached through cnc_generator, which re-exports them. One test per review finding that
+changed the output or the form's checks, then the Wood view's: its 3D model, and one
+picture drawn off screen by the graphics card. Builds in memory and writes nothing to the
+project. No window opens; one test (CNC-33) loads the window's code to call its unit
+switch on stand-in fields.
 
 Run:  ../venv/bin/python3 test_gen.py     (from the "CNC Plans" folder)
 """
@@ -108,6 +110,12 @@ def run_test():
     test_cnc35_failed_run_leaves_no_folder()
     test_cnc36_crooked_edge_stops_the_run()
     test_cnc42_finder_label_takes_the_path_as_an_argument()
+    test_wood_triangles_cover_their_outline()
+    test_wood_model_sizes()
+    test_wood_inside_corners_are_rounded_in_the_model_only()
+    test_wood_fingers_fill_their_sockets()
+    test_wood_view_draws_off_screen()
+    test_wood_view_is_fast_enough()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -735,6 +743,260 @@ def test_cnc19_preview_hatch_matches_cut():
     _, without = C.generate_rail_parts("BOTTOM_RAIL", True, True, "T")
     assert with_hatch == without, "the bottom rail's outline changed when the access panel was switched on"
     print("  PASS [CNC-19] preview uses the entered glue gap, the 0.64/0.6 in lips and the cut rear opening")
+
+
+# ==============================================================================
+# The Wood view: the 3D model (box_model) and its picture (wood_view)
+# ==============================================================================
+
+# Four boxes that between them switch every feature on and off.
+WOOD_BOXES = {
+    "40 in, 15 mm": dict(window_w="36", window_h="36"),
+    "14 in, no glue gap": dict(width="14", height="14", depth="2.5", window_w="12", window_h="12",
+                               glue_gap="0", hatch_raise="0.5"),
+    "24 x 18 x 6 in, half-inch stock, both access panels": dict(
+        width="24", height="18", depth="6", stock_thk="0.5", stock_unit="in", finger_width="20",
+        window_w="20", window_h="14", motor_enabled=False, bottom_hatch_enabled=True, bottom_hatch_w="6"),
+    "12 mm, wide fingers, plain": dict(width="18", height="10", depth="3", stock_thk="12", finger_width="30",
+                                       window_enabled=False, cleats_enabled=False, hatch_enabled=False,
+                                       motor_enabled=False),
+}
+
+
+def wood_model(changes):
+    cfg, _ = C.config_from_form(form(**changes))
+    return cfg, C.build_model(cfg)
+
+
+def test_wood_triangles_cover_their_outline():
+    """The model's own polygon-to-triangles routine: the triangles of a shape add up to its
+    area, cover every point inside it once and no point outside it."""
+    M = C.box_model
+    comb = [(0, 0), (9, 0), (9, 4), (7, 4), (7, 2), (5, 2), (5, 4), (3, 4), (3, 1.5), (1, 1.5), (1, 4), (0, 4)]
+    plate = [(0, 0), (10, 0), (10, 6), (0, 6)]
+    shapes = {
+        "comb": [comb],
+        "plate with a round and a square hole": [plate, M.circle_ring(3, 3, 1.25), M.rect_ring(6, 1, 2.5, 3, hole=True)],
+        "plate with thirty holes": [plate] + [M.circle_ring(0.8 + 0.6 * (i % 15), 2 + 2 * (i // 15), 0.2) for i in range(30)],
+        "rounded L": [M.round_inside_corners(M.clean_ring([(0, 0), (6, 0), (6, 2), (2, 2), (2, 5), (0, 5)]), 0.5)],
+    }
+    for label, rings in shapes.items():
+        tris, refined = M.triangulate(rings)
+        want = abs(M.ring_area(rings[0])) - sum(abs(M.ring_area(h)) for h in rings[1:])
+        got = M.triangles_area(tris)
+        # (points are kept to seven decimals, so a shape with many holes can differ in the sixth)
+        assert abs(got - want) < 1e-5, f"{label}: triangles cover {got}, the shape is {want}"
+        assert abs(sum(M.ring_area(r) for r in refined) - sum(M.ring_area(r) for r in rings)) < 1e-5, label
+
+        def covered(x, y):
+            n = 0
+            for ax, ay, bx, by, cx, cy in tris:
+                d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
+                d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
+                d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
+                if not ((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0)):
+                    n += 1
+            return n
+        for i in range(40):
+            for j in range(24):
+                x, y = 0.123 + i * 0.2531, 0.071 + j * 0.2517
+                inside = M.point_in_ring(x, y, rings[0]) and not any(M.point_in_ring(x, y, h) for h in rings[1:])
+                assert covered(x, y) == (1 if inside else 0), f"{label}: point ({x:.3f}, {y:.3f}) covered {covered(x, y)} times"
+
+    # Every part of every test box: each solid's triangles equal its outline less its holes,
+    # and the outline the SVG file draws triangulates to its own area.
+    for label, changes in WOOD_BOXES.items():
+        cfg, model = wood_model(changes)
+        solids = 0
+        for part in model.parts:
+            for solid in part.solids:
+                want = abs(M.ring_area(solid.rings[0])) - sum(abs(M.ring_area(h)) for h in solid.rings[1:])
+                got = M.triangles_area(solid.tris)
+                assert abs(got - want) < 1e-5, f"{label} {part.name}: triangles {got} vs outline {want}"
+                solids += 1
+            tris, _ = M.triangulate([part.nominal])
+            assert abs(M.triangles_area(tris) - abs(M.ring_area(part.nominal))) < 1e-6, f"{label} {part.name}: nominal outline"
+        # A side rail keeps exactly its outline's volume: what rounding a finger's edges
+        # takes off, the rounded socket corners beside it put back. The top rail gives up
+        # a sliver at each finger root (see _rail), well under a thousandth of its volume.
+        for name in ("TOP_RAIL", "LEFT_RAIL", "RIGHT_RAIL"):
+            rail = model.part(name)
+            want = abs(M.ring_area(rail.nominal)) * rail.thickness
+            slack = 1e-6 if name != "TOP_RAIL" else 1e-3
+            assert -slack * want < rail.volume() - want < 1e-6 * want, \
+                f"{label} {name}: volume {rail.volume()} vs outline x stock {want}"
+    print(f"  PASS [Wood] triangles equal each outline's area: {len(shapes)} test shapes and every part of {len(WOOD_BOXES)} boxes")
+
+
+def test_wood_model_sizes():
+    """The assembled model is the box in the form: its width and height, rails as deep as
+    the Depth field, the front and back panels each half the stock proud of the rails, and
+    every part one stock thickness."""
+    tol = 2e-4      # the part files round to four decimals
+    assert [C.ply_count(mm) for mm in (6, 9, 12, 15, 18)] == [5, 7, 9, 11, 13]
+    for label, changes in WOOD_BOXES.items():
+        cfg, model = wood_model(changes)
+        W, H, D, T = (cfg[k] / 25.4 for k in ('TOTAL_WIDTH', 'TOTAL_HEIGHT', 'BOX_DEPTH', 'STOCK_THICKNESS'))
+        rails = ("TOP_RAIL", "BOTTOM_RAIL", "LEFT_RAIL", "RIGHT_RAIL")
+        box = rails + ("FRONT_BEZEL", "BACK_PANEL", "HATCH_LID", "BOTTOM_HATCH_LID")
+        lo, hi = model.bounds(box)
+        assert abs(hi[0] - lo[0] - W) < tol and abs(hi[2] - lo[2] - H) < tol, f"{label}: {hi[0] - lo[0]} x {hi[2] - lo[2]}"
+        assert abs(lo[0] + W / 2) < tol and abs(lo[2] + H / 2) < tol, f"{label}: not centered"
+        rlo, rhi = model.bounds(rails)
+        assert abs(rhi[1] - rlo[1] - D) < tol and abs(rhi[0] - rlo[0] - W) < tol and abs(rhi[2] - rlo[2] - H) < tol, \
+            f"{label}: the rails span {rhi[0] - rlo[0]} x {rhi[1] - rlo[1]} x {rhi[2] - rlo[2]}"
+        assert abs(hi[1] - lo[1] - (D + T)) < tol, f"{label}: front to back {hi[1] - lo[1]}, expected depth + stock {D + T}"
+        for part in model.parts:
+            z0, z1 = part.z_range()
+            assert abs(z0) < 1e-6 and abs(z1 - T) < 1e-6 and abs(part.thickness - T) < 1e-12, \
+                f"{label} {part.name}: runs from {z0} to {z1} through a {T} in sheet"
+            plo, phi = part.bounds()
+            thin = min(phi[i] - plo[i] for i in range(3))
+            assert abs(thin - T) < tol, f"{label} {part.name}: {thin} in thick, stock is {T}"
+        names = {p.name for p in model.parts}
+        for name, key in (("HATCH_LID", 'HATCH_ENABLED'), ("BOTTOM_HATCH_LID", 'BOTTOM_HATCH_ENABLED'),
+                          ("CLEAT_BOX", 'CLEATS_ENABLED'), ("CLEAT_WALL", 'CLEATS_ENABLED')):
+            assert (name in names) == bool(cfg[key]), f"{label}: {name} present is {name in names}, {key} is {cfg[key]}"
+        # The two cleats hook together: they share a 45 degree face and do not overlap.
+        if cfg['CLEATS_ENABLED']:
+            a, b = model.part("CLEAT_BOX"), model.part("CLEAT_WALL")
+            (alo, ahi), (blo, bhi) = a.bounds(), b.bounds()
+            assert abs(alo[1] - (D / 2 + T / 2)) < tol and abs(blo[1] - alo[1]) < tol and abs(bhi[2] - alo[2] - T) < tol
+            # (test points sit off the shared face itself: j + 0.3, not j + 0.5)
+            pts = [(0.3, alo[1] + T * (i + 0.5) / 40, alo[2] + T * (j + 0.3) / 40) for i in range(40) for j in range(40)]
+            both = sum(1 for p in pts if a.contains(*p) and b.contains(*p))
+            neither = sum(1 for p in pts if not a.contains(*p) and not b.contains(*p))
+            assert both == 0 and neither == 0, f"{label}: of 1600 points where the cleats hook, {both} are in both and {neither} in neither"
+    print(f"  PASS [Wood] {len(WOOD_BOXES)} boxes: width and height as entered, rails as deep as Depth, "
+          f"panels half the stock proud, every part one stock thick")
+
+
+def test_wood_inside_corners_are_rounded_in_the_model_only():
+    """The window's corners are round in the model, by the router bit's radius, while the
+    SVG files stay square: building the model changes nothing in what Generate writes."""
+    M = C.box_model
+    cfg, _ = C.config_from_form(form(window_w="30", window_h="20"))
+    before = C.build_all(cfg, "TEST").files
+    model = C.build_model(cfg)
+    after = C.build_all(cfg, "TEST").files
+    assert before == after, "building the 3D model changed the generated files"
+    assert "M 7.0000 12.0000 L 7.0000 32.0000 L 37.0000 32.0000 L 37.0000 12.0000 Z" in \
+        before["FRONT_BEZEL_WINDOW.vTEST.svg"], "the window's SVG outline is not the plain rectangle"
+    r = cfg['TOOL_D_PRIMARY'] / 25.4 / 2
+    hole = next(s.rings[1] for s in model.part("FRONT_BEZEL").solids if len(s.rings) == 2)
+    square, lost = 30.0 * 20.0, (4 - 3.14159265) * r * r
+    # (each arc is five straight pieces, which take off about 6% more than the true curve)
+    assert len(hole) > 12 and abs(square - abs(M.ring_area(hole)) - lost) < 0.08 * lost, \
+        f"window corners: area short by {square - abs(M.ring_area(hole))}, a {r} in radius gives {lost}"
+    # Every point of a corner's arc is one radius from the arc's center, a radius in from
+    # each side of the square corner at (5, 10).
+    arc = [(x, y) for x, y in hole if x < 5.0 + r + 1e-9 and y < 10.0 + r + 1e-9]
+    assert len(arc) == M.ARC_STEPS_PER_QUARTER + 1, f"{len(arc)} points on one corner's arc"
+    for x, y in arc:
+        d = ((x - (5.0 + r)) ** 2 + (y - (10.0 + r)) ** 2) ** 0.5
+        assert abs(d - r) < 1e-6, f"arc point ({x}, {y}) is {d} from the arc's center, the radius is {r}"
+    # A bigger bit rounds more.
+    cfg2, _ = C.config_from_form(form(window_w="30", window_h="20", tool_primary="0.5"))
+    hole2 = next(s.rings[1] for s in C.build_model(cfg2).part("FRONT_BEZEL").solids if len(s.rings) == 2)
+    assert abs(M.ring_area(hole2)) < abs(M.ring_area(hole)) - 0.03
+    print(f"  PASS [Wood] inside corners are rounded to the bit's radius ({r} in) in the model; the SVG files are unchanged")
+
+
+def test_wood_fingers_fill_their_sockets():
+    """At all four corners the top and bottom rails' fingers and the side rails' wood fill
+    the corner block between them: no point is in both parts, and the only space left is
+    the glue gap beside each finger."""
+    for label, changes in WOOD_BOXES.items():
+        cfg, model = wood_model(changes)
+        W, H, D, T = (cfg[k] / 25.4 for k in ('TOTAL_WIDTH', 'TOTAL_HEIGHT', 'BOX_DEPTH', 'STOCK_THICKNESS'))
+        gap = cfg['FIT_TOLERANCE'] / 25.4
+        count, _ = C.compute_finger_layout(cfg['BOX_DEPTH'], cfg['TARGET_FINGER_WIDTH'])
+        fingers = (count + 1) // 2
+        sides = 2 * fingers - 2                      # the two end fingers have one free side each
+        allowed = sides * (gap / 2) / D + 0.012      # the gap's share of the block, plus sampling error
+        nx, ny, nz = 6, 160, 6
+        for rail, side, sx, sz in (("TOP_RAIL", "LEFT_RAIL", -1, 1), ("TOP_RAIL", "RIGHT_RAIL", 1, 1),
+                                   ("BOTTOM_RAIL", "LEFT_RAIL", -1, -1), ("BOTTOM_RAIL", "RIGHT_RAIL", 1, -1)):
+            a, b = model.part(rail), model.part(side)
+            both = empty = 0
+            for i in range(nx):
+                x = sx * (W / 2 - T * (i + 0.5) / nx)
+                for k in range(nz):
+                    z = sz * (H / 2 - T * (k + 0.5) / nz)
+                    for j in range(ny):
+                        y = -D / 2 + D * (j + 0.5) / ny
+                        in_a, in_b = a.contains(x, y, z), b.contains(x, y, z)
+                        both += in_a and in_b
+                        empty += not (in_a or in_b)
+            total = nx * ny * nz
+            assert both == 0, f"{label}: {rail} and {side} overlap at {both} of {total} test points"
+            assert empty / total <= allowed, \
+                f"{label}: {rail} into {side} leaves {empty / total:.2%} empty; the glue gap allows {allowed:.2%}"
+        # One finger seen end on: rounded where it seats in the socket, by the bit's radius.
+        top = model.part("TOP_RAIL")
+        ends = [s for s in top.solids if s.axes == C.box_model.ACROSS]
+        assert len(ends) == 2 * fingers, f"{label}: {len(ends)} finger solids, expected {2 * fingers}"
+    print(f"  PASS [Wood] fingers fill their sockets at all four corners of {len(WOOD_BOXES)} boxes, with no overlap")
+
+
+def test_wood_view_draws_off_screen():
+    """The graphics card draws the box off screen: the picture is not blank, is birch
+    colored, shows the background around the box, and changes when the box is turned.
+    Importing the engine loads no window or graphics code."""
+    import subprocess
+    loaded = subprocess.run([sys.executable, "-c", "import sys, cnc_generator; print([m for m in "
+                             "('numpy', 'tkinter', 'matplotlib', 'moderngl', 'PIL') if m in sys.modules])"],
+                            capture_output=True, text=True, cwd=HERE).stdout.strip()
+    assert loaded == "[]", f"importing cnc_generator loaded {loaded}"
+    import wood_view
+    cfg, model = wood_model(WOOD_BOXES["14 in, no glue gap"])
+    renderer = wood_view.WoodRenderer(373, 320)
+    try:
+        renderer.set_model(model)
+        front = renderer.render()
+        back = renderer.render(wood_view.facing(160, 10))
+    finally:
+        renderer.release()
+    assert front.size == (373, 320)
+    px = list(front.getdata())
+    wood = [p for p in px if p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120]
+    ground = [p for p in px if max(p) - min(p) < 12 and p[0] > 150]
+    assert len(wood) > 0.2 * len(px), f"only {len(wood) / len(px):.0%} of the picture is wood colored"
+    assert len(ground) > 0.2 * len(px), f"only {len(ground) / len(px):.0%} of the picture is background"
+    assert front.getpixel((2, 2)) == wood_view.BACKGROUND, f"corner pixel is {front.getpixel((2, 2))}"
+    differ = sum(1 for p, q in zip(px, back.getdata()) if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 30)
+    assert differ > 0.05 * len(px), "the picture did not change when the box was turned"
+    print(f"  PASS [Wood] drawn off screen by the graphics card: {len(wood) / len(px):.0%} wood, "
+          f"{len(ground) / len(px):.0%} background, {differ / len(px):.0%} of pixels change when turned")
+
+
+def test_wood_view_is_fast_enough():
+    """Fast enough to follow typing and dragging: the model in under 50 ms, a frame in
+    under 30 ms, for the starting 40 in box with every default feature."""
+    import time
+    import wood_view
+    cfg, _ = C.config_from_form(form(window_w="36", window_h="36"))
+    model_ms = []
+    for _ in range(5):
+        t = time.perf_counter()
+        model = C.build_model(cfg)
+        mesh = model.mesh()
+        model_ms.append((time.perf_counter() - t) * 1000)
+    renderer = wood_view.WoodRenderer(373, 320)
+    try:
+        renderer.set_model(model)
+        renderer.render()
+        frame_ms = []
+        for i in range(10):
+            t = time.perf_counter()
+            renderer.render(wood_view.facing(10 + 7 * i, 12))
+            frame_ms.append((time.perf_counter() - t) * 1000)
+    finally:
+        renderer.release()
+    assert min(model_ms) < 50, f"model takes {min(model_ms):.1f} ms"
+    assert min(frame_ms) < 30, f"a frame takes {min(frame_ms):.1f} ms"
+    print(f"  PASS [Wood] model {min(model_ms):.1f} ms (limit 50), one frame {min(frame_ms):.1f} ms (limit 30), "
+          f"{len(mesh) // 3} triangles")
 
 
 if __name__ == "__main__":

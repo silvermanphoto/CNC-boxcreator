@@ -9,7 +9,9 @@ The work is done by four files beside this one:
   box_build.py      form values -> settings, every output file, the output folder
   box_parts.py      the geometry of each part and the checks that a feature fits
   sheet_layout.py   nesting on 48 in sheets, the master layout and its check
-blender_generator.py writes the 3D preview scripts; utils.py holds shared constants.
+  box_model.py      the box as 3D parts, for the window's Wood view
+blender_generator.py writes the 3D preview scripts; utils.py holds shared constants;
+wood_view.py draws the Wood view for the window.
 
 Everything in the engine is re-exported below, so a script or test that does
 `import cnc_generator` keeps working, and does so without opening a window or loading
@@ -21,6 +23,8 @@ import sys
 from box_parts import *       # noqa: F401,F403
 from sheet_layout import *    # noqa: F401,F403
 from box_build import *       # noqa: F401,F403
+import box_model              # noqa: F401  (reached as cnc_generator.box_model)
+from box_model import build_model, ply_count, triangulate, round_inside_corners   # noqa: F401
 
 
 def _get_blender_generator():
