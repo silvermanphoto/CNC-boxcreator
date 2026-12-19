@@ -426,6 +426,10 @@ class BoxCreatorApp(tk.Tk):
 
         # Settings file path
         self.settings_file = current_path / "cnc_generator_settings.json"
+        # A face photograph for the Wood view kept outside the project: the settings
+        # file's "wood_photo" names the prepared tile (wood_view.make_face_tile). It has
+        # no form field, so it is carried from each load to the next save.
+        self.wood_photo = ""
 
         # One Tk variable per form field, from the engine's list of fields and starting
         # values, plus the output folder. These are what the settings file remembers.
@@ -464,7 +468,8 @@ class BoxCreatorApp(tk.Tk):
             try:
                 with open(self.settings_file, 'r') as f:
                     data = json.load(f)
-                    
+                self.wood_photo = str(data.get('wood_photo') or "")
+
                 for key, val in data.items():
                     if key in self.vars:
                         # CNC-08: a remembered output folder that no longer exists (renamed or
@@ -487,7 +492,9 @@ class BoxCreatorApp(tk.Tk):
         data = {}
         for key, var in self.vars.items():
             data[key] = var.get()
-        
+        if self.wood_photo:
+            data['wood_photo'] = self.wood_photo
+
         try:
             with open(self.settings_file, 'w') as f:
                 json.dump(data, f, indent=4)
@@ -907,7 +914,8 @@ class BoxCreatorApp(tk.Tk):
             if self.wood_view is None:
                 try:
                     from wood_view import WoodView
-                    self.wood_view = WoodView(self.preview_holder, width=373, height=320)
+                    self.wood_view = WoodView(self.preview_holder, width=373, height=320,
+                                              face_tile=self.wood_photo)
                     self.wood_view.grid(row=0, column=0)
                 except Exception as e:
                     # No graphics package, or a graphics card that will not draw off screen.

@@ -116,6 +116,7 @@ def run_test():
     test_wood_fingers_fill_their_sockets()
     test_wood_view_draws_off_screen()
     test_wood_view_is_fast_enough()
+    test_wood_face_photograph()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -968,6 +969,81 @@ def test_wood_view_draws_off_screen():
     assert differ > 0.05 * len(px), "the picture did not change when the box was turned"
     print(f"  PASS [Wood] drawn off screen by the graphics card: {len(wood) / len(px):.0%} wood, "
           f"{len(ground) / len(px):.0%} background, {differ / len(px):.0%} of pixels change when turned")
+
+
+def test_wood_face_photograph():
+    """A photograph of the sheet becomes a tile that repeats with no seam, has its
+    grain running left to right and its light evened, and remembers the inches of wood
+    it covers. The Wood view draws its figure on the faces, at true size, and leaves the
+    cut edges as they were. With no tile the grain is computed, and a frame with the
+    photograph is still fast enough."""
+    import tempfile
+    import time
+    import numpy as np
+    from PIL import Image
+    import wood_view
+    # A stand-in photograph, 30 in of wood across: grain lines running up and down, one
+    # dark knot, and light falling off from left to right.
+    rng = np.random.default_rng(7)
+    lines = np.repeat(rng.normal(0.0, 12.0, 300), 3)[None, :, None]               # 900 across
+    shot = 190.0 + lines + np.zeros((600, 900, 3)) - np.linspace(0, 60, 900)[None, :, None]
+    shot[280:320, 430:470] -= 70.0
+    with tempfile.TemporaryDirectory() as folder:
+        Image.fromarray(np.clip(shot, 0, 255).astype(np.uint8), 'RGB').save(f"{folder}/sheet.png")
+        wood_view.make_face_tile(f"{folder}/sheet.png", 30.0, f"{folder}/tile.jpg", across=512)
+        face = wood_view.load_face_tile(f"{folder}/tile.jpg")
+        assert wood_view.load_face_tile(f"{folder}/sheet.png") is None, "a plain picture was taken for a tile"
+        assert wood_view.load_face_tile(f"{folder}/missing.jpg") is None
+        assert wood_view.face_tile_path(f"{folder}/tile.jpg").name == "tile.jpg"
+        beside = wood_view.face_tile_path(f"{folder}/missing.jpg")
+        assert beside is None or beside.name == wood_view.FACE_TILE, f"a missing tile gave {beside}"
+    tile, wide, high = face
+    a = np.asarray(tile, dtype=np.float32)
+    # Turned so the grain runs left to right: 20 in of the stand-in's wood across, less the folded margin.
+    assert tile.size[0] == 512 and abs(wide - 20.0 / 1.12) < 0.05 and abs(high - 30.0 / 1.12) < 0.05, (tile.size, wide, high)
+    assert np.abs(np.diff(a, axis=0)).mean() > 3 * np.abs(np.diff(a, axis=1)).mean(), "the grain does not run left to right"
+    # Evened light: no half of the tile is brighter than the other.
+    half = a.shape[0] // 2
+    assert abs(a[:half].mean() - a[half:].mean()) < 2.0 and abs(a.mean() - 127.5) < 2.0, (a[:half].mean(), a[half:].mean())
+    # No seam: the step across each wrap-around edge is no larger than between neighbors inside.
+    inside = max(np.abs(np.diff(a, axis=0)).mean(), np.abs(np.diff(a, axis=1)).mean())
+    assert np.abs(a[0] - a[-1]).mean() < 1.5 * inside and np.abs(a[:, 0] - a[:, -1]).mean() < 1.5 * inside, "the tile has a seam"
+
+    cfg, _ = C.config_from_form(form(window_w="36", window_h="36"))
+    model = C.build_model(cfg)
+    _, small = wood_model(WOOD_BOXES["14 in, no glue gap"])
+    front, side = {}, {}
+    for name, given in (("computed", None), ("photograph", face)):
+        renderer = wood_view.WoodRenderer(373, 320, face=given)
+        try:
+            renderer.set_model(small)
+            side[name] = np.asarray(renderer.render(wood_view.facing(90, 0)), dtype=np.float32)
+            renderer.set_model(model)
+            front[name] = np.asarray(renderer.render(wood_view.facing(0, 0)), dtype=np.float32)
+            frame_ms = []
+            for i in range(10):
+                t = time.perf_counter()
+                renderer.render(wood_view.facing(10 + 7 * i, 12))
+                frame_ms.append((time.perf_counter() - t) * 1000)
+        finally:
+            renderer.release()
+    # Front on, the back panel seen through the window is a face: its figure changes and
+    # its birch color stays.
+    patch = (slice(140, 200), slice(150, 230))
+    changed = np.abs(front["photograph"][patch] - front["computed"][patch]).mean()
+    assert changed > 1.0, f"the photograph changed the face by only {changed:.2f} of 255"
+    tone = np.abs(front["photograph"][patch].mean(axis=(0, 1)) - front["computed"][patch].mean(axis=(0, 1))).max()
+    assert tone < 6.0, f"the photograph moved the birch color by {tone:.1f} of 255"
+    # Side on, the middle row crosses the back panel's cut edge, the side rail's face and
+    # the front panel's cut edge: only the face changes.
+    row = side["computed"][160]
+    wood = np.where(row[:, 0] > row[:, 2] + 30)[0]
+    step = np.abs(side["photograph"][160] - row).mean(axis=1)[wood[0]:wood[-1] + 1]
+    assert step[:4].max() < 0.5 and step[-4:].max() < 0.5, f"the photograph changed a cut edge: {step[:4]}, {step[-4:]}"
+    assert step[len(step) // 3:-len(step) // 3].mean() > 1.0, "the photograph did not reach the side rail's face"
+    assert min(frame_ms) < 30, f"a frame with the photograph takes {min(frame_ms):.1f} ms"
+    print(f"  PASS [Wood] a sheet photograph becomes a seamless tile of {wide:.1f} by {high:.1f} in; it changes the faces "
+          f"by {changed:.1f} of 255, the birch color by {tone:.1f} and no cut edge; one frame {min(frame_ms):.1f} ms (limit 30)")
 
 
 def test_wood_view_is_fast_enough():

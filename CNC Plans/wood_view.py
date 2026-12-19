@@ -23,7 +23,7 @@ START_TURN, START_TILT = 31.0, 11.0   # the opening angle: left side and top sho
 WALL_LIGHT = (0.287, 0.383, 0.878)    # toward the lamp that throws the shadow on the wall
 SMOOTHING = 4                      # samples per pixel along every edge
 
-# What every drawing pass is told about the view. 256 bytes; WoodRenderer.render fills it.
+# What every drawing pass is told about the view. 272 bytes; WoodRenderer.render fills it.
 _SCENE = '''
 struct Scene {
     rot: mat4x4<f32>,          // the box's directions to the viewer's
@@ -33,6 +33,7 @@ struct Scene {
     to_light: vec4<f32>,       // xyz toward the key lamp, as the viewer sees it; w the box's radius
     wall_light: vec4<f32>,     // xyz the direction the wall shadow is thrown from; w where the wall stands
     wood: vec4<f32>,           // x sheet thickness in inches; y ply count; z how far apart two touching parts may be
+    photo: vec4<f32>,          // xy the inches of wood the face photograph covers; z 1 when there is one
 };
 @group(0) @binding(0) var<uniform> scene: Scene;
 '''
@@ -40,6 +41,8 @@ struct Scene {
 _BOX = _SCENE + '''
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
+@group(1) @binding(2) var face_photo: texture_2d<f32>;
+@group(1) @binding(3) var face_sampler: sampler;
 
 struct Corner {
     @location(0) pos: vec3<f32>,
@@ -128,8 +131,10 @@ fn streaks(t: f32, s: f32, seed: f32, px: f32) -> f32 {
 }
 
 // One ply's color at this point: `index` counts plies through the sheet. `px` holds a
-// pixel's size across the grain for fibers along the part's x, then along its y.
-fn ply_color(index: f32, lpos: vec3<f32>, n: vec3<f32>, part: vec2<f32>, px: vec2<f32>) -> vec3<f32> {
+// pixel's size across the grain for fibers along the part's x, then along its y; `gx`
+// and `gy` are how far one pixel across and one pixel down move over the part.
+fn ply_color(index: f32, lpos: vec3<f32>, n: vec3<f32>, part: vec2<f32>, px: vec2<f32>,
+             gx: vec2<f32>, gy: vec2<f32>) -> vec3<f32> {
     let crossed = (abs(index) % 2.0) > 0.5;               // alternate plies are turned 90 degrees
     let along_x = (part.x < 0.5) != crossed;
     let end_on = abs(select(n.y, n.x, along_x));          // 1 where the fibers end at the surface
@@ -138,7 +143,17 @@ fn ply_color(index: f32, lpos: vec3<f32>, n: vec3<f32>, part: vec2<f32>, px: vec
     let seed = part.y * 0.37 + index * 0.11;
     let grain = streaks(t, s, seed, select(px.y, px.x, along_x));
     let cloud = noise(vec2<f32>(t * 0.35 + seed * 9.0, s * 0.08)) - 0.5;
-    var long_grain = BIRCH * (1.0 + 0.065 * grain + 0.04 * cloud);
+    // On a face, the photographed sheet's own figure at true size, laid along this ply's
+    // grain; each part and ply takes a different patch of the sheet. Cut edges keep the
+    // computed streaks.
+    let shift = vec2<f32>(hash(vec2<f32>(seed, 3.7)), hash(vec2<f32>(1.3, seed)));
+    let photo = textureSampleGrad(face_photo, face_sampler,
+                                  select(lpos.yx, lpos.xy, along_x) / scene.photo.xy + shift,
+                                  select(gx.yx, gx.xy, along_x) / scene.photo.xy,
+                                  select(gy.yx, gy.xy, along_x) / scene.photo.xy).rgb - 0.5;
+    let figure = mix(vec3<f32>(0.065 * grain + 0.04 * cloud), photo,
+                     scene.photo.z * smoothstep(0.6, 0.95, abs(n.z)));
+    var long_grain = BIRCH * (1.0 + figure);
     // A cut edge is a shade duller than a face.
     long_grain = long_grain * mix(vec3<f32>(1.0), vec3<f32>(0.93, 0.90, 0.86), 1.0 - abs(n.z));
     let speck = noise(lpos.xy * 40.0 + lpos.z * 90.0) - 0.5;
@@ -164,12 +179,14 @@ fn fs_picture(i: Point) -> @location(0) vec4<f32> {
     let tx = i.lpos.y + i.lpos.z * 3.1;
     let ty = i.lpos.x + i.lpos.z * 3.1;
     let px = vec2<f32>(length(vec2<f32>(dpdx(tx), dpdy(tx))), length(vec2<f32>(dpdx(ty), dpdy(ty))));
+    let gx = dpdx(i.lpos.xy);
+    let gy = dpdy(i.lpos.xy);
 
     let index = floor(q);
     let edge = 1.0 - abs(ln.z);                           // 1 on a cut edge, 0 on a face
-    var color = ply_color(index, i.lpos, ln, i.part, px);
+    var color = ply_color(index, i.lpos, ln, i.part, px, gx, gy);
     // Stripes narrower than a pixel settle to their average.
-    let other = ply_color(index + select(-1.0, 1.0, fract(q) > 0.5), i.lpos, ln, i.part, px);
+    let other = ply_color(index + select(-1.0, 1.0, fract(q) > 0.5), i.lpos, ln, i.part, px, gx, gy);
     color = mix(color, 0.5 * (color + other), edge * smoothstep(0.45, 1.3, fw));
     // The dark glue line between plies.
     let to_line = min(fract(q), 1.0 - fract(q));
@@ -270,10 +287,87 @@ def _as_columns(matrix):
     return m.T.astype('f4').ravel()
 
 
-class WoodRenderer:
-    """Draws a box model off screen. One of these holds one graphics device."""
+# ==============================================================================
+# The face photograph
+# ==============================================================================
 
-    def __init__(self, width=373, height=320, scale=2):
+FACE_TILE = "birch_face.jpg"       # the prepared tile, beside this file when there is one
+TILE_ACROSS = 2048                 # the tile's width in pixels, along the grain
+
+
+def make_face_tile(photo, inches_wide, out, across=TILE_ACROSS):
+    """Turn a photograph of a plywood face into the tile the Wood view draws with.
+
+    `photo` is a picture file shot square-on; `inches_wide` is how much wood its width
+    shows. The tile keeps only how each spot differs from the wood around it (so uneven
+    light and the camera's color cast drop out and the view keeps its own birch color),
+    has its grain running left to right, and repeats in both directions with no seam.
+    The size of wood it covers is written into the file."""
+    Image.MAX_IMAGE_PIXELS = None
+    picture = Image.open(photo).convert('RGB')
+    inches_high = inches_wide * picture.height / picture.width
+    # Fine grain lines change fastest across the grain: turn the picture if they run up and down.
+    small = np.asarray(picture.convert('L').resize((512, 512), Image.LANCZOS), dtype=np.float32)
+    if np.abs(np.diff(small, axis=1)).mean() * picture.height > np.abs(np.diff(small, axis=0)).mean() * picture.width:
+        picture = picture.transpose(Image.ROTATE_90)
+        inches_wide, inches_high = inches_high, inches_wide
+    # A margin on two sides is folded back over the opposite sides to hide the seam.
+    fold = 0.12
+    down = round(across * picture.height / picture.width)
+    w, h = round(across * (1 + fold)), round(down * (1 + fold))
+    picture = picture.resize((w, h), Image.LANCZOS)
+    rgb = np.asarray(picture, dtype=np.float32) + 1.0
+    # Even the light: each spot against the average of the wood within a fifth of the picture.
+    soft = np.asarray(picture.filter(ImageFilter.GaussianBlur(0.2 * min(w, h))), dtype=np.float32) + 1.0
+    ratio = rgb / soft - 1.0
+
+    def folded(a, n, axis):
+        """Blend the last `len - n` rows or columns into the first ones, keeping the contrast."""
+        a = np.moveaxis(a, axis, 0)
+        m = len(a) - n
+        k = np.linspace(0.0, 1.0, m, dtype=np.float32).reshape(-1, 1, 1)
+        k = k * k * (3.0 - 2.0 * k)
+        head = (k * a[:m] + (1.0 - k) * a[n:]) / np.sqrt(k * k + (1.0 - k) ** 2)
+        return np.moveaxis(np.concatenate([head, a[m:n]]), 0, axis)
+
+    ratio = folded(folded(ratio, across, 1), down, 0)
+    ratio -= ratio.mean(axis=(0, 1))
+    tile = Image.fromarray(np.clip((ratio + 0.5) * 255.0 + 0.5, 0, 255).astype(np.uint8), 'RGB')
+    # The fold used up the margin, so the tile shows a little less wood than the picture did.
+    tile.save(out, quality=90,
+              comment=f"inches {inches_wide * across / w:.4f} {inches_high * down / h:.4f}".encode())
+    return tile
+
+
+def load_face_tile(path):
+    """The prepared tile at `path` as (picture, inches wide, inches high), or None when
+    there is no such file or it is not one make_face_tile wrote."""
+    try:
+        tile = Image.open(path)
+        words = tile.info.get('comment', b'').decode('ascii', 'replace').split()
+        if len(words) != 3 or words[0] != "inches":
+            return None
+        return tile.convert('RGB'), float(words[1]), float(words[2])
+    except (OSError, ValueError):
+        return None
+
+
+def face_tile_path(chosen=""):
+    """Where the face tile is: the file named in the settings, else the one beside this
+    file. The Wood view draws computed grain when neither exists."""
+    from pathlib import Path
+    for path in ([Path(chosen).expanduser()] if chosen else []) + [Path(__file__).parent / FACE_TILE]:
+        if path.is_file():
+            return path
+    return None
+
+
+class WoodRenderer:
+    """Draws a box model off screen. One of these holds one graphics device. `face` is
+    what load_face_tile returned: the photographed face grain and the inches of wood it
+    covers. Without it the face grain is computed."""
+
+    def __init__(self, width=373, height=320, scale=2, face=None):
         import wgpu
         self.width, self.height, self.scale = width, height, scale
         adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
@@ -295,12 +389,28 @@ class WoodRenderer:
                                    use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view()
         self.wall = texture((width, height, 1), "r8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC)
 
-        self.scene = device.create_buffer(size=256, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+        self.scene = device.create_buffer(size=272, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
         scene_entry = {"binding": 0, "visibility": stage.VERTEX | stage.FRAGMENT, "buffer": {"type": "uniform"}}
         scene_layout = device.create_bind_group_layout(entries=[scene_entry])
         shadow_layout = device.create_bind_group_layout(entries=[
             {"binding": 0, "visibility": stage.FRAGMENT, "texture": {"sample_type": "depth"}},
-            {"binding": 1, "visibility": stage.FRAGMENT, "sampler": {"type": "comparison"}}])
+            {"binding": 1, "visibility": stage.FRAGMENT, "sampler": {"type": "comparison"}},
+            {"binding": 2, "visibility": stage.FRAGMENT, "texture": {"sample_type": "float"}},
+            {"binding": 3, "visibility": stage.FRAGMENT, "sampler": {"type": "filtering"}}])
+        # The face photograph with its smaller copies, so far-off wood does not shimmer.
+        # With no photograph a single gray dot stands in and the shader is told to ignore it.
+        tile, wide, high = face if face is not None else (Image.new('RGB', (1, 1), (128, 128, 128)), 1.0, 1.0)
+        self.photo = (wide, high, 0.0 if face is None else 1.0, 0.0)
+        levels = max(tile.size).bit_length()
+        photo = device.create_texture(size=(*tile.size, 1), format="rgba8unorm", mip_level_count=levels,
+                                      usage=use.TEXTURE_BINDING | use.COPY_DST)
+        for level in range(levels):
+            across, down = max(tile.width >> level, 1), max(tile.height >> level, 1)
+            smaller = tile if level == 0 else tile.resize((across, down), Image.BOX)
+            device.queue.write_texture({"texture": photo, "mip_level": level, "origin": (0, 0, 0)},
+                                       smaller.convert('RGBA').tobytes(),
+                                       {"offset": 0, "bytes_per_row": across * 4, "rows_per_image": down},
+                                       (across, down, 1))
         seam_layout = device.create_bind_group_layout(entries=[
             scene_entry,
             {"binding": 1, "visibility": stage.FRAGMENT, "texture": {"sample_type": "float"}},
@@ -310,7 +420,11 @@ class WoodRenderer:
         self.shadow_group = device.create_bind_group(layout=shadow_layout, entries=[
             {"binding": 0, "resource": self.shadow_view},
             {"binding": 1, "resource": device.create_sampler(compare="less-equal", mag_filter="linear",
-                                                             min_filter="linear")}])
+                                                             min_filter="linear")},
+            {"binding": 2, "resource": photo.create_view()},
+            {"binding": 3, "resource": device.create_sampler(
+                address_mode_u="repeat", address_mode_v="repeat", mag_filter="linear",
+                min_filter="linear", mipmap_filter="linear", max_anisotropy=8)}])
         self.seam_group = device.create_bind_group(layout=seam_layout, entries=[
             {"binding": 0, "resource": {"buffer": self.scene}},
             {"binding": 1, "resource": self.picture_view},
@@ -396,7 +510,7 @@ class WoodRenderer:
         device.queue.write_buffer(self.scene, 0, np.concatenate([
             _as_columns(rot), _as_columns(self.light), _as_columns(proj),
             [*self.center, dist], [*self.to_light, radius], [*WALL_LIGHT, wall_z],
-            [stock, float(self.model.plies), stock * 0.5, 0.0]]).astype('f4').tobytes())
+            [stock, float(self.model.plies), stock * 0.5, 0.0], self.photo]).astype('f4').tobytes())
 
         def draw(encoder, pipeline, groups, color=None, depth=None, resolve=None):
             passed = encoder.begin_render_pass(
@@ -459,9 +573,13 @@ class WoodView(tk.Frame):
 
     DEGREES_PER_PIXEL = 0.55
 
-    def __init__(self, parent, width=373, height=320):
+    def __init__(self, parent, width=373, height=320, face_tile=""):
+        """`face_tile` names a prepared face photograph (see make_face_tile); left empty,
+        the one beside this file is used, and computed grain when there is none."""
         super().__init__(parent, bg="#f0f0f0", width=width, height=height)
-        self.renderer = WoodRenderer(width, height)      # raises if the graphics card will not draw
+        path = face_tile_path(face_tile)
+        face = load_face_tile(path) if path else None
+        self.renderer = WoodRenderer(width, height, face=face)   # raises if the graphics card will not draw
         from PIL import ImageTk
         self._photo = ImageTk.PhotoImage(Image.new('RGB', (width, height), BACKGROUND))
         self.label = tk.Label(self, image=self._photo, bd=0, highlightthickness=0, bg="#f0f0f0")
@@ -506,3 +624,15 @@ class WoodView(tk.Frame):
             self.renderer.release()
         finally:
             super().destroy()
+
+
+if __name__ == "__main__":
+    # Prepare a face photograph:  wood_view.py <photo> <inches of wood across it> [tile to write]
+    import sys
+    from pathlib import Path
+    if len(sys.argv) not in (3, 4):
+        sys.exit("usage: wood_view.py <photo of the sheet> <inches of wood across the photo> [tile file to write]")
+    written = sys.argv[3] if len(sys.argv) == 4 else str(Path(__file__).parent / FACE_TILE)
+    make_face_tile(sys.argv[1], float(sys.argv[2]), written)
+    _, wide, high = load_face_tile(written)
+    print(f"Wrote {written}: {wide:.1f} by {high:.1f} inches of wood.")
