@@ -3,6 +3,47 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-19 — BUILD WOOD VIEW: joinery review
+
+Joel asked whether the joinery logic works at every size and proportion. No code was changed.
+
+### Measurements (v1.54 code, 15 mm fingers and 15 mm stock unless stated)
+
+- Joint sweep: 124 depths (0.13 to 96 in) x 16 finger widths (1 to 300 mm) x 8 stocks (3 to 25.4 mm)
+  x 9 glue gaps (-0.25 to 25.4 mm). 113,372 boxes built, 28,656 refused by the form's size checks.
+  Each finger of the top rail was measured against its socket in the side rail, at both ends.
+- With a glue gap from zero up to less than the finger width drawn, and 3 or more fingers and gaps:
+  63,603 of 63,877 joints correct (half the glue gap each side of every finger, none at the two
+  outer edges, same count on both parts, symmetric front to back). The other 274 had a gap within
+  0.5% of the finger width, which rounds the finger away at four decimals.
+- Full builds: 22 widths x 22 heights (1.3 to 200 in) x 13 depths x 3 stocks, plain and with every
+  feature on: 37,752 boxes, no crash. Each was refused with one sentence, passed the layout check,
+  or was reported as too big for a sheet. Width and height do not enter the joint.
+- Finger count rule: depth / finger width asked, rounded, and an even count is raised to the next
+  odd one. One finger (a butt joint) below a ratio of 1.5; 3 fingers and gaps from 1.5 to 3.5; 5
+  from 3.5 to 5.5. Finger width drawn against asked: 0.50 to 1.16 with 3, 0.70 to 1.10 with 5,
+  0.79 to 1.07 with 7.
+- Limits that follow: a butt joint below 0.886 in deep; a 1/8 or 1/4 in bit always fits; a 3/8 in
+  bit does not fit between 0.886 and about 1.1 in deep (the gap between the two fingers is the
+  finger width plus the glue gap). Safe rule: finger width asked at least twice the bit.
+- Glue gap at or above the finger width: 15,846 boxes written with fingers missing or inside out
+  under "layout check passed"; 820 stopped with "TOP EDGE NOT STRAIGHT". 0.5 typed with inches
+  chosen on a 2.5 in deep box removes the middle finger and halves the outer two.
+- Shrink Lid Fit 200 mm on a 14 in box writes a front plug -2.93 in wide under "passed"; -20 mm
+  removes the step.
+
+### What it means
+
+- Nothing new in kind: these are the December review's open findings CNC-102 (glue gap) and
+  CNC-106 (finger width, shallow depth, bit, Shrink Lid Fit). This pass adds the limits above.
+- About 60 lines in `generate_perimeter_with_fingers` draw fingers along a part's top and bottom
+  edges; no part asks for them.
+
+### Open
+
+- Joel was asked whether to add the three missing checks to the form (shallow depth, glue gap
+  range, bit against the narrowest cut). No answer yet.
+
 ## 2026-12-19 — WOOD VIEW POP-OUT
 
 Built and landed as v1.55: an Enlarge button beside the Sketch / Wood switch opens the Wood view in
