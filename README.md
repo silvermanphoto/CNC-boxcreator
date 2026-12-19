@@ -56,6 +56,19 @@ written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
 
+On a Mac, `make_mac_app.sh` builds a double-click app, `JLS CNC Box Creator.app`,
+into `/Applications`:
+
+```
+cd "CNC Plans"
+./make_mac_app.sh
+```
+
+The app is a launcher for the code in this folder, so it always runs the
+current version; rebuild it only if the project folder is moved or renamed.
+The first time it opens, macOS asks whether it may read the folder the project
+lives in.
+
 To build an output set without the window, from a saved settings file:
 
 ```
@@ -104,6 +117,7 @@ CNC Plans/                   the live generator, its output sets, and
   blender_generator.py       writes the Blender and TriVision scripts
   utils.py                   shared measurements and helpers
   generate_headless.py       the command-line run
+  make_mac_app.sh            builds the double-click Mac app
   test_gen.py                the acceptance tests
   ARCHIVED PYTHON CODE/      earlier generator versions (v1.03 … v1.29)
   For Fabrication/           final DWG drawings sent to fabrication

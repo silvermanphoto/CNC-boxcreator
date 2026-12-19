@@ -4,6 +4,8 @@
 #   ./make_mac_app.sh            installs it in /Applications
 #   ./make_mac_app.sh <folder>   installs it in <folder>
 #
+# Needs Apple's command-line developer tools (xcrun clang).
+#
 # The app is a launcher: it starts cnc_generator.py from this folder with the project's own
 # Python environment, so it always runs the current code and never needs rebuilding after a
 # change. Rebuild it only if the project folder is moved or renamed, or the icon changes.
@@ -41,27 +43,63 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The launcher replaces itself with Python (exec), so the window belongs to this app's own
-# Dock icon. The window's title shows the version of the code it started.
-cat > "$APP/Contents/MacOS/launcher" <<LAUNCHER
-#!/bin/zsh
-CODE="$HERE"
-PYTHON="$PYTHON"
-LOG="\$HOME/Library/Logs/JLS CNC Box Creator.log"
-alert() { osascript -e 'on run argv' -e 'display alert "JLS CNC Box Creator" message (item 1 of argv)' -e 'end run' "\$1" >/dev/null 2>&1; }
+# The launcher is a small compiled program. A shell script cannot do this job: macOS would
+# treat the app as /bin/zsh, which may not read the Desktop folder and cannot ask to.
+# The launcher checks the project is reachable, then replaces itself with Python (exec), so
+# the window belongs to this app's own Dock icon and macOS asks for folder access in this
+# app's name. The window's title shows the version of the code it started.
+BUILD="$(mktemp -d)"
+trap 'rm -rf "$BUILD"' EXIT
+c_string() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+cat > "$BUILD/launcher.c" <<LAUNCHER
+#include <CoreFoundation/CoreFoundation.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 
-if [[ ! -d "\$CODE" || ! -x "\$PYTHON" ]]; then
-    alert "The project folder was not found at \$CODE. If it was moved or renamed, run make_mac_app.sh in its CNC Plans folder to rebuild this app."
-    exit 1
-fi
-if ! head -c 1 "\$CODE/cnc_generator.py" >/dev/null 2>&1; then
-    alert "macOS has not allowed this app to read \$CODE. Allow it under System Settings, Privacy & Security, Files and Folders, then open the app again."
-    exit 1
-fi
-cd "\$CODE"
-exec "\$PYTHON" cnc_generator.py > "\$LOG" 2>&1
+#define CODE_DIR "$(c_string "$HERE")"
+#define PYTHON "$(c_string "$PYTHON")"
+
+static void alert(const char *text) {
+    CFStringRef message = CFStringCreateWithCString(NULL, text, kCFStringEncodingUTF8);
+    CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, NULL, NULL, NULL,
+                                   CFSTR("JLS CNC Box Creator"), message, NULL, NULL, NULL, NULL);
+}
+
+int main(void) {
+    char log_path[1024];
+    int fd = open(CODE_DIR "/cnc_generator.py", O_RDONLY);   /* macOS asks for folder access here */
+    if (fd < 0) {
+        if (errno == EPERM || errno == EACCES)
+            alert("macOS has not allowed this app to read its project folder:\n\n" CODE_DIR
+                  "\n\nAllow it under System Settings, Privacy & Security, Files and Folders, then open the app again.");
+        else
+            alert("The project folder was not found:\n\n" CODE_DIR
+                  "\n\nIf it was moved or renamed, run make_mac_app.sh in its CNC Plans folder to rebuild this app.");
+        return 1;
+    }
+    close(fd);
+    if (chdir(CODE_DIR) != 0) { alert("Could not open the project folder:\n\n" CODE_DIR); return 1; }
+
+    const char *home = getenv("HOME");
+    snprintf(log_path, sizeof log_path, "%s/Library/Logs/JLS CNC Box Creator.log", home ? home : "/tmp");
+    fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
+
+    execl(PYTHON, PYTHON, "cnc_generator.py", (char *)NULL);
+    alert("The project's Python environment could not be started:\n\n" PYTHON
+          "\n\nSee README, Running it, to create it again.");
+    return 1;
+}
 LAUNCHER
-chmod +x "$APP/Contents/MacOS/launcher"
+xcrun clang -O1 -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -framework CoreFoundation \
+    -o "$APP/Contents/MacOS/launcher" "$BUILD/launcher.c"
+
+# A local (ad-hoc) signature seals the bundle. macOS remembers the folder permission for
+# this exact build, so it asks once more after each rebuild.
+codesign --force --sign - "$APP"
 
 touch "$APP"    # Finder and the Dock pick up the icon
 echo "Built $APP"
