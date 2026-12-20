@@ -9,7 +9,10 @@ each part's outlines into solids:
   - Every inside corner is rounded to the router bit's radius, as the machine leaves it.
     This is in the model only: the SVG output stays nominal.
   - A finger that seats in a round-bottomed socket has its two inner edges rounded over
-    to the same radius, as on the finished boxes, so mating parts never overlap.
+    by hand, with a 1/4 in roundover bit in a trim router (ROUNDOVER_RADIUS). Joel does
+    this on every box, so it is not a setting. The roundover is never smaller than the
+    socket's own corners, so mating parts never overlap; where it is larger, a crescent
+    of space is left in each socket corner, as on the finished boxes.
   - Each part is placed where it sits in the glued-up box, following the recipe in
     blender_generator's create_shadowbox_assembly, with the front and back panels
     stepped half the stock into the rails and half proud of them.
@@ -36,6 +39,7 @@ from utils import MARGIN_INCHES, convert_to_inches
 POCKET_DEPTH_FRACTION = 0.5    # motor pockets, of the stock thickness (assumed)
 CSINK_DEPTH_FRACTION = 0.25    # countersinks (assumed)
 LID_OPEN_DEGREES = 30.0        # how far a hinged lid stands open in the picture
+ROUNDOVER_RADIUS = 0.25        # inches: the roundover bit run by hand along each finger's seating edges
 ARC_STEPS_PER_QUARTER = 5      # straight pieces in a 90 degree rounded corner
 _EPS = 1e-6
 
@@ -450,7 +454,10 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
 
     The outline's inside corners are rounded where a finger meets the body. Each finger
     is a solid of its own, pushed along the rail's length, so that its two inner edges
-    can be rounded over to seat in the mating part's round-bottomed socket.
+    can be rounded over to seat in the mating part's round-bottomed socket: by
+    ROUNDOVER_RADIUS, or by the socket's corner radius where a large bit makes that the
+    greater, and by no more than the stock or the finger's width has room for. An end
+    finger's free edge, which no socket touches, stays square.
 
     As cut, the rounded corner at a finger's root and the rounded corner of the socket
     that finger sits in both reach into the glue gap beside the finger, and meet there.
@@ -493,8 +500,9 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
     for _, rr, nub in nubs:
         part.solids.append(Solid([clean_ring(nub)], rr if clear_sockets else 0.0, T))
     for x0, x1, y0, y1, edge in fingers:
-        r0 = corner_radius.get((round(edge, 5), round(y0, 5)), 0.0)
-        r1 = corner_radius.get((round(edge, 5), round(y1, 5)), 0.0)
+        seats = [corner_radius.get((round(edge, 5), round(y, 5)), 0.0) for y in (y0, y1)]
+        room = min(T, (y1 - y0) / max(1, sum(1 for r in seats if r > 0)))
+        r0, r1 = (min(max(ROUNDOVER_RADIUS, r), room) if r > 0 else 0.0 for r in seats)
         part.solids.append(Solid([_finger_section(y0, y1, T, r0, r1)], x0, x1, ACROSS))
 
 

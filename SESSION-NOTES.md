@@ -3,6 +3,43 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-20 — WOOD VIEW POP-OUT: finger roundover (v1.60)
+
+Joel saw the large Wood view on screen ("it looks fucking amazing") and asked for the finger
+joints to be shown as he finishes them.
+
+### Joel's decisions
+
+- He rounds the finger joints' edges with a handheld trim router after the CNC cut, always. "You can
+  assume that I will ALWAYS do this, so it does not need to be an optional setting."
+- The bit is a 1/4 in roundover bit. Found in his records and confirmed by him ("YES you found it"):
+  the drawing `PROJECT CLOSET/new roundover profile.jpg` (2026-01-21) is labeled "new roundover
+  profile allows for 1/4" roundover inside profile", and the January plan written with Gemini says
+  the fingers are rounded over by hand with a roundover bit.
+- Which edges: shown a close-up of one corner with two arrows (1 the box's outside corner, 2 where a
+  finger seats in its socket), he chose "Finger seats (2)": each finger's two edges on the box's
+  inside face, rounded before glue-up. He also answered that the router does not touch the front
+  and back panels. The box's outside corners stay sharp.
+
+### What was built
+
+- `ROUNDOVER_RADIUS = 0.25` in `box_model.py`. A finger edge that seats in a socket is rounded by
+  that, or by the socket's corner radius where a large machine bit makes that greater, and by no
+  more than the stock's thickness or the finger's width has room for. Before v1.60 the finger was
+  rounded by the machine bit's radius (1/8 in with the 1/4 in bit), which is what the Woodcraft
+  stills in the project root show.
+- With Joel's saved settings (14 by 14 by 2.5 in, 0.5984 in stock, 1/8 in machine bit, no glue gap)
+  the fingers are 0.5 in wide, so each is an exact half-round, the January "Half-Round Box Joint".
+- The socket's corners keep the machine bit's radius, so a crescent of space is left in each socket
+  corner: about 0.05 in across with a 1/4 in machine bit, about 0.08 in with Joel's 1/8 in bit. This
+  is what the two radii give; Joel has not said whether his finished boxes show it.
+- Rails lose 0.06 to 0.1 cubic inches to the roundovers; the triangle count (8,452 for the starting
+  box) and the frame time are unchanged.
+
+### Open
+
+- Joel has seen a rendered close-up, not the running app, with the roundover.
+
 ## 2026-12-20 — BOX MAKER OTHER USES: hinged lid (v1.56)
 
 Joel asked for five other things the app could make with minor changes, then whether a hinged lid
