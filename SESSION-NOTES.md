@@ -13,7 +13,12 @@ Landed as v1.57: the Wood view's faces show grain from a photograph of a sheet.
   63.5x40.tiff` in `25-033 Trivision Kinetic Sculpture/Blender Files/` (5,115 by 3,613 pixels, saved
   from Photoshop on 2026-01-30, no camera data in the file). It was found on his Mac; he was not
   asked to shoot one.
-- Two questions asked with it came back unanswered, so the cautious choice was taken for each:
+- 2026-12-20: asked again whether a grain-only copy may be published in the public repo, with the
+  note that it is right only if the picture is his own photograph, Joel answered "Publish it".
+  The tile went into the repo as `CNC Plans/birch_face.jpg` in v1.59. It carries no camera or
+  location data, only the inches it covers.
+- Two questions asked with the first one came back unanswered on 2026-12-19, so the cautious choice
+  was taken for each then:
   - May a grain-only copy go in the public repo? Not answered, so the tile is kept outside the repo.
     The file's own data does not say whether the picture is Joel's photograph or a stock texture.
   - How much wood does the picture show across? Not answered; 63.5 in is used, from the file's name.
@@ -44,6 +49,13 @@ Landed as v1.57: the Wood view's faces show grain from a photograph of a sheet.
 - The seam is hidden by folding a margin over the opposite side with a blend that keeps the contrast
   (a plain cross-fade leaves a soft band).
 - Faces of inner plies (pocket floors, rabbets) take the photograph too, along that ply's grain.
+
+### Traps
+
+- A copy of the app already open when the settings file gains `wood_photo` holds the old settings
+  in memory: pressing Generate in it rewrites the file without the key. Quit and reopen first.
+- Pushing main for v1.57 also sent up the hinged lid commit (v1.56, `c53a7ff`), which another
+  session had left on main unpushed.
 
 ### Tried and failed
 

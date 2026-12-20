@@ -60,7 +60,8 @@ corners for Carbide Create. A form mistake leaves the last good box on screen
 with the reason beneath it. On a computer whose graphics card cannot draw off
 screen, the app says so and shows the sketch.
 
-The faces can show the grain of a real sheet. Photograph the sheet square-on in
+The faces show the grain of a real sheet of Baltic birch, from the tile
+`CNC Plans/birch_face.jpg`. To use a sheet of your own, photograph it square-on in
 even light, then prepare it once, giving the inches of wood the photograph
 shows from side to side:
 
@@ -70,7 +71,8 @@ and name the written tile in `cnc_generator_settings.json` as `"wood_photo"`.
 The tile holds the grain only, with the light evened and the edges made to
 repeat, and it is drawn at true size along each part's grain. Cut edges and end
 grain stay computed. With no tile named, or with the named file missing, the
-faces show computed grain.
+faces show the tile that comes with the project; with that removed too, the
+grain is computed.
 
 The Enlarge button beside the switch opens the Wood view in a window of its
 own, 1,000 by 860 to start. The picture is as large as the window is made, the
