@@ -36,8 +36,7 @@ cd "CNC Plans"
 ```
 
 Requires Python 3 with tkinter (present in the standard python.org installers)
-and the packages listed in `requirements.txt`: matplotlib, wgpu, numpy and
-Pillow. Create the project's own Python
+and the packages listed in `requirements.txt`: wgpu, numpy and Pillow. Create the project's own Python
 environment once, from the project folder:
 
 ```
@@ -51,7 +50,7 @@ never installs anything itself. Settings persist between sessions in
 `cnc_generator_settings.example.json` shows its format. The output folder must
 already exist: choose it with Browse.
 
-Beside the form, a Sketch / Wood switch chooses the preview. Wood shows the
+Beside the form, the preview shows the
 assembled box as Baltic birch plywood, drawn by the graphics card (through
 Metal on a Mac) from the same part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
 double-click to return to the opening angle. The Wood view rounds every inside
@@ -61,7 +60,7 @@ step that follows the cut: the two edges that seat in a socket rounded over
 with a 1/4 in roundover bit in a trim router. A finger 1/2 in wide comes out
 as a half-round. A form mistake leaves the last good box on screen
 with the reason beneath it. On a computer whose graphics card cannot draw off
-screen, the app says so and shows the sketch.
+screen, the app says so and shows no picture.
 
 The faces show the grain of a real sheet of Baltic birch, from the tile
 `CNC Plans/birch_face.jpg`. To use a sheet of your own, photograph it square-on in
@@ -77,10 +76,9 @@ grain stay computed. With no tile named, or with the named file missing, the
 faces show the tile that comes with the project; with that removed too, the
 grain is computed.
 
-The Enlarge button beside the switch opens the Wood view in a window of its
+The Enlarge button above the preview opens the Wood view in a window of its
 own, 1,000 by 860 to start. The picture is as large as the window is made, the
-box turns the same way, and it follows the form as the small view does, whether
-Sketch or Wood is chosen in the app.
+box turns the same way, and it follows the form as the small view does.
 
 A mistake in the form (a blank Width, a depth thinner than the stock, a typo in
 a number) stops the run with one sentence naming the field, and nothing is
@@ -151,7 +149,7 @@ the same code the Generate button does.
 CNC Plans/                   the live generator, its output sets, and
                              fabrication support files
   cnc_generator.py           start here: opens the window
-  box_window.py              the window: form, Sketch / Wood preview, result
+  box_window.py              the window: form, preview, result
                              dialogs
   wood_view.py               the Wood view: draws the box as birch plywood,
                              in the preview and in its own large window

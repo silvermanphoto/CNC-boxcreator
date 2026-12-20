@@ -3,7 +3,7 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
-## 2026-12-20 — WOOD VIEW POP-OUT: finger roundover (v1.60)
+## 2026-12-20 — WOOD VIEW POP-OUT: finger roundover (v1.61)
 
 Joel saw the large Wood view on screen ("it looks fucking amazing") and asked for the finger
 joints to be shown as he finishes them.
@@ -25,7 +25,7 @@ joints to be shown as he finishes them.
 
 - `ROUNDOVER_RADIUS = 0.25` in `box_model.py`. A finger edge that seats in a socket is rounded by
   that, or by the socket's corner radius where a large machine bit makes that greater, and by no
-  more than the stock's thickness or the finger's width has room for. Before v1.60 the finger was
+  more than the stock's thickness or the finger's width has room for. Before v1.61 the finger was
   rounded by the machine bit's radius (1/8 in with the 1/4 in bit), which is what the Woodcraft
   stills in the project root show.
 - With Joel's saved settings (14 by 14 by 2.5 in, 0.5984 in stock, 1/8 in machine bit, no glue gap)
@@ -39,6 +39,23 @@ joints to be shown as he finishes them.
 ### Open
 
 - Joel has seen a rendered close-up, not the running app, with the roundover.
+
+## 2026-12-20 — BUILD WOOD VIEW: wood picture only, raised Enlarge button
+
+Landed as v1.60.
+
+- Joel's words, with a screenshot of the preview's controls: "Remove 'sketch' option. And
+  accordingly, 'wood' label is unnecessary because that will be the only rendering. Keep
+  'Enlarge' button but make it a skeuomorphic button".
+- Calls made without asking: the Sketch view's code and the window's use of matplotlib were
+  removed, since nothing reaches them once the switch is gone (git keeps them at 2d3ed19); with no
+  graphics card the preview is now empty with a note, where it used to fall back to the sketch.
+  The button is a neutral light key (rim, domed face lit from above, shadow beneath), 100 by 28.
+- Checked in a hidden window: one raised button and no switch, the picture appears and follows
+  the form, press and release opens the large window, a second press keeps the same one, a
+  release outside the button opens nothing, matplotlib is not loaded, the settings file is not
+  written. Not seen on screen: the button's label is Tk text, so its exact look over the face
+  was judged from a Pillow drawing in the same font.
 
 ## 2026-12-20 — BOX MAKER OTHER USES: hinged lid (v1.56)
 

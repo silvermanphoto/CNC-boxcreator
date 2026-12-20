@@ -8,279 +8,12 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from pathlib import Path
 
-import matplotlib
-matplotlib.use('TkAgg')  # Use Tk backend for embedding
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from matplotlib.figure import Figure
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 import box_build
 import box_model
 from box_build import APP_NAME, APP_VERSION
-from box_parts import BOTTOM_HATCH_HEIGHT_IN
 from utils import BOTTOM_HATCH_FLANGE_IN
-
-# ==============================================================================
-# 3D PREVIEW WIDGET - Live box visualization
-# ==============================================================================
-class BoxPreview3D(tk.Frame):
-    """Embedded 3D preview of the box using matplotlib."""
-
-    # Colors matching the CNC visualization scheme
-    PANEL_COLORS = {
-        'front': '#e8cf6c',   # Yellow/gold (front frame with window)
-        'back': '#49bcf6',    # Light blue
-        'left': '#e498c3',    # Pink (like rabbets)
-        'right': '#e498c3',
-        'top': '#49bcf6',     # Light blue
-        'bottom': '#49bcf6',  # Light blue
-    }
-
-    def __init__(self, parent, width=373, height=320):  # 33% larger (280*1.33=373, 240*1.33=320)
-        super().__init__(parent, bg="#f0f0f0")
-        self.width = width
-        self.height = height
-
-        # Create matplotlib figure with transparent background
-        self.fig = Figure(figsize=(width/100, height/100), dpi=100, facecolor='#f0f0f0')
-        self.ax = self.fig.add_subplot(111, projection='3d', facecolor='#f0f0f0')
-
-        # Embed in tkinter
-        self.canvas = FigureCanvasTkAgg(self.fig, master=self)
-        self.canvas_widget = self.canvas.get_tk_widget()
-        self.canvas_widget.pack(fill=tk.BOTH, expand=True)
-
-        # Mouse interaction for rotation
-        self.last_x = 0
-        self.last_y = 0
-        self.canvas_widget.bind("<Button-1>", self.on_mouse_down)
-        self.canvas_widget.bind("<B1-Motion>", self.on_mouse_drag)
-
-        # Default view angle - original correct view
-        self.elev = 25
-        self.azim = -60
-
-        # Window dimensions (will be set by update)
-        self.window_w = 0
-        self.window_h = 0
-
-        # Initial empty box
-        self.update_box(10, 10, 4, 0.59, 0, 0)  # Default dimensions in inches
-
-    def on_mouse_down(self, event):
-        self.last_x = event.x
-        self.last_y = event.y
-
-    def on_mouse_drag(self, event):
-        dx = event.x - self.last_x
-        dy = event.y - self.last_y
-        self.azim -= dx * 0.5
-        self.elev += dy * 0.5
-        self.elev = max(-90, min(90, self.elev))
-        self.last_x = event.x
-        self.last_y = event.y
-        self.ax.view_init(elev=self.elev, azim=self.azim)
-        self.canvas.draw_idle()
-
-    def update_box(self, width_in, height_in, depth_in, stock_thk_in, window_w=0, window_h=0, 
-                   hatch_enabled=False, hatch_w_pct=0, hatch_h_pct=0, hatch_raise_in=0,
-                   b_hatch_enabled=False, b_hatch_w=0, b_hatch_h=0, b_hatch_x_pct=0):
-        """Update the 3D preview with new dimensions and optional window/hatch."""
-        self.ax.clear()
-
-        w = width_in   # X dimension
-        d = depth_in   # Y dimension
-        h = height_in  # Z dimension
-        t = stock_thk_in
-        self.window_w = window_w
-        self.window_h = window_h
-        
-        has_window = (window_w > 0 and window_h > 0)
-
-        # Back panel (Y=d plane, XZ rectangle) - solid, away from viewer
-        back_verts = [(0, d, 0), (w, d, 0), (w, d, h), (0, d, h)]
-        poly = Poly3DCollection([back_verts], alpha=0.7, facecolor=self.PANEL_COLORS['back'],
-                                edgecolor='#333333', linewidth=0.5)
-        self.ax.add_collection3d(poly)
-
-        # HATCH VISUALIZATION (New v1.17)
-        if hatch_enabled:
-            # Calculate physical dimensions
-            hatch_w = w * (hatch_w_pct / 100.0)
-            hatch_h = h * (hatch_h_pct / 100.0)
-            
-            # Position: Centered Horizontally, Y=d (on Back Panel face)
-            hw_x = (w - hatch_w) / 2
-            
-            # Position Z:
-            # Raise=0 -> Flush with Bottom STOCK (Top of Bottom Rail)
-            # Origin Z=0 is box bottom.
-            # Bottom Rail Height = stock_thk_in.
-            # So Bottom of Hatch = stock_thk_in + hatch_raise_in.
-            hatch_z = stock_thk_in + hatch_raise_in
-            
-            # Draw Hatch Rectangle (Darker Blue/Grey to stand out)
-            hx1 = hw_x
-            hx2 = hw_x + hatch_w
-            hz1 = hatch_z
-            hz2 = hatch_z + hatch_h
-            
-            # Slightly offset Y+ to flicker-free draw on top of back panel?
-            # Viewer is Y-. Back Panel is Y=d. Back of box is FARTHEST from viewer.
-            # If we draw at d-eps, it will be "inside" the box / in front of the back panel.
-            # Back Panel is drawn first.
-            hy = d - 0.05 # Push slightly "in" towards front
-            
-            hatch_verts = [(hx1, hy, hz1), (hx2, hy, hz1), (hx2, hy, hz2), (hx1, hy, hz2)]
-            # Color: Dark Grey/Blue
-            poly_h = Poly3DCollection([hatch_verts], alpha=0.9, facecolor='#2c3e50',
-                                    edgecolor='black', linewidth=1.5) # Black outline
-            self.ax.add_collection3d(poly_h)
-
-        # BOTTOM ACCESS PANEL VISUALIZATION
-        if b_hatch_enabled and b_hatch_w > 0 and b_hatch_h > 0:
-            # Dimensions are already in inches
-            bh_w = b_hatch_w
-            bh_h = b_hatch_h
-            
-            # X Calculation logic matches update_bottom_hatch_status
-            rail_width = w - (2 * t)
-            center_x_rel = rail_width * (b_hatch_x_pct / 100.0)
-            center_x_abs = t + center_x_rel
-            
-            bh_x1 = center_x_abs - (bh_w / 2.0)
-            bh_x2 = center_x_abs + (bh_w / 2.0)
-            
-            # Y Position: Centered in Depth (d)
-            center_y = d / 2.0
-            bh_y1 = center_y - (bh_h / 2.0)
-            bh_y2 = center_y + (bh_h / 2.0)
-            
-            # Z Position: Slightly above 0 to be visible on top of bottom panel
-            bh_z = 0.05 
-            
-            bh_verts = [(bh_x1, bh_y1, bh_z), (bh_x2, bh_y1, bh_z), (bh_x2, bh_y2, bh_z), (bh_x1, bh_y2, bh_z)]
-            
-            # Color: Matching Hatch Color with same style
-            poly_bh = Poly3DCollection([bh_verts], alpha=0.9, facecolor='#2c3e50',
-                                    edgecolor='black', linewidth=1.5)
-            self.ax.add_collection3d(poly_bh)
-
-        # Left panel (X=0 plane, YZ rectangle)
-        left_verts = [(0, t, 0), (0, d-t, 0), (0, d-t, h), (0, t, h)]
-        poly = Poly3DCollection([left_verts], alpha=0.7, facecolor=self.PANEL_COLORS['left'],
-                                edgecolor='#333333', linewidth=0.5)
-        self.ax.add_collection3d(poly)
-
-        # Right panel (X=w plane, YZ rectangle)
-        right_verts = [(w, t, 0), (w, d-t, 0), (w, d-t, h), (w, t, h)]
-        poly = Poly3DCollection([right_verts], alpha=0.7, facecolor=self.PANEL_COLORS['right'],
-                                edgecolor='#333333', linewidth=0.5)
-        self.ax.add_collection3d(poly)
-
-        # Top panel (Z=h plane, XY rectangle)
-        top_verts = [(t, t, h), (w-t, t, h), (w-t, d-t, h), (t, d-t, h)]
-        poly = Poly3DCollection([top_verts], alpha=0.7, facecolor=self.PANEL_COLORS['top'],
-                                edgecolor='#333333', linewidth=0.5)
-        self.ax.add_collection3d(poly)
-
-        # Bottom panel (Z=0 plane, XY rectangle)
-        bottom_verts = [(t, t, 0), (w-t, t, 0), (w-t, d-t, 0), (t, d-t, 0)]
-        poly = Poly3DCollection([bottom_verts], alpha=0.7, facecolor=self.PANEL_COLORS['bottom'],
-                                edgecolor='#333333', linewidth=0.5)
-        self.ax.add_collection3d(poly)
-
-        # Front panel (Y=0 plane, XZ rectangle) - FACING THE VIEWER - with optional window
-        if has_window and window_w < w and window_h < h:
-            # Window centered on front panel
-            win_x = (w - window_w) / 2
-            win_z = (h - window_h) / 2
-
-            # Four strips around the window (at Y=0) - NO internal edges
-            # Bottom strip
-            bottom_strip = [(0, 0, 0), (w, 0, 0), (w, 0, win_z), (0, 0, win_z)]
-            # Top strip
-            top_strip = [(0, 0, win_z + window_h), (w, 0, win_z + window_h), (w, 0, h), (0, 0, h)]
-            # Left strip
-            left_strip = [(0, 0, win_z), (win_x, 0, win_z), (win_x, 0, win_z + window_h), (0, 0, win_z + window_h)]
-            # Right strip
-            right_strip = [(win_x + window_w, 0, win_z), (w, 0, win_z), (w, 0, win_z + window_h), (win_x + window_w, 0, win_z + window_h)]
-
-            # Draw strips without edges (no internal lines)
-            for strip in [bottom_strip, top_strip, left_strip, right_strip]:
-                poly = Poly3DCollection([strip], alpha=0.7, facecolor=self.PANEL_COLORS['front'],
-                                        edgecolor=self.PANEL_COLORS['front'], linewidth=0)
-                self.ax.add_collection3d(poly)
-
-            # Draw only the outer border of the front panel
-            outer_border = [(0, 0, 0), (w, 0, 0), (w, 0, h), (0, 0, h), (0, 0, 0)]
-            ox = [p[0] for p in outer_border]
-            oy = [p[1] for p in outer_border]
-            oz = [p[2] for p in outer_border]
-            self.ax.plot(ox, oy, oz, color='#333333', linewidth=0.5)
-
-            # Black window border
-            border = [(win_x, 0, win_z), (win_x + window_w, 0, win_z),
-                      (win_x + window_w, 0, win_z + window_h), (win_x, 0, win_z + window_h), (win_x, 0, win_z)]
-            bx = [p[0] for p in border]
-            by = [p[1] for p in border]
-            bz = [p[2] for p in border]
-            self.ax.plot(bx, by, bz, color='black', linewidth=2.5)
-            
-            # DEBUG: VISUALIZE CENTER
-            # Green Center vertical line on Front Panel
-            cx = w / 2.0
-            cz = h / 2.0
-            self.ax.plot([cx, cx], [0, 0], [0, h], color='#00ff00', linewidth=1.0, linestyle='--')
-            
-            # Red Dot at Window Center
-            wcx = win_x + (window_w / 2.0)
-            wcz = win_z + (window_h / 2.0)
-            self.ax.scatter([wcx], [0], [wcz], color='red', s=20)
-            
-        else:
-            # Solid front panel
-            front_verts = [(0, 0, 0), (w, 0, 0), (w, 0, h), (0, 0, h)]
-            poly = Poly3DCollection([front_verts], alpha=0.7, facecolor=self.PANEL_COLORS['front'],
-                                    edgecolor='#333333', linewidth=0.5)
-            self.ax.add_collection3d(poly)
-            
-            # Draw Center Line even if no window, for reference
-            cx = w / 2.0
-            self.ax.plot([cx, cx], [0, 0], [0, h], color='#00ff00', linewidth=1.0, linestyle='--')
-
-        # Set equal aspect ratio
-        max_dim = max(w, h, d)
-        self.ax.set_xlim([0, max_dim * 1.1])
-        self.ax.set_ylim([0, max_dim * 1.1])
-        self.ax.set_zlim([0, max_dim * 1.1])
-
-        # Clean up axes - remove all axis lines and ticks
-        self.ax.set_xticks([])
-        self.ax.set_yticks([])
-        self.ax.set_zticks([])
-        self.ax.xaxis.pane.fill = False
-        self.ax.yaxis.pane.fill = False
-        self.ax.zaxis.pane.fill = False
-        self.ax.xaxis.pane.set_edgecolor('none')
-        self.ax.yaxis.pane.set_edgecolor('none')
-        self.ax.zaxis.pane.set_edgecolor('none')
-        # Hide the axis lines completely
-        self.ax.xaxis.line.set_color('none')
-        self.ax.yaxis.line.set_color('none')
-        self.ax.zaxis.line.set_color('none')
-
-        self.ax.view_init(elev=self.elev, azim=self.azim)
-        self.canvas.draw_idle()
-
-    def _make_panel_vertices(self, x, y, z, dx, dy, dz, plane):
-        """Create vertices for a rectangular panel."""
-        if plane == 'xy':  # Front/back panels
-            return [(x, y, z), (x+dx, y, z), (x+dx, y+dy, z), (x, y+dy, z)]
-        elif plane == 'yz':  # Left/right panels
-            return [(x, y, z), (x, y+dy, z), (x, y+dy, z+dz), (x, y, z+dz)]
-        elif plane == 'xz':  # Top/bottom panels
-            return [(x, y, z), (x+dx, y, z), (x+dx, y, z+dz), (x, y, z+dz)]
 
 class PillButton(tk.Canvas):
     """Oval pill-shaped button with hover effect."""
@@ -288,7 +21,7 @@ class PillButton(tk.Canvas):
         tk.Canvas.__init__(self, parent, borderwidth=0, relief="flat", highlightthickness=0, bg=parent["bg"])
         self.command = command
         self.fg = fg
-        self.rim = rim                  # a 2 pixel outline in this color, as the Sketch / Wood switch has
+        self.rim = rim                  # a 2 pixel outline in this color
         self.normal_color = color
         self.hover_color = hover_color or self._darken_color(color)
         self.btn_width = width
@@ -340,44 +73,96 @@ class PillButton(tk.Canvas):
     def on_leave(self, event):
         self.draw(self.normal_color)
 
-class ChoiceSwitch(tk.Canvas):
-    """Two choices side by side in one pill, both always visible; the chosen one is
-    filled. `variable` holds the chosen value."""
+class RaisedButton(tk.Canvas):
+    """A button drawn as a physical key: a domed face lit from above, a dark rim and a
+    soft shadow under it. Held down, it sinks one pixel, its shading turns over and its
+    shadow closes up. The face is drawn by Pillow at four times size and reduced; the
+    label is Tk text, cut into the face by a light copy one pixel below it."""
 
-    def __init__(self, parent, variable, choices, width=190, height=28, font=("Lato", 12, "bold")):
-        tk.Canvas.__init__(self, parent, width=width, height=height, borderwidth=0, relief="flat",
-                           highlightthickness=0, bg=parent["bg"])
-        self.variable = variable
-        self.choices = choices          # [(value, label), (value, label)]
-        self.w, self.h, self.font = width, height, font
-        self.bind("<Button-1>", self._click)
+    SIDE, ABOVE, BELOW = 5, 3, 7        # room around the face for its shadow
+
+    def __init__(self, parent, width, height, text, command, font=("Lato", 12, "bold")):
+        tk.Canvas.__init__(self, parent, width=width + 2 * self.SIDE, height=height + self.ABOVE + self.BELOW,
+                           borderwidth=0, relief="flat", highlightthickness=0, bg=parent["bg"])
+        self.face_w, self.face_h, self.text_val, self.command, self.btn_font = width, height, text, command, font
+        ground = tuple(c // 257 for c in self.winfo_rgb(parent["bg"]))
+        self.faces = {state: ImageTk.PhotoImage(self.face(width, height, state, ground))
+                      for state in ("up", "over", "down")}
+        self.inside = False
+        self.draw("up")
         self.config(cursor="hand2")
-        variable.trace_add('write', lambda *_: self.draw())
-        self.draw()
+        self.bind("<ButtonPress-1>", self.on_press)
+        self.bind("<ButtonRelease-1>", self.on_release)
+        self.bind("<Enter>", self.on_enter)
+        self.bind("<Leave>", self.on_leave)
 
-    def _click(self, event):
-        self.variable.set(self.choices[0 if event.x < self.w / 2 else 1][0])
+    @classmethod
+    def face(cls, width, height, state, ground):
+        """The button without its label, as a Pillow picture on the window's background."""
+        k = 4
+        W, H = (width + 2 * cls.SIDE) * k, (height + cls.ABOVE + cls.BELOW) * k
+        down = state == "down"
+        x0, y0 = cls.SIDE * k, (cls.ABOVE + (1 if down else 0)) * k
+        x1, y1 = x0 + width * k, y0 + height * k
+        r = height * k // 2
+        picture = Image.new("RGB", (W, H), ground)
 
-    def draw(self):
+        # The shadow the button casts on the window: long when up, short when held down.
+        drop, blur, dark = (0.5 * k, 1.0 * k, 70) if down else (2.5 * k, 2.2 * k, 120)
+        shade = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(shade).rounded_rectangle((x0, y0 + drop, x1, y1 + drop), r, fill=dark)
+        picture.paste((0, 0, 0), mask=shade.filter(ImageFilter.GaussianBlur(blur)))
+
+        def shaded(top, bottom, inset, alpha=(255, 255), part=1.0):
+            """A pill running from one gray (and opacity) at its top to another at its foot."""
+            a, b = x0 + inset, y0 + inset
+            w, h = x1 - x0 - 2 * inset, y1 - y0 - 2 * inset
+            ramp = Image.linear_gradient("L").resize((w, max(1, int(h * part))))
+            gray = ramp.point(lambda v: int(top + (bottom - top) * v / 255))
+            see = ramp.point(lambda v: int(alpha[0] + (alpha[1] - alpha[0]) * v / 255))
+            shape = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(shape).rounded_rectangle((0, 0, w - 1, h - 1), (h - 1) // 2, fill=255)
+            mask = Image.new("L", (w, h), 0)
+            mask.paste(see, (0, 0))
+            mask = Image.composite(mask, Image.new("L", (w, h), 0), shape)
+            band = Image.new("L", (w, h), bottom)
+            band.paste(gray, (0, 0))
+            picture.paste(Image.merge("RGB", (band, band, band)), (a, b), mask)
+
+        shaded(132, 78, 0)                                  # the rim, darker at its foot
+        if down:
+            shaded(186, 224, k)                             # the face, shading turned over
+            shaded(0, 0, k, alpha=(85, 0), part=0.45)       # the rim's shadow on the sunk face
+        else:
+            lift = 8 if state == "over" else 0
+            shaded(250 + min(lift, 5), 204 + lift, k)       # the face, lit from above
+            shaded(255, 255, 2 * k, alpha=(190, 0), part=0.5)   # the shine on its upper half
+        return picture.resize((W // k, H // k), Image.LANCZOS)
+
+    def draw(self, state):
         self.delete("all")
-        w, h = self.w, self.h
-        dark, light = "#333333", "#ffffff"
-        chosen = self.variable.get()
+        self.create_image(0, 0, anchor="nw", image=self.faces[state])
+        x = self.SIDE + self.face_w / 2
+        y = self.ABOVE + self.face_h / 2 + (1 if state == "down" else 0)
+        self.create_text(x, y + 1, text=self.text_val, font=self.btn_font, fill="#ffffff")
+        self.create_text(x, y, text=self.text_val, font=self.btn_font, fill="#2b2b2b")
 
-        def pill(x0, x1, color):
-            self.create_oval(x0, 0, x0 + h, h, fill=color, outline=color)
-            self.create_oval(x1 - h, 0, x1, h, fill=color, outline=color)
-            self.create_rectangle(x0 + h // 2, 0, x1 - h // 2, h, fill=color, outline=color)
+    def on_press(self, event):
+        self.inside = True
+        self.draw("down")
 
-        pill(0, w, dark)                        # the rim
-        pill(2, w - 2, light)                   # the track
-        for i, (value, label) in enumerate(self.choices):
-            x0, x1 = (2, w / 2) if i == 0 else (w / 2, w - 2)
-            if value == chosen:
-                pill(x0, x1, dark)
-            self.create_text((x0 + x1) / 2, h / 2, text=label, font=self.font,
-                             fill=light if value == chosen else dark)
+    def on_release(self, event):
+        self.draw("over" if self.inside else "up")
+        if self.inside and 0 <= event.x < self.winfo_reqwidth() and 0 <= event.y < self.winfo_reqheight():
+            self.command()
 
+    def on_enter(self, event):
+        self.inside = True
+        self.draw("over")
+
+    def on_leave(self, event):
+        self.inside = False
+        self.draw("up")
 
 class ScrollableFrame(tk.Frame):
     """
@@ -723,26 +508,19 @@ class BoxCreatorApp(tk.Tk):
         right_col = tk.Frame(content, bg=BG_COLOR)
         right_col.pack(side="left", fill=tk.BOTH, expand=True, padx=(10,0))
 
-        # Sketch (flat colored panels) or Wood (the parts as plywood, joints and all),
-        # and beside it the button that opens the Wood view in a large window of its own.
-        switch_row = tk.Frame(right_col, bg=BG_COLOR)
-        switch_row.pack(pady=(0, 8))
-        ChoiceSwitch(switch_row, self.vars['preview_mode'],
-                     [("sketch", "Sketch"), ("wood", "Wood")]).pack(side="left")
-        PillButton(switch_row, width=88, height=28, color="#ffffff", rim="#333333", fg="#333333",
-                   text="Enlarge", command=self.open_wood_window,
-                   font=("Lato", 12, "bold")).pack(side="left", padx=(10, 0))
+        # The button that opens the box in a large window of its own.
+        RaisedButton(right_col, width=100, height=28, text="Enlarge",
+                     command=self.open_wood_window).pack()
         self.wood_window = None             # the large Wood view, while it is open
 
-        # 3D Preview: both views share one place; the chosen one is on top.
+        # 3D Preview: the box as plywood, drawn by the graphics card.
         self.preview_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=320)
         self.preview_holder.pack(pady=(0, 4))
-        self.preview_3d = BoxPreview3D(self.preview_holder, width=373, height=320)
-        self.preview_3d.grid(row=0, column=0)
-        self.wood_view = None               # made the first time Wood is chosen
+        self.preview_holder.grid_propagate(False)
+        self.wood_view = None               # made just after the window opens
         self._wood_pending = False
 
-        # Under the Wood view: why the picture is not the box in the form (a mistake in
+        # Under the picture: why the picture is not the box in the form (a mistake in
         # a field, or a feature left out). Its height is kept so nothing below moves.
         note_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=66)
         note_holder.pack()
@@ -847,119 +625,31 @@ class BoxCreatorApp(tk.Tk):
 
     def _setup_live_preview_updates(self):
         """Bind variable changes to update the 3D preview."""
-        def on_change(*args):
-            if self.vars['preview_mode'].get() == "wood":
-                return      # the Wood view follows the form through _schedule_wood
-            try:
-                # Helper to get inches
-                def get_inches(val_var, unit_var):
-                    try:
-                        val = float(val_var.get())
-                        if unit_var.get() == "mm":
-                            return val / 25.4
-                        return val
-                    except:
-                        return 0.0
-
-                w = get_inches(self.vars['width'], self.vars['width_unit'])
-                h = get_inches(self.vars['height'], self.vars['height_unit'])
-                d = get_inches(self.vars['depth'], self.vars['depth_unit'])
-                s = get_inches(self.vars['stock_thk'], self.vars['stock_unit'])
-                
-                win_w = get_inches(self.vars['window_w'], self.vars['window_w_unit'])
-                win_h = get_inches(self.vars['window_h'], self.vars['window_h_unit'])
-                
-                if not self.vars['window_enabled'].get():
-                    win_w = 0; win_h = 0
-                
-                # Retrieve Hatch Variables
-                hatch_enabled = self.vars['hatch_enabled'].get()
-                hatch_w_pct = 0.0
-                hatch_h_pct = 0.0
-                hatch_raise = 0.0
-                
-                if hatch_enabled:
-                    try:
-                        hatch_w_pct = float(self.vars['hatch_width_pct'].get())
-                        hatch_h_pct = float(self.vars['hatch_height_pct'].get())
-                        hatch_raise = get_inches(self.vars['hatch_raise'], self.vars['hatch_raise_unit'])
-                    except:
-                        pass
-
-                # Bottom Access Panel
-                b_hatch_enabled = self.vars['bottom_hatch_enabled'].get()
-                b_hatch_w = get_inches(self.vars['bottom_hatch_w'], self.vars['bottom_hatch_w_unit'])
-                b_hatch_h = BOTTOM_HATCH_HEIGHT_IN  # fixed since January v1.28
-                b_hatch_x_pct = 0.0
-                try:
-                    b_hatch_x_pct = float(self.vars['bottom_hatch_x_pct'].get())
-                except:
-                    pass
-
-                self.preview_3d.update_box(w, h, d, s, win_w, win_h, 
-                                          hatch_enabled, hatch_w_pct, hatch_h_pct, hatch_raise,
-                                          b_hatch_enabled, b_hatch_w, b_hatch_h, b_hatch_x_pct)
-            except Exception as e:
-                print(f"Preview Error: {e}")
-
-        # Trace
-        traces = ['width', 'height', 'depth', 'stock_thk', 'window_w', 'window_h', 
-                  'width_unit', 'height_unit', 'depth_unit', 'stock_unit', 
-                  'window_w_unit', 'window_h_unit', 'window_enabled',
-                   'hatch_enabled', 'hatch_width_pct', 'hatch_height_pct', 'hatch_raise', 'hatch_raise_unit',
-                  'bottom_hatch_enabled', 'bottom_hatch_w', 'bottom_hatch_h', 'bottom_hatch_x_pct']
-        for t in traces:
-            if t in self.vars:
-                self.vars[t].trace_add('write', on_change)
-        self._update_sketch = on_change
-
-        # The Wood view is built from every field, so it follows them all.
+        # The picture is built from every field, so it follows them all.
         for key in box_build.FORM_DEFAULTS:
-            if key != 'preview_mode':
-                self.vars[key].trace_add('write', self._schedule_wood)
-        self.vars['preview_mode'].trace_add('write', self._preview_mode_changed)
+            self.vars[key].trace_add('write', self._schedule_wood)
         # The graphics card takes most of a second to start, once: let the window appear first.
-        self.after(20, self._show_preview_mode)
-        
+        self.after(20, self._start_wood_view)
+
         # Bind for Bottom Access Panel Status Update
         self.vars['bottom_hatch_w'].trace_add('write', self.update_bottom_hatch_status)
         self.vars['bottom_hatch_x_pct'].trace_add('write', self.update_bottom_hatch_status)
         self.vars['width'].trace_add('write', self.update_bottom_hatch_status)
         self.vars['stock_thk'].trace_add('write', self.update_bottom_hatch_status)
         
-    def _preview_mode_changed(self, *args):
-        """Sketch or Wood was clicked: show it, and remember the choice at once (the
-        other settings are remembered when Generate runs)."""
-        self._show_preview_mode()
+    def _start_wood_view(self):
+        """Make the preview and draw the box in the form."""
         try:
-            data = json.loads(self.settings_file.read_text()) if self.settings_file.exists() else {}
-            data['preview_mode'] = self.vars['preview_mode'].get()
-            self.settings_file.write_text(json.dumps(data, indent=4))
-        except (OSError, ValueError) as e:
-            print(f"Failed to save the preview choice: {e}")
-
-    def _show_preview_mode(self):
-        """Put the chosen view on top and bring it up to date with the form."""
-        if self.vars['preview_mode'].get() == "wood":
-            if self.wood_view is None:
-                try:
-                    from wood_view import WoodView
-                    self.wood_view = WoodView(self.preview_holder, width=373, height=320,
-                                              face_tile=self.wood_photo)
-                    self.wood_view.grid(row=0, column=0)
-                except Exception as e:
-                    # No graphics package, or a graphics card that will not draw off screen.
-                    print(f"Wood view unavailable: {e!r}")
-                    self.vars['preview_mode'].set("sketch")
-                    self.preview_note.set(f"The Wood view is not available on this computer: {e}")
-                    return
-            self.wood_view.tkraise()
-            self._update_wood()
-        else:
-            self.preview_3d.tkraise()
-            if not self.preview_note.get().startswith("The Wood view is not available"):
-                self.preview_note.set("")
-            self._update_sketch()
+            from wood_view import WoodView
+            self.wood_view = WoodView(self.preview_holder, width=373, height=320,
+                                      face_tile=self.wood_photo)
+            self.wood_view.grid(row=0, column=0)
+        except Exception as e:
+            # No graphics package, or a graphics card that will not draw off screen.
+            print(f"Wood view unavailable: {e!r}")
+            self.preview_note.set(f"The picture of the box is not available on this computer: {e}")
+            return
+        self._update_wood()
 
     def open_wood_window(self):
         """The Enlarge button: the Wood view in a large window of its own, turned the way
@@ -976,7 +666,7 @@ class BoxCreatorApp(tk.Tk):
         except Exception as e:
             # No graphics package, or a graphics card that will not draw off screen.
             print(f"Wood view unavailable: {e!r}")
-            self.preview_note.set(f"The Wood view is not available on this computer: {e}")
+            self.preview_note.set(f"The picture of the box is not available on this computer: {e}")
             return
         if self.wood_view is not None:
             self.wood_window.view.rotation = self.wood_view.rotation.copy()
@@ -991,18 +681,18 @@ class BoxCreatorApp(tk.Tk):
 
     def _schedule_wood(self, *args):
         """A field changed: redraw the Wood view once the burst of changes is over."""
-        shown = self.vars['preview_mode'].get() == "wood" or self.wood_window is not None
+        shown = self.wood_view is not None or self.wood_window is not None
         if not shown or self._wood_pending:
             return
         self._wood_pending = True
         self.after_idle(self._update_wood)
 
     def _update_wood(self):
-        """Build the box in the form and draw it, in the preview when Wood is chosen there
-        and in the large window when it is open. A mistake in the form keeps the last good
+        """Build the box in the form and draw it, in the preview and in the large window
+        when it is open. A mistake in the form keeps the last good
         box on screen and says why underneath; a feature that was left out is named there too."""
         self._wood_pending = False
-        small = self.wood_view if self.vars['preview_mode'].get() == "wood" else None
+        small = self.wood_view
         large = self.wood_window
         views = [v for v in (small, large.view if large is not None else None) if v is not None]
         if not views:
@@ -1014,7 +704,7 @@ class BoxCreatorApp(tk.Tk):
             for view in views:
                 view.show(model)
             # Say why a feature that is switched on is missing from the picture. The other
-            # warnings wait for the result dialog, as they do with the sketch.
+            # warnings wait for the result dialog.
             note = "\n".join(w for w in warnings if " left out: " in w)
         except box_build.InputError as e:
             note = str(e)
