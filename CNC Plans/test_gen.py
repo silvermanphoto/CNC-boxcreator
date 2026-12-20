@@ -1196,10 +1196,10 @@ def test_wood_face_edges_are_rounded_along_each_internal_cut():
     assert top.contains(-W / 2 + 0.01, 0.0, H / 2 - 0.01)       # the middle finger's tip, at the corner edge
     # A socket's inside corners are drawn at the roundover's radius, though the 1/8 in
     # machine bit would leave them at 1/16 in, and the rounded face edge turns each corner
-    # with them: five pieces and a block at every corner that has a finger on both sides.
+    # with them: five pieces and a block at every socket corner.
     left = model.part("LEFT_RAIL")
     turned = [s for s in left.solids if s.turns_about is not None]
-    assert len(turned) == 5 * 4, f"{len(turned)} turned pieces on the left rail"
+    assert len(turned) == 5 * 8, f"{len(turned)} turned pieces on the left rail"      # every socket corner, the two end sockets' included
     assert all(s.overlaid for s in turned)
     x_face = -W / 2 + 0.005
     corner = (0.25 - R, H / 2 - T + R)             # the center of the middle socket's corner arc, in y and z

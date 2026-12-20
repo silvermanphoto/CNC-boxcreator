@@ -582,6 +582,11 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
         row = sorted((y0, y1, face) for _, _, y0, y1, e, _, face in shaped if e == edge)
         for (_, ya, fa), (yb, _, fb) in zip(row, row[1:]):
             foot_at[(round(edge, 5), round(ya, 5))] = foot_at[(round(edge, 5), round(yb, 5))] = max(fa[1], fb[0])
+        if row and back[edge] > 0:      # a gap that runs out to the rail's own edge has a finger on one side only
+            if row[0][0] > y_min + _EPS:
+                foot_at[(round(edge, 5), round(row[0][0], 5))] = row[0][2][0]
+            if row[-1][1] < y_max - _EPS:
+                foot_at[(round(edge, 5), round(row[-1][1], 5))] = row[-1][2][1]
     for corner, rr, nub in nubs:
         key = (round(corner[0], 5), round(corner[1], 5))
         f = face_at.get(key, 0.0)

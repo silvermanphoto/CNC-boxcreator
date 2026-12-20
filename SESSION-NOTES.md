@@ -3,7 +3,7 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
-## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63 to v1.65)
+## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63 to v1.66)
 
 ### Joel's words, in order
 
@@ -63,6 +63,17 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   0.004 in at all four corners.
 - Still different from that rule, not built: the foot of each gap on the inside face (the box's
   inside corners), and the one corner of each outermost socket, which keeps a miter.
+- Then, on his first marked picture with a red line added along the box's corner edge: "See
+  yellow should be round but red lines not rounded do you get it now". To my restatement
+  "Yellow seams round, the red corner edge square" he answered: "YES! Memorize this and bake it
+  into the box creator render. But also memorize this because i want this performed by the cnc
+  itself when rails are cut from Box Creator".
+- v1.66: the one corner of each outermost socket now turns in a curve like the rest (`foot_at`
+  in `_rail` also covers a gap that runs out to the rail's own edge). Model 31.0 ms, 32,628
+  triangles for the starting 40 in box. At his marked view v1.64 barely shows the side seams as
+  round; v1.65 and v1.66 show them as valleys.
+- The CNC roundover is not started. It reverses the January decision ("manual roundover", cut
+  files square).
 - Lesson: when Joel marks a picture, the marks sit on the surface he means. His yellow was on
   the end grain, mine was looking at the panel beside it.
 
