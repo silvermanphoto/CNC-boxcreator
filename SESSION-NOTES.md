@@ -55,6 +55,14 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
 - Built: tip rounded by 1/8 in along its seated sides and its inside-face edge, corner edge
   square, end finger's free side square. Which tool makes the tip's side edges on the real box
   was not asked; a router riding the face cannot reach them.
+- After the v1.65 picture Joel gave the rule in one line: "BOTH rails get the roundover
+  treatment. Just leave the actual resulting corner unrounded". So "BOTH" is both rails: on
+  either face of the box, the socket's edges belong to one rail and the finger ends to the
+  other, and both are round. Checked on his saved box: all four rails carry rounded finger
+  ends (6, 6, 4, 4), rounded feet and corner sweeps, and the corner edge is wood to within
+  0.004 in at all four corners.
+- Still different from that rule, not built: the foot of each gap on the inside face (the box's
+  inside corners), and the one corner of each outermost socket, which keeps a miter.
 - Lesson: when Joel marks a picture, the marks sit on the surface he means. His yellow was on
   the end grain, mine was looking at the panel beside it.
 
