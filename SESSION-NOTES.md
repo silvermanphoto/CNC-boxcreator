@@ -3,7 +3,7 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
-## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63)
+## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63, v1.64)
 
 ### Joel's words, in order
 
@@ -38,9 +38,26 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
 
 ### Open
 
-- His Router Bit field is 0.125 in, so the model's socket corners are 1/16 in and a 1/8 in finger
-  edge leaves a small crescent in each. The photographs are too coarse to show whether his real
-  sockets have that. Not asked.
+- Settled in v1.64. Told that the model's socket corners were 1/16 in (his Router Bit field is
+  0.125 in) and that a 1/8 in finger edge left a crescent in each, Joel said: "I DO want 1/8 \"
+  round over not 1/16. Render this now here for me to see in this Claude page".
+
+### v1.64: socket corners at 1/8 in
+
+- `_rail` rounds its outline's inside corners to the larger of the machine bit's radius and
+  `ROUNDOVER_RADIUS`. That alone left a crescent at the face: in the outer 1/8 in of the stock
+  the two rounded face edges met in a square miter while the finger's corner was round.
+- `_corner_sweep` carries the rounded face edge round the corner: the cut's arc is 1/8 in at the
+  groove's bottom and 1/4 in at the face about the same center, as a pilot of 3/32 in radius
+  following a 1/8 in corner would leave it (the pilot's size is from memory of the bit, not
+  checked). Five flat-sided quarter-disc pieces, 18 degrees apart, and a block behind them;
+  `Solid.turns_about` shades the five as one curve.
+- A corner at the open end of a rail's outermost gap, and a corner whose finger and gap have
+  different face radii (fingers under 1/4 in wide), keep the miter.
+- Starting 40 in box: model 25.1 ms (14.7 before), one frame 5.3 ms, 23,652 triangles, 437 solids.
+  Most of the model's time is the per-wall loop in `_mesh`.
+- Not raised with Joel beyond one sentence: the cut files are unchanged, so with a 1/8 in machine
+  bit the real socket corner is 1/16 in unless he cuts the joints with a 1/4 in bit.
 
 ## 2026-12-20 — BUILD WOOD VIEW: zoom
 

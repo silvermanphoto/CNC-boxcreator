@@ -8,6 +8,8 @@ each part's outlines into solids:
     stacked through the thickness, so nothing is ever cut from a solid.
   - Every inside corner is rounded to the router bit's radius, as the machine leaves it.
     This is in the model only: the SVG output stays nominal.
+    A socket's inside corners are never drawn smaller than the roundover Joel gives the
+    fingers (ROUNDOVER_RADIUS), whatever the machine's bit: his decision, 2026-12-20.
   - A finger that seats in a round-bottomed socket has its two inner edges rounded over
     by hand, with a 1/8 in radius pilot roundover bit (Whiteside #1980) in a trim router
     (ROUNDOVER_RADIUS), and so has the outside face along every internal cut. Joel does
@@ -244,12 +246,16 @@ ALONG = ((0, 0, 1), (1, 0, 0), (0, 1, 0))       # a profile (through the stock, 
 
 class Solid:
     """A flat shape (an outline and its holes) pushed from c0 to c1 along its third axis."""
-    __slots__ = ("rings", "c0", "c1", "axes", "tris", "overlaid")
+    __slots__ = ("rings", "c0", "c1", "axes", "tris", "overlaid", "turns_about")
 
-    def __init__(self, rings, c0, c1, axes=SHEET, overlaid=False):
-        self.tris, self.rings = triangulate(rings)
+    def __init__(self, rings, c0, c1, axes=SHEET, overlaid=False, turns_about=None, cut=None):
+        # `cut` is the shape already cut into triangles, as triangulate returns it.
+        self.tris, self.rings = cut if cut is not None else triangulate(rings)
         self.c0, self.c1, self.axes = c0, c1, axes
         self.overlaid = overlaid    # laid over another solid of the same part, to shape a corner: not counted as wood
+        # One flat-sided piece of a shape turned about an upright line at this value of
+        # the solid's first axis: its walls are shaded as the turned shape would be.
+        self.turns_about = turns_about
 
     def volume(self):
         return 0.0 if self.overlaid else triangles_area(self.tris) * (self.c1 - self.c0)
@@ -473,7 +479,9 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
     lo = min((p[0] for p in ring), key=lambda x: abs(x - lo))
     hi = min((p[0] for p in ring), key=lambda x: abs(x - hi))
     nubs = []
-    round_inside_corners(ring, radius, nubs)
+    # Joel wants each socket's inside corners at the roundover's radius, so the rounded
+    # finger fills them, even where the machine's bit would leave them smaller.
+    round_inside_corners(ring, max(radius, min(ROUNDOVER_RADIUS, T)), nubs)
     corner_radius = {(round(c[0], 5), round(c[1], 5)): rr for c, rr, _ in nubs}
 
     n = len(ring)
@@ -536,11 +544,24 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
             for p in body]
 
     sliced(part, clean_ring(body), cuts, radius)
+    foot_at = {}        # the roundover across the foot of the gap beside each finger root
+    for edge in (lo, hi):
+        row = sorted((y0, y1, face) for _, _, y0, y1, e, _, face in shaped if e == edge)
+        for (_, ya, fa), (yb, _, fb) in zip(row, row[1:]):
+            foot_at[(round(edge, 5), round(ya, 5))] = foot_at[(round(edge, 5), round(yb, 5))] = max(fa[1], fb[0])
     for corner, rr, nub in nubs:
-        top = T - face_at.get((round(corner[0], 5), round(corner[1], 5)), 0.0)
+        key = (round(corner[0], 5), round(corner[1], 5))
+        f = face_at.get(key, 0.0)
+        top = T - f
         low = rr if clear_sockets else 0.0
         if top > low + _EPS:
             part.solids.append(Solid([clean_ring(nub)], low, top))
+        # Above the nub the roundover bit's pilot follows the rounded corner, so the
+        # rounded face edge turns the corner with it instead of meeting in a miter.
+        if f > _EPS and abs(foot_at.get(key, 0.0) - f) < _EPS and len(nub) > 3:
+            middle = nub[len(nub) // 2]
+            _corner_sweep(part, corner, (1.0 if middle[0] > corner[0] else -1.0),
+                          (1.0 if middle[1] > corner[1] else -1.0), rr, f, T)
     for x0, x1, y0, y1, edge, inner, face in shaped:
         part.solids.append(Solid([_finger_section(y0, y1, T, inner[0], inner[1], face[0], face[1])], x0, x1, ACROSS))
         if back[edge] > 0:      # the finger's rounded face edges run back to where the body now ends
@@ -567,6 +588,46 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
                 part.solids.append(Solid([foot], ya - fa, ya, ALONG, overlaid=True))
             if fb > _EPS:
                 part.solids.append(Solid([foot], yb, yb + fb, ALONG, overlaid=True))
+
+
+def _corner_sweep(part, corner, u, v, rr, f, T):
+    """The rounded face edge carried round a socket's inside corner. The corner's arc,
+    of radius rr, has its center rr from both walls: u and v are the directions from
+    the corner to that center along the part's x and y. At the face the cut is f wider,
+    so the arc there has radius rr + f about the same center. The curve between is a
+    quarter-round turned about that center, built from flat-sided pieces a fifth of a
+    quarter turn apart, each a quarter disc pushed along the tangent and shaded as the
+    turned shape. Behind them a block fills the corner out to the two walls. All of it
+    lies over the foot and finger pieces."""
+    cx, cy = corner[0] + u * rr, corner[1] + v * rr
+    outer = rr + f
+    # Every piece has the same section, a quarter disc: cut it into triangles once.
+    section = [(0.0, T - f)]
+    _arc(0.0, T - f, f, 90.0, section)                             # from the face round to the nub's wall
+    tris, rings = triangulate([clean_ring(section)])
+    step = 90.0 / ARC_STEPS_PER_QUARTER
+    half = math.radians(step / 2.0)
+    reach = outer * math.tan(half)
+    for k in range(ARC_STEPS_PER_QUARTER):
+        a = math.radians(step * (k + 0.5))
+        out_dir = (-u * math.cos(a), -v * math.sin(a), 0.0)        # from the center toward the wood
+        tangent = (out_dir[1], -out_dir[0], 0.0)
+        a0 = cx * out_dir[0] + cy * out_dir[1]
+        c0 = cx * tangent[0] + cy * tangent[1]
+        at = a0 + outer
+        cut = ([(t[0] + at, t[1], t[2] + at, t[3], t[4] + at, t[5]) for t in tris],
+               [[(a + at, b) for a, b in ring] for ring in rings])
+        part.solids.append(Solid(None, c0 - reach, c0 + reach, (out_dir, (0.0, 0.0, 1.0), tangent),
+                                 overlaid=True, turns_about=a0, cut=cut))
+    # The block's curved side follows the same flat sides: the two walls, then one for each piece.
+    block = [(corner[0] - u * f, corner[1] - v * f), (corner[0] - u * f, cy)]
+    turns = [step / 4.0] + [step * k for k in range(1, ARC_STEPS_PER_QUARTER)] + [90.0 - step / 4.0]
+    for k, degrees in enumerate(turns):
+        a = math.radians(degrees)
+        far = outer / math.cos(half / 2.0 if k in (0, len(turns) - 1) else half)
+        block.append((cx - u * far * math.cos(a), cy - v * far * math.sin(a)))
+    block.append((cx, corner[1] - v * f))
+    part.solids.append(Solid([clean_ring(block)], T - f, T, overlaid=True))
 
 
 def _arc(cx, cy, r, a_from, pts):
@@ -796,7 +857,7 @@ def _mesh(model):
     import numpy as np   # loaded here so that importing the engine stays light
 
     tri_ab, tri_c, tri_s = [], [], []        # cap triangles: corners, both heights, solid number
-    wall_p, wall_q, wall_n0, wall_n1, wall_c, wall_s = [], [], [], [], [], []
+    wall_p, wall_q, wall_n0, wall_n1, wall_c, wall_s, wall_t = [], [], [], [], [], [], []
     axes, frames, origins, grains = [], [], [], []
     for number, part in enumerate(model.parts):
         for solid in part.solids:
@@ -827,6 +888,7 @@ def _mesh(model):
                     wall_n1.append(n1)
                     wall_c.append((solid.c0, solid.c1))
                     wall_s.append(s)
+                    wall_t.append(float('nan') if solid.turns_about is None else solid.turns_about)
 
     axes = np.array(axes, dtype=np.float64)                 # (S, 3 axes, 3)
     frames = np.array(frames, dtype=np.float64)
@@ -863,6 +925,14 @@ def _mesh(model):
         wall_abc[:, j, :2] = point
         wall_abc[:, j, 2] = wc[:, top]
         wall_nrm[:, j, :2] = normal
+    turned = np.array(wall_t, dtype=np.float64)
+    rows = ~np.isnan(turned)
+    if rows.any():
+        half = (wc[rows, 1] - wc[rows, 0]) / 2.0
+        for j, (point, normal, top) in enumerate(corners):
+            angle = np.arctan2(half if top else -half, point[rows, 0] - turned[rows])
+            wall_nrm[rows, j, 0] = normal[rows, 0] * np.cos(angle)
+            wall_nrm[rows, j, 2] = normal[rows, 0] * np.sin(angle)
     wall_solid = np.broadcast_to(ws[:, None], (m, 6))
 
     abc = np.concatenate([cap_abc.reshape(-1, 3), wall_abc.reshape(-1, 3)])
