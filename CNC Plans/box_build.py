@@ -99,6 +99,7 @@ class Build:
 # ==============================================================================
 
 HINGE_SIDES = ('top', 'bottom', 'left', 'right')
+LEAST_FINGER_WIDTH_MM = 1.0
 
 
 def least_lid_gap_in(span_in, stock_in, fit_adj_in=0.0):
@@ -171,6 +172,11 @@ def config_from_form(values):
     cfg['TOOL_D_PRIMARY'] = _to_mm(values, 'tool_primary')   # always inches
     cfg['FIT_TOLERANCE'] = _to_mm(values, 'glue_gap', 'glue_gap_unit')
     cfg['TARGET_FINGER_WIDTH'] = _to_mm(values, 'finger_width', 'finger_width_unit')
+    # Fingers under about 0.25 mm are read as a crooked edge by the straightness check, and
+    # no bit cuts fingers that small (CNC-106).
+    if cfg['TARGET_FINGER_WIDTH'] < LEAST_FINGER_WIDTH_MM:
+        raise InputError(f"{_label('finger_width')} ({cfg['TARGET_FINGER_WIDTH']:.3f} mm) must be at least "
+                         f"{LEAST_FINGER_WIDTH_MM:g} mm ({convert_to_inches(LEAST_FINGER_WIDTH_MM):.3f} in).")
 
     stock_thk_in = convert_to_inches(cfg['STOCK_THICKNESS'])
     fit_adj_in = convert_to_inches(_to_mm(values, 'lid_fit_adjustment', 'lid_fit_unit'))
@@ -233,6 +239,25 @@ def config_from_form(values):
         if cfg[key] <= least:
             raise InputError(f"{_label(name)} ({convert_to_inches(cfg[key]):.3f} in) must be more than {why} "
                              f"({convert_to_inches(least):.3f} in), or the box has no inside.")
+
+    # The front and back panels each need a rim to sit on the rails and a plug to drop
+    # inside them: the rim must be above zero and two rims must be less than the panel's
+    # smaller side (CNC-106).
+    smaller_in = min(total_w_in, total_h_in)
+
+    def under(limit_in):
+        return f"{math.floor(round(limit_in * 1000, 6) - 1e-6) / 1000:.3f} in"
+
+    if rim_width_in <= 1e-9:
+        raise InputError(f"{_label('lid_fit_adjustment')} ({fit_adj_in:.3f} in) takes away the whole rim of the front "
+                         f"and back panels, so they have no step to sit on. Enter more than "
+                         f"{-stock_thk_in:.3f} in, which is minus the Stock Thickness.")
+    if 2 * rim_width_in >= smaller_in - 1e-9:
+        raise InputError(f"{_label('lid_fit_adjustment')} ({fit_adj_in:.3f} in) leaves no plug on the front and back "
+                         f"panels. Enter {under(smaller_in / 2.0 - stock_thk_in)} or less.")
+    if 2 * front_rim_in >= smaller_in - 1e-9:
+        raise InputError(f"{_label('lid_gap')} ({lid_gap_in:.3f} in) leaves no plug on the front panel. "
+                         f"Enter {under(smaller_in / 2.0 - rim_width_in)} or less.")
 
     # The finger joints run along the Depth. Each finger is one cell of the layout less
     # half the Glue Gap on each inner side, so a gap of half a cell or more cuts the

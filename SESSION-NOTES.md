@@ -198,8 +198,12 @@ Joel asked whether the joinery logic works at every size and proportion. No code
 - Calls made without asking: the ceiling is half a finger (the December review's figure; Joel may
   want a lower one), and the shallow box and the bit are warnings so a run still writes files (a
   butt joint can be wanted, and a second, smaller bit can cut the joints).
-- Still open in CNC-106: a Finger Width near zero stops the run with a crooked-edge traceback,
-  and Shrink Lid Fit is unchecked (200 mm gives a negative plug).
+- Joel said "Add them" for the rest of CNC-106; landed as v1.59. Measured first on a 14 x 14 x
+  2.5 in box with the Glue Gap at zero: Finger Width 0.01, 0.1 and 0.2 mm stopped the run with
+  "TOP EDGE NOT STRAIGHT", 0.3 mm and up built. Shrink Lid Fit of -15 mm or less built with a rim
+  of zero or less, and 163 mm or more built with a plug of negative width; a hinged lid's Lid Gap
+  of 7 in did the same. All are now refused by name. The Finger Width floor is 1 mm, the December
+  review's figure.
 
 ## 2026-12-19 — WOOD VIEW POP-OUT
 

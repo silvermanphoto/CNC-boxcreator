@@ -111,6 +111,8 @@ def run_test():
     test_cnc102_glue_gap_is_kept_under_half_a_finger()
     test_cnc106_shallow_box_is_named_a_butt_joint()
     test_cnc106_router_bit_is_checked_against_the_joint()
+    test_cnc106_finger_width_has_a_floor()
+    test_cnc106_lid_fit_keeps_a_rim_and_a_plug()
     test_cnc36_crooked_edge_stops_the_run()
     test_cnc42_finder_label_takes_the_path_as_an_argument()
     test_wood_triangles_cover_their_outline()
@@ -723,6 +725,43 @@ def test_cnc106_router_bit_is_checked_against_the_joint():
                           tool_primary=str(bit), finger_width=str(2 * bit), finger_width_unit="in", glue_gap="0")
             assert not [x for x in joint_warnings(values) if "narrowest cut" in x], (bit, tenth_mm)
     print("  PASS [CNC-106] a router bit wider than the joint's narrowest cut is named, with the finger width that fits")
+
+
+def test_cnc106_finger_width_has_a_floor():
+    # CNC-106: a Finger Width near zero used to stop the run with a crooked-edge traceback.
+    for width, unit in (("0.01", "mm"), ("0.2", "mm"), ("0.99", "mm"), ("0.03", "in")):
+        msg = input_error(form(finger_width=width, finger_width_unit=unit, glue_gap="0"))
+        assert "Finger Width (" in msg and "must be at least 1 mm (0.039 in)" in msg, msg
+    cfg, _ = C.config_from_form(form(finger_width="1", glue_gap="0"))
+    assert C.build_all(cfg, "TEST").passed
+    print("  PASS [CNC-106] a Finger Width under 1 mm is refused by name; 1 mm builds")
+
+
+def test_cnc106_lid_fit_keeps_a_rim_and_a_plug():
+    # CNC-106: Shrink Lid Fit used to accept a rim of zero or less (no step) and a rim of
+    # half the panel or more (a plug with a negative width, under "layout check passed").
+    box = dict(width="14", height="20", depth="2.5", lid_fit_unit="mm")       # stock 15 mm, 0.591 in
+    cases = (
+        (form(lid_fit_adjustment="-15", **box), "Shrink Lid Fit (-0.591 in) takes away the whole rim"),
+        (form(lid_fit_adjustment="-20", **box), "Enter more than -0.591 in, which is minus the Stock Thickness"),
+        (form(lid_fit_adjustment="200", **box), "Shrink Lid Fit (7.874 in) leaves no plug on the front and back panels. Enter 6.409 in or less."),
+        (form(lid_fit_adjustment="6.41", lid_fit_unit="in", width="14", height="20", depth="2.5"), "leaves no plug"),
+        (form(hinged_lid_enabled=True, lid_gap="7", **box), "Lid Gap (7.000 in) leaves no plug on the front panel. Enter 6.409 in or less."),
+    )
+    for values, expected in cases:
+        msg = input_error(values)
+        assert expected in msg, msg
+    # Each limit the messages name builds, with a plug of positive size.
+    for values in (form(lid_fit_adjustment="6.409", lid_fit_unit="in", width="14", height="20", depth="2.5"),
+                   form(lid_fit_adjustment="-14.9", **box),
+                   form(hinged_lid_enabled=True, lid_gap="6.409", **box),
+                   form(lid_fit_adjustment="0.5", **box)):
+        cfg, _ = C.config_from_form(values)
+        assert 0 < cfg['BACK_RIM_WIDTH_IN'] and 2 * cfg['FRONT_RIM_WIDTH_IN'] < 14, cfg['FRONT_RIM_WIDTH_IN']
+        b = C.build_all(cfg, "TEST")
+        assert b.passed, b.report
+        assert "--" not in b.files[b.master_key], "a negative length in the master layout"
+    print(f"  PASS [CNC-106] {len(cases)} Shrink Lid Fit and Lid Gap values that leave no rim or no plug are refused; the limits build")
 
 
 def test_cnc36_crooked_edge_stops_the_run():
