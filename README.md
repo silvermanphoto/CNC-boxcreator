@@ -53,7 +53,8 @@ already exist: choose it with Browse.
 Beside the form, the preview shows the
 assembled box as Baltic birch plywood, drawn by the graphics card (through
 Metal on a Mac) from the same part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
-double-click to return to the opening angle. The Wood view rounds every inside
+scroll to zoom in on the spot under the pointer, up to 12 times;
+double-click to return to the opening angle and size. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
 corners for Carbide Create. It also shows each finger as it is after the hand
 step that follows the cut: the two edges that seat in a socket rounded over

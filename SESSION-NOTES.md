@@ -3,6 +3,20 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-20 — BUILD WOOD VIEW: zoom
+
+Landed as v1.62, after Joel asked why the 1/4 in finger roundover (v1.61, from the pop-out
+session) did not show.
+
+- Cause, measured: the roundover is drawn, but the preview shows his 14 x 14 x 2.5 in box at
+  about 18 pixels per inch, so a 1/4 in radius is about 4 pixels; about 12 in the large window.
+- Joel chose "Add zoom". Scrolling zooms on the spot under the pointer, 6% per scroll unit, 1 to
+  12 times. Hidden-window check: 12 scroll events of 3 units reach 9.2 times; one frame at that
+  zoom takes 4.7 ms in the preview and 15.7 ms at 1,000 by 860 at 12 times; dragging while
+  zoomed turns the box, slower by the zoom; double-click resets angle and size.
+- A picture zoomed 2 times differs from the same view drawn at twice the size by 0.57 of 255.
+- Not checked on screen: the feel of two-finger scrolling on the trackpad, and its direction.
+
 ## 2026-12-20 — WOOD VIEW POP-OUT: finger roundover (v1.61)
 
 Joel saw the large Wood view on screen ("it looks fucking amazing") and asked for the finger

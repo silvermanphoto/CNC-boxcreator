@@ -278,6 +278,22 @@ def start_rotation():
     return _turn('x', START_TILT) @ _turn('y', START_TURN) @ _UPRIGHT
 
 
+MOST_ZOOM = 12.0
+
+
+def zoom_about(zoom, shift, new_zoom, px, py):
+    """The zoom and the shift that keep the spot under the pointer where it is.
+
+    The picture is the fitted view enlarged `zoom` times about its center and then moved
+    by `shift`, both measured as the picture runs from -1 at its left and bottom to +1
+    at its right and top; (px, py) is the pointer on that scale. The zoom stays between
+    1 and MOST_ZOOM, and the shift never moves the fitted view's edge inside the picture."""
+    new_zoom = min(max(new_zoom, 1.0), MOST_ZOOM)
+    reach = new_zoom - 1.0
+    moved = (min(max(p - new_zoom * (p - s) / zoom, -reach), reach) for p, s in ((px, shift[0]), (py, shift[1])))
+    return new_zoom, tuple(moved)
+
+
 def facing(turn, tilt):
     """The rotation that shows the box turned `turn` degrees to show its left side and
     tilted `tilt` degrees to show its top (negative values show the right and the bottom)."""
@@ -529,10 +545,11 @@ class WoodRenderer:
                                  for z in (lo[2], hi[2])]) - self.center
         self.model = model
 
-    def render(self, rotation=None, scale=None):
+    def render(self, rotation=None, scale=None, zoom=1.0, shift=(0.0, 0.0)):
         """The loaded box as a Pillow picture, turned by `rotation` (a 3x3 from the box's
         directions to the viewer's; None for the opening angle), drawn at `scale` times
-        its size (None for the renderer's own)."""
+        its size (None for the renderer's own), then enlarged `zoom` times about the
+        picture's center and moved by `shift` (see zoom_about)."""
         device = self.device
         rot = start_rotation() if rotation is None else np.asarray(rotation, dtype=np.float64)
         w, h, k = self.width, self.height, self.scale if scale is None else scale
@@ -547,6 +564,8 @@ class WoodRenderer:
         proj = np.array([[f * h / w, 0, 0, 0], [0, f, 0, 0],
                          [0, 0, far / (near - far), far * near / (near - far)],
                          [0, 0, -1, 0]])
+        # Zoom after the perspective, so the box is drawn again at full sharpness.
+        proj = np.array([[zoom, 0, 0, shift[0]], [0, zoom, 0, shift[1]], [0, 0, 1, 0], [0, 0, 0, 1]]) @ proj
         # The wall the shadow falls on stands just behind the box's farthest corner.
         wall_z = float((self.corners @ rot.T)[:, 2].min()) - radius * 0.02
         stock = float(self.model.stock)
@@ -630,8 +649,8 @@ DOUBLE_SIZE_LIMIT = 2_400_000
 
 
 class WoodView(tk.Frame):
-    """The Wood view as a Tk widget. Drag to turn the box any way round; double-click
-    for the opening angle. With `fills`, the picture is as large as the space the
+    """The Wood view as a Tk widget. Drag to turn the box any way round; scroll to zoom
+    in on the spot under the pointer; double-click for the opening angle and size. With `fills`, the picture is as large as the space the
     widget is given, and is drawn again whenever that space changes."""
 
     DEGREES_PER_PIXEL = 0.55            # in the preview's 320 pixel high picture
@@ -648,6 +667,7 @@ class WoodView(tk.Frame):
         self._photo = ImageTk.PhotoImage(Image.new('RGB', (width, height), BACKGROUND))
         self.label = tk.Label(self, image=self._photo, bd=0, highlightthickness=0, bg="#f0f0f0")
         self.rotation = start_rotation()
+        self.zoom, self.shift = 1.0, (0.0, 0.0)
         self._last = None
         self._pending = None            # a drawing waiting for the next idle moment
         self._fitting = None            # a change of size waiting for the window to settle
@@ -660,6 +680,7 @@ class WoodView(tk.Frame):
         self.label.bind("<Button-1>", self._press)
         self.label.bind("<B1-Motion>", self._drag)
         self.label.bind("<Double-Button-1>", self._reset)
+        self.label.bind("<MouseWheel>", self._wheel)
 
     def show(self, model):
         """Draw this box, keeping the angle it is turned to."""
@@ -675,14 +696,27 @@ class WoodView(tk.Frame):
         dx, dy = event.x - self._last[0], event.y - self._last[1]
         self._last = (event.x, event.y)
         # The same sweep of the mouse across the picture turns the box the same amount
-        # at any size.
-        k = self.DEGREES_PER_PIXEL * 320.0 / self.renderer.height
+        # at any size, and less when zoomed in, so a close view stays in hand.
+        k = self.DEGREES_PER_PIXEL * 320.0 / self.renderer.height / self.zoom
         self.rotation = _turn('x', dy * k) @ _turn('y', dx * k) @ self.rotation
         if self._pending is None:           # one drawing per screen refresh, however fast the mouse
             self._pending = self.after_idle(self._redraw)
 
+    def _wheel(self, event):
+        """Scrolling up zooms in on the spot under the pointer; down zooms back out."""
+        if self.renderer.model is not None:
+            steps = event.delta / 120.0 if abs(event.delta) >= 120 else event.delta   # a wheel on Windows counts in 120s
+            steps = min(max(steps, -8.0), 8.0)
+            px = 2.0 * event.x / self.renderer.width - 1.0
+            py = 1.0 - 2.0 * event.y / self.renderer.height
+            self.zoom, self.shift = zoom_about(self.zoom, self.shift, self.zoom * math.exp(0.06 * steps), px, py)
+            if self._pending is None:
+                self._pending = self.after_idle(self._redraw)
+        return "break"      # the form beside the picture must not scroll as well
+
     def _reset(self, _event):
         self.rotation = start_rotation()
+        self.zoom, self.shift = 1.0, (0.0, 0.0)
         self._redraw()
 
     def _resized(self, event):
@@ -707,7 +741,8 @@ class WoodView(tk.Frame):
         renderer = self.renderer
         if renderer.model is not None:
             double = renderer.width * renderer.height <= DOUBLE_SIZE_LIMIT
-            self._photo.paste(renderer.render(self.rotation, scale=2 if double else 1))
+            self._photo.paste(renderer.render(self.rotation, scale=2 if double else 1,
+                                              zoom=self.zoom, shift=self.shift))
 
     def destroy(self):
         for waiting in (self._pending, self._fitting):

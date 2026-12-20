@@ -123,6 +123,7 @@ def run_test():
     test_wood_view_draws_off_screen()
     test_wood_view_is_fast_enough()
     test_wood_view_draws_at_any_size()
+    test_wood_view_zooms_on_the_pointer()
     test_wood_face_photograph()
     print("--- Hinged lid ---")
     test_hinged_lid_cut()
@@ -1262,6 +1263,43 @@ def test_wood_view_is_fast_enough():
     assert min(frame_ms) < 30, f"a frame takes {min(frame_ms):.1f} ms"
     print(f"  PASS [Wood] model {min(model_ms):.1f} ms (limit 50), one frame {min(frame_ms):.1f} ms (limit 30), "
           f"{len(mesh) // 3} triangles")
+
+
+def test_wood_view_zooms_on_the_pointer():
+    """Scroll to zoom: the spot under the pointer stays put, the zoom stays between 1 and
+    its limit, the fitted view's edge never comes inside the picture, and a zoomed
+    picture is the same view drawn larger, not an enlarged picture."""
+    import wood_view
+    from PIL import ImageChops, ImageStat
+    zoom, shift = 1.0, (0.0, 0.0)
+    for new, px, py in ((2.0, 0.5, -0.25), (5.0, -0.8, 0.6), (3.0, 0.1, 0.1), (11.0, 0.9, 0.9)):
+        spot = ((px - shift[0]) / zoom, (py - shift[1]) / zoom)
+        zoom, shift = wood_view.zoom_about(zoom, shift, new, px, py)
+        assert zoom == new and all(abs(s) <= zoom - 1 + 1e-12 for s in shift), (zoom, shift)
+        assert abs(zoom * spot[0] + shift[0] - px) < 1e-9 and abs(zoom * spot[1] + shift[1] - py) < 1e-9
+    assert wood_view.zoom_about(3.0, (1.5, -2.0), 0.2, 0.7, 0.7) == (1.0, (0.0, 0.0))
+    assert wood_view.zoom_about(10.0, (0.0, 0.0), 500.0, 0.0, 0.0)[0] == wood_view.MOST_ZOOM
+    assert wood_view.zoom_about(1.0, (0.0, 0.0), 4.0, 1.0, -1.0) == (4.0, (-3.0, 3.0))   # a corner stays a corner
+
+    cfg, _ = C.config_from_form(form(width="14", height="14", depth="2.5", window_w="", window_h=""))
+    model = C.build_model(cfg)
+    renderer = wood_view.WoodRenderer(400, 340)
+    try:
+        renderer.set_model(model)
+        plain = renderer.render()
+        zoom, shift = wood_view.zoom_about(1.0, (0.0, 0.0), 2.0, -0.5, 0.5)     # pointer a quarter in from the top left
+        close = renderer.render(zoom=zoom, shift=shift)
+        renderer.resize(800, 680)
+        # Zoomed 2 times about that spot, the picture shows the fitted view from -0.75 to 0.25
+        # across and -0.25 to 0.75 up: that part of the same view drawn at twice the size.
+        double = renderer.render().crop((100, 85, 500, 425))
+    finally:
+        renderer.release()
+    same = sum(ImageStat.Stat(ImageChops.difference(close, double)).mean) / 3
+    other = sum(ImageStat.Stat(ImageChops.difference(close, plain)).mean) / 3
+    assert same < 2.0 < other / 3, (same, other)
+    print(f"  PASS [Wood] zoom keeps the spot under the pointer; a picture zoomed 2 times differs from the same view "
+          f"drawn at twice the size by {same:.2f} of 255 (from the unzoomed picture by {other:.1f})")
 
 
 def test_wood_view_draws_at_any_size():

@@ -530,7 +530,7 @@ class BoxCreatorApp(tk.Tk):
                  wraplength=373, justify="left", anchor="nw").pack(fill=tk.BOTH, expand=True)
 
         # Hint text for interaction
-        tk.Label(right_col, text="Click and drag to rotate object", font=FONT_HINT, bg=BG_COLOR, fg=TEXT_HINT).pack(anchor="center", pady=(0, 8))
+        tk.Label(right_col, text="Drag to turn, scroll to zoom, double-click to reset", font=FONT_HINT, bg=BG_COLOR, fg=TEXT_HINT).pack(anchor="center", pady=(0, 8))
 
         # Generate Button
         PillButton(right_col, width=220, height=50, color="#00be03", text="GENERATE SVGs",
