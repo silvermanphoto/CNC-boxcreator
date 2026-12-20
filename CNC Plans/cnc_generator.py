@@ -15,7 +15,7 @@ wood_view.py draws the Wood view for the window.
 
 Everything in the engine is re-exported below, so a script or test that does
 `import cnc_generator` keeps working, and does so without opening a window or loading
-Tk or matplotlib.
+Tk.
 """
 
 import sys
@@ -35,14 +35,14 @@ def _get_blender_generator():
 def ensure_dependencies():
     """Stop with the real import error if a package the window needs does not load.
 
-    CNC-03: never runs pip. A failed import is as likely to be a broken install (a Python
-    whose XML module cannot load broke matplotlib's Tk backend here) as a missing package,
-    and reinstalling would hide that behind a network call. The Tk backend is checked too,
-    because `import matplotlib` alone can succeed while it fails.
+    CNC-03: never runs pip. A failed import is as likely to be a broken install as a
+    missing package, and reinstalling would hide that behind a network call. Pillow's Tk
+    bridge is checked too, because `import PIL` alone can succeed while it fails. The
+    graphics package is not checked here: without it the window says so and still works.
     """
     if getattr(sys, 'frozen', False):
         return
-    required = ['matplotlib', 'matplotlib.backends.backend_tkagg']
+    required = ['PIL', 'PIL.ImageTk']
     problems = []
     for pkg in required:
         try:

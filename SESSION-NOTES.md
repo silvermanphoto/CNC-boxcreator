@@ -3,6 +3,23 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-20 — BUILD WOOD VIEW: wood picture only, raised Enlarge button
+
+Landed as v1.60.
+
+- Joel's words, with a screenshot of the preview's controls: "Remove 'sketch' option. And
+  accordingly, 'wood' label is unnecessary because that will be the only rendering. Keep
+  'Enlarge' button but make it a skeuomorphic button".
+- Calls made without asking: the Sketch view's code and the window's use of matplotlib were
+  removed, since nothing reaches them once the switch is gone (git keeps them at 2d3ed19); with no
+  graphics card the preview is now empty with a note, where it used to fall back to the sketch.
+  The button is a neutral light key (rim, domed face lit from above, shadow beneath), 100 by 28.
+- Checked in a hidden window: one raised button and no switch, the picture appears and follows
+  the form, press and release opens the large window, a second press keeps the same one, a
+  release outside the button opens nothing, matplotlib is not loaded, the settings file is not
+  written. Not seen on screen: the button's label is Tk text, so its exact look over the face
+  was judged from a Pillow drawing in the same font.
+
 ## 2026-12-20 — BOX MAKER OTHER USES: hinged lid (v1.56)
 
 Joel asked for five other things the app could make with minor changes, then whether a hinged lid

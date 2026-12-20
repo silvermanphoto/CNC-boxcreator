@@ -4,7 +4,7 @@
   2. build_all          every output file is built in memory from those settings
   3. write_output       the files are written into a new "Box SVGs vN" folder
 
-generate() runs steps 2 and 3. Nothing here imports the window, Tk or matplotlib."""
+generate() runs steps 2 and 3. Nothing here imports the window or Tk."""
 
 import json
 import math
@@ -29,7 +29,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.59"
+APP_VERSION = "1.60"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -59,7 +59,6 @@ FORM_DEFAULTS = {
     'hinged_lid_enabled': False,                  # the front panel swings on a hinge in place of being glued in
     'lid_gap': "0.0625", 'lid_gap_unit': "in",    # clearance each side of a hinged lid's plug
     'hinge_side': "top",                          # the front panel's edge that carries the hinge
-    'preview_mode': "wood",                       # the 3D preview: "sketch" or "wood"
 }
 
 # What each field is called in the window, for messages about it.
