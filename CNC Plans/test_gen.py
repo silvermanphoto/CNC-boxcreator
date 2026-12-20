@@ -108,6 +108,9 @@ def run_test():
     test_cnc41_short_box_leaves_cleats_out()
     test_cnc32_bottom_panel_errors_surface()
     test_cnc35_failed_run_leaves_no_folder()
+    test_cnc102_glue_gap_is_kept_under_half_a_finger()
+    test_cnc106_shallow_box_is_named_a_butt_joint()
+    test_cnc106_router_bit_is_checked_against_the_joint()
     test_cnc36_crooked_edge_stops_the_run()
     test_cnc42_finder_label_takes_the_path_as_an_argument()
     test_wood_triangles_cover_their_outline()
@@ -657,6 +660,68 @@ def test_cnc35_failed_run_leaves_no_folder():
         assert os.listdir(tmp) == [], os.listdir(tmp)
         assert C.next_version(out) == 1
     print("  PASS [CNC-35] a run that fails leaves no folder and does not use up the number")
+
+
+def test_cnc102_glue_gap_is_kept_under_half_a_finger():
+    # CNC-102: a Glue Gap of half a finger or more thins, removes or inverts the fingers.
+    # 0.5 typed with inches chosen, where 0.5 mm was meant, is the likely slip.
+    cases = (
+        (form(glue_gap="0.5", glue_gap_unit="in"), "Glue Gap (12.700 mm, 0.5000 in) must be less than half the width of a finger"),
+        (form(glue_gap="8", glue_gap_unit="mm"), "Check its in/mm switch"),
+        (form(glue_gap="-0.5", glue_gap_unit="mm"), "Glue Gap must be zero or more"),
+        (form(depth="2.5", glue_gap="6.35", glue_gap_unit="mm"), "half the width of a finger (6.350 mm)"),
+    )
+    for values, expected in cases:
+        msg = input_error(values)
+        assert expected in msg, msg
+    for gap in ("0", "0.5", "6.3"):
+        cfg, _ = C.config_from_form(form(depth="2.5", glue_gap=gap, glue_gap_unit="mm"))
+        build = C.build_all(cfg, "TEST")
+        assert build.passed, (gap, build.report)
+    print(f"  PASS [CNC-102] {len(cases)} glue gaps that ruin the fingers are refused; zero to under half a finger builds")
+
+
+def joint_warnings(values):
+    return [w for w in C.config_from_form(values)[1] if "butt joint" in w or "narrowest cut" in w]
+
+
+def test_cnc106_shallow_box_is_named_a_butt_joint():
+    # CNC-106: under 1.5 finger widths deep the layout has one finger the full depth, so
+    # nothing interlocks. The run goes on and the result says so.
+    w = joint_warnings(form(depth="0.8"))
+    assert len(w) == 1 and "Depth (0.800 in) is less than 1.5 times the Finger Width" in w[0], w
+    assert "Finger Width of 13.5 mm or less" in w[0], w
+    assert C.compute_finger_layout(0.8 * 25.4, 13.5)[0] == 3
+    w = joint_warnings(form(depth="0.8", finger_width="0.6", finger_width_unit="in"))
+    assert "Finger Width of 0.533 in or less" in w[0], w
+    assert C.compute_finger_layout(0.8 * 25.4, 0.533 * 25.4)[0] == 3
+    # 22.5 mm is 1.5 times 15 mm: three cells, no warning.
+    assert not joint_warnings(form(depth="22.5", depth_unit="mm"))
+    assert not joint_warnings(form())
+    print("  PASS [CNC-106] a box too shallow for fingers is named a butt joint, with the finger width that fixes it")
+
+
+def test_cnc106_router_bit_is_checked_against_the_joint():
+    # CNC-106: the bit must enter the gap between two fingers (a cell plus the Glue Gap)
+    # and, from five cells up, a side rail's closed socket (one cell).
+    w = joint_warnings(form(depth="1", tool_primary="0.375"))            # 3 cells of 8.47 mm, gap 0.5 mm
+    assert len(w) == 1 and "Router Bit (0.375 in) is wider than the narrowest cut in the finger joints (0.353 in)" in w[0], w
+    assert "at this Depth no Finger Width gives fingers it can cut" in w[0], w
+    # Each finger width the warning names clears it.
+    w = joint_warnings(form(depth="2.5", finger_width="3", tool_primary="0.25"))     # 21 cells of 3.02 mm
+    assert len(w) == 1 and "Finger Width of 12.7 mm or more" in w[0], w
+    assert not joint_warnings(form(depth="2.5", finger_width="12.7", tool_primary="0.25"))
+    w = joint_warnings(form(depth="28", depth_unit="mm", finger_width="5", tool_primary="0.375"))   # only 3 cells fit
+    assert len(w) == 1 and w[0].endswith("Finger Width of 18.6 mm."), w
+    assert not joint_warnings(form(depth="28", depth_unit="mm", finger_width="18.6", tool_primary="0.375"))
+    assert not joint_warnings(form(depth="1", tool_primary="0.25"))
+    # Asking for twice the bit always fits, at every depth that gets fingers.
+    for bit in (0.0625, 0.125, 0.25, 0.375, 0.5):
+        for tenth_mm in range(int(3 * bit * 254) + 1, 3000, 7):
+            values = form(depth=str(tenth_mm / 10), depth_unit="mm", stock_thk="3", stock_unit="mm",
+                          tool_primary=str(bit), finger_width=str(2 * bit), finger_width_unit="in", glue_gap="0")
+            assert not [x for x in joint_warnings(values) if "narrowest cut" in x], (bit, tenth_mm)
+    print("  PASS [CNC-106] a router bit wider than the joint's narrowest cut is named, with the finger width that fits")
 
 
 def test_cnc36_crooked_edge_stops_the_run():

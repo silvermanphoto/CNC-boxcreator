@@ -16,6 +16,7 @@ from pathlib import Path
 import blender_generator
 from utils import convert_to_inches
 from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN,
+                       compute_finger_layout,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
                        generate_combined_visualization, hatch_lid_nests,
@@ -28,7 +29,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.57"
+APP_VERSION = "1.58"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -232,6 +233,56 @@ def config_from_form(values):
         if cfg[key] <= least:
             raise InputError(f"{_label(name)} ({convert_to_inches(cfg[key]):.3f} in) must be more than {why} "
                              f"({convert_to_inches(least):.3f} in), or the box has no inside.")
+
+    # The finger joints run along the Depth. Each finger is one cell of the layout less
+    # half the Glue Gap on each inner side, so a gap of half a cell or more cuts the
+    # fingers to slivers, removes them or turns them inside out (CNC-102).
+    cells, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg['TARGET_FINGER_WIDTH'])
+    gap_mm = cfg['FIT_TOLERANCE']
+    if gap_mm < 0:
+        raise InputError(f"{_label('glue_gap')} must be zero or more.")
+    if gap_mm >= cell_mm / 2.0:
+        raise InputError(f"{_label('glue_gap')} ({gap_mm:.3f} mm, {convert_to_inches(gap_mm):.4f} in) must be less than "
+                         f"half the width of a finger ({cell_mm / 2.0:.3f} mm), or the fingers are cut away. "
+                         f"Check its in/mm switch.")
+    finger_unit = values['finger_width_unit']
+
+    def in_finger_unit(mm, up):
+        """A finger width in the unit chosen for Finger Width, rounded the safe way."""
+        step, digits, size = (0.001, 3, convert_to_inches(mm)) if finger_unit == "in" else (0.1, 1, mm)
+        steps = size / step
+        steps = math.ceil(round(steps, 6)) if up else math.floor(round(steps, 6))
+        return f"{steps * step:.{digits}f} {finger_unit}"
+
+    if cells < 3:
+        # One finger the full depth: the top and bottom rails are plain planks (CNC-106).
+        warnings.append(f"The corners have no fingers: {_label('depth')} ({convert_to_inches(cfg['BOX_DEPTH']):.3f} in) "
+                        f"is less than 1.5 times the {_label('finger_width')}, so each corner is a plain butt joint. "
+                        f"For fingers, enter a {_label('finger_width')} of "
+                        f"{in_finger_unit(cfg['BOX_DEPTH'] / 1.5, up=False)} or less.")
+    else:
+        # What the bit must enter: the gap between two fingers of a top or bottom rail (a
+        # cell plus the Glue Gap) and, from five cells up, a closed socket of a side
+        # rail (one cell) (CNC-106).
+        narrowest_mm = cell_mm + gap_mm if cells == 3 else cell_mm
+        bit_mm = cfg['TOOL_D_PRIMARY']
+        if bit_mm > narrowest_mm + 1e-9:
+            # A finger is never drawn under half the width asked for, so asking for twice
+            # the bit fits wherever that still leaves three cells. A shallower box can
+            # only have three cells, which fit when a third of the Depth plus the Glue
+            # Gap is as wide as the bit.
+            if cfg['BOX_DEPTH'] >= 3 * bit_mm:
+                remedy = (f"Use a smaller bit, or enter a {_label('finger_width')} of "
+                          f"{in_finger_unit(2 * bit_mm, up=True)} or more.")
+            elif cfg['BOX_DEPTH'] / 3.0 + gap_mm >= bit_mm:
+                remedy = (f"Use a smaller bit, or enter a {_label('finger_width')} of "
+                          f"{in_finger_unit(cfg['BOX_DEPTH'] / 1.5, up=False)}.")
+            else:
+                remedy = (f"Use a smaller bit: at this {_label('depth')} no {_label('finger_width')} "
+                          f"gives fingers it can cut.")
+            warnings.append(f"The {_label('tool_primary')} ({convert_to_inches(bit_mm):.4g} in) is wider than "
+                            f"the narrowest cut in the finger joints ({convert_to_inches(narrowest_mm):.3f} in), so it "
+                            f"cannot cut them. {remedy}")
 
     # A hinged lid must clear the side panel opposite its hinge as it starts to open.
     if cfg['HINGED_LID']:

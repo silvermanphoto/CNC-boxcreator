@@ -89,8 +89,16 @@ Joel asked whether the joinery logic works at every size and proportion. No code
 
 ### Open
 
-- Joel was asked whether to add the three missing checks to the form (shallow depth, glue gap
-  range, bit against the narrowest cut). No answer yet.
+- Joel said "Add the checks" on 2026-12-20; landed as v1.58. Glue Gap below zero or at half a
+  finger's drawn width or more is refused; a butt joint and a bit wider than the narrowest cut
+  each build with a warning. Checked against the sweep's rows: of 57,808 boxes the new rule
+  accepts with three or more cells, none had a wrong joint, and the narrowest-cut formula matched
+  the measured outline within 0.0001 in on all of them; 38,932 rows are now refused.
+- Calls made without asking: the ceiling is half a finger (the December review's figure; Joel may
+  want a lower one), and the shallow box and the bit are warnings so a run still writes files (a
+  butt joint can be wanted, and a second, smaller bit can cut the joints).
+- Still open in CNC-106: a Finger Width near zero stops the run with a crooked-edge traceback,
+  and Shrink Lid Fit is unchecked (200 mm gives a negative plug).
 
 ## 2026-12-19 — WOOD VIEW POP-OUT
 
