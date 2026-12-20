@@ -3,7 +3,7 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
-## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63, v1.64)
+## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63 to v1.65)
 
 ### Joel's words, in order
 
@@ -41,6 +41,22 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
 - Settled in v1.64. Told that the model's socket corners were 1/16 in (his Router Bit field is
   0.125 in) and that a 1/8 in finger edge left a crescent in each, Joel said: "I DO want 1/8 \"
   round over not 1/16. Render this now here for me to see in this Claude page".
+
+### v1.65: the finger's own tip (what Joel meant all along)
+
+- After v1.64 Joel marked the seams in yellow twice. First, lines along the sides of each finger
+  and tab end on both faces: "No you are still missing several rounded edges". Then, painted
+  over a close-up of one finger end, a U along its left side, bottom and right side, inside the
+  striped end grain: "Dude no,- please really think about what I am asking. See you missed the
+  yellow sides. Why is this so hard".
+- Meaning: at every seam BOTH shoulders are round, the socket's face edge and the finger's own
+  tip edge. "BOTH joint edges only not the corner" said this on the first day; I read it as both
+  panels and built only the socket side. The reading I had set aside was the right one.
+- Built: tip rounded by 1/8 in along its seated sides and its inside-face edge, corner edge
+  square, end finger's free side square. Which tool makes the tip's side edges on the real box
+  was not asked; a router riding the face cannot reach them.
+- Lesson: when Joel marks a picture, the marks sit on the surface he means. His yellow was on
+  the end grain, mine was looking at the panel beside it.
 
 ### v1.64: socket corners at 1/8 in
 

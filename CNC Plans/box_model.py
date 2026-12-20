@@ -261,6 +261,30 @@ class Solid:
         return 0.0 if self.overlaid else triangles_area(self.tris) * (self.c1 - self.c0)
 
 
+class Loft:
+    """A finger's tip, whose edges are rounded in two directions at once, so no flat
+    shape pushed along one axis can make it. It is a row of sections across the finger
+    (y and z in the part), every one with the same number of points, set at the x
+    values in `xs` from the end of the finger's straight run (`xs[0]`) to its tip, where
+    a flat cap closes it. `shape(d)` gives the section where the roundover has taken
+    `d` off, and `radius` is the roundover's."""
+    __slots__ = ("xs", "sections", "radius", "shape")
+
+    def __init__(self, xs, sections, radius, shape):
+        self.xs, self.sections, self.radius, self.shape = xs, sections, radius, shape
+
+    def volume(self):
+        areas = [abs(ring_area(ring)) for ring in self.sections]
+        return sum((a + b) / 2.0 * abs(x1 - x0) for a, b, x0, x1 in zip(areas, areas[1:], self.xs, self.xs[1:]))
+
+    def contains(self, x, y, z):
+        along = (x - self.xs[0]) / (self.xs[-1] - self.xs[0]) * self.radius       # how far past the straight run
+        if not 0.0 <= along <= self.radius:
+            return False
+        taken = self.radius - math.sqrt(max(0.0, self.radius ** 2 - along ** 2))
+        return point_in_ring(y, z, clean_ring(self.shape(taken)))
+
+
 class Part:
     """One piece of plywood in the part's own coordinates (x and y in the sheet as the
     SVG draws it, z through the thickness from 0 to `thickness`) and where it sits in
@@ -272,6 +296,7 @@ class Part:
         self.grain = grain          # 0: the wood's face grain runs along the part's x; 1: along y
         self.origin, self.ex, self.ey, self.ez = origin, ex, ey, ez
         self.solids = []
+        self.lofts = []             # finger tips: see Loft
         self.nominal = None         # the outline as the SVG file draws it, before rounding
 
     def to_box(self, x, y, z):
@@ -293,6 +318,12 @@ class Part:
                         yield (a * ax[0][0] + b * ax[1][0] + c * ax[2][0],
                                a * ax[0][1] + b * ax[1][1] + c * ax[2][1],
                                a * ax[0][2] + b * ax[1][2] + c * ax[2][2])
+        for loft in self.lofts:
+            ring = loft.sections[0]
+            for x in (loft.xs[0], loft.xs[-1]):
+                for y in (min(p[0] for p in ring), max(p[0] for p in ring)):
+                    for z in (min(p[1] for p in ring), max(p[1] for p in ring)):
+                        yield (x, y, z)
 
     def bounds(self):
         """((min x, y, z), (max x, y, z)) in the box."""
@@ -305,7 +336,7 @@ class Part:
         return min(zs), max(zs)
 
     def volume(self):
-        return sum(s.volume() for s in self.solids)
+        return sum(s.volume() for s in self.solids) + sum(loft.volume() for loft in self.lofts)
 
     def contains(self, x, y, z):
         """Whether a point of the box lies inside this part's wood."""
@@ -317,7 +348,7 @@ class Part:
             if s.c0 <= c <= s.c1 and point_in_ring(a, b, s.rings[0]) \
                     and not any(point_in_ring(a, b, hole) for hole in s.rings[1:]):
                 return True
-        return False
+        return any(loft.contains(*local) for loft in self.lofts)
 
 
 class Model:
@@ -563,7 +594,19 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
             _corner_sweep(part, corner, (1.0 if middle[0] > corner[0] else -1.0),
                           (1.0 if middle[1] > corner[1] else -1.0), rr, f, T)
     for x0, x1, y0, y1, edge, inner, face in shaped:
-        part.solids.append(Solid([_finger_section(y0, y1, T, inner[0], inner[1], face[0], face[1])], x0, x1, ACROSS))
+        # The tip's own edges are rounded over where they meet the socket: the edge on
+        # each side that seats and the edge on the inside face. The edge on the outside
+        # face is the box's corner edge and stays square.
+        sides = max(1, sum(1 for r in inner if r > 0))
+        tip_r = min(ROUNDOVER_RADIUS, T / 2.0, (y1 - y0) / sides / 2.0, (x1 - x0) / 2.0)
+        run = (x0 + tip_r, x1) if edge == lo else (x0, x1 - tip_r)
+        part.solids.append(Solid([_finger_section(y0, y1, T, inner[0], inner[1], face[0], face[1])], run[0], run[1], ACROSS))
+        if tip_r > _EPS:
+            start, out = (run[0], -1.0) if edge == lo else (run[1], 1.0)
+            shape = _tip_shape(y0, y1, T, tuple(inner), tuple(face))
+            turns = [math.radians(90.0 * k / ARC_STEPS_PER_QUARTER) for k in range(ARC_STEPS_PER_QUARTER + 1)]
+            part.lofts.append(Loft([start + out * tip_r * math.sin(a) for a in turns],
+                                   [shape(tip_r * (1.0 - math.cos(a))) for a in turns], tip_r, shape))
         if back[edge] > 0:      # the finger's rounded face edges run back to where the body now ends
             a, b = (edge, edge + back[edge]) if edge == lo else (edge - back[edge], edge)
             part.solids.append(Solid([_finger_section(y0, y1, T, 0.0, 0.0, face[0], face[1])], a, b, ACROSS))
@@ -648,6 +691,26 @@ def _finger_section(y0, y1, T, r0, r1, f0=0.0, f1=0.0):
         else:
             _arc(cx, cy, r, a_from, pts)
     return clean_ring(pts)
+
+
+def _tip_shape(y0, y1, T, inner, face):
+    """A finger's section near its tip as a function of `d`, what the roundover on the
+    tip's edges has taken off there: off each side that seats in a socket and off the
+    inside face, never off the outside face. Every section has the same number of
+    points, a square corner counting as an arc of no radius."""
+    def shape(d):
+        ya = y0 + (d if inner[0] > 0 else 0.0)
+        yb = y1 - (d if inner[1] > 0 else 0.0)
+        r0, r1 = max(inner[0] - d, 0.0), max(inner[1] - d, 0.0)
+        f0, f1 = face
+        if f0 + f1 > yb - ya:
+            f0, f1 = f0 * (yb - ya) / (f0 + f1), f1 * (yb - ya) / (f0 + f1)
+        pts = []
+        for cx, cy, r, a_from in ((yb - r1, d + r1, r1, -90.0), (yb - f1, T - f1, f1, 0.0),
+                                  (ya + f0, T - f0, f0, 90.0), (ya + r0, d + r0, r0, 180.0)):
+            _arc(cx, cy, r, a_from, pts)
+        return pts
+    return shape
 
 
 def _foot_section(x_from, x_to, edge, T, f):
@@ -943,7 +1006,77 @@ def _mesh(model):
     local_n = np.einsum('ni,nij->nj', nrm, axes[sol])
     box_p = np.einsum('ni,nij->nj', local_p, frames[sol]) + origins[sol]
     box_n = np.einsum('ni,nij->nj', local_n, frames[sol])
-    return np.concatenate([box_p, box_n, local_p, local_n, grains[sol]], axis=1).astype(np.float32)
+    rows = np.concatenate([box_p, box_n, local_p, local_n, grains[sol]], axis=1)
+    tips = _loft_mesh(model, np)
+    if tips is not None:
+        rows = np.concatenate([rows, tips])
+    return rows.astype(np.float32)
+
+
+def _loft_mesh(model, np):
+    """The finger tips as triangles, in the same columns as the rest of the mesh. Each
+    tip's sides are four-sided faces between one section and the next, shaded as one
+    curve wherever neighboring faces differ by a gentle bend; its end is a flat cap."""
+    lofts = [(number, part, loft) for number, part in enumerate(model.parts) for loft in part.lofts]
+    if not lofts:
+        return None
+    count = len(lofts)
+    xs = np.array([loft.xs for _, _, loft in lofts], dtype=np.float64)                  # (L, J + 1)
+    yz = np.array([loft.sections for _, _, loft in lofts], dtype=np.float64)            # (L, J + 1, N, 2)
+    steps, points = yz.shape[1] - 1, yz.shape[2]
+    p = np.zeros((count, steps + 1, points, 3))
+    p[..., 0] = xs[:, :, None]
+    p[..., 1:] = yz
+    out = np.sign(xs[:, -1] - xs[:, 0])[:, None, None, None]                            # +1: the tip is at the greater x
+    ring = np.roll(p, -1, axis=2) - p
+    sweep = p[:, 1:] - p[:, :-1]
+    face = (np.cross(ring[:, :-1], sweep) + np.cross(ring[:, 1:], np.roll(sweep, -1, axis=2))) * out
+    length = np.linalg.norm(face, axis=3, keepdims=True)
+    face = np.where(length > 1e-12, face / np.maximum(length, 1e-12), 0.0)
+    # Beyond the first section the finger runs on straight; beyond the last is the cap.
+    before = np.zeros((count, 1, points, 3))
+    before[:, 0, :, 1] = ring[:, 0, :, 2]
+    before[:, 0, :, 2] = -ring[:, 0, :, 1]
+    length = np.linalg.norm(before, axis=3, keepdims=True)
+    before = np.where(length > 1e-12, before / np.maximum(length, 1e-12), 0.0)
+    after = np.zeros((count, 1, points, 3))
+    after[..., 0] = out[..., 0]
+    around = np.concatenate([before, face, after], axis=1)                              # (L, J + 2, N, 3)
+
+    def at_corner(dj, di):
+        total = np.zeros_like(face)
+        for a in (0, 1):
+            band = around[:, dj + a: dj + a + steps]
+            for b in (0, 1):
+                beside = np.roll(band, -(di - 1 + b), axis=2)
+                total += beside * (np.einsum('ljik,ljik->lji', face, beside) > 0.6)[..., None]
+        size = np.linalg.norm(total, axis=3, keepdims=True)
+        return np.where(size > 1e-12, total / np.maximum(size, 1e-12), face)
+
+    corner_p = {(dj, di): np.roll(p, -di, axis=2)[:, dj: dj + steps] for dj in (0, 1) for di in (0, 1)}
+    corner_n = {key: at_corner(*key) for key in corner_p}
+    order = ((0, 0), (0, 1), (1, 1), (0, 0), (1, 1), (1, 0))
+    local_p = np.stack([corner_p[key] for key in order], axis=3).reshape(count, -1, 3)   # (L, J * N * 6, 3)
+    local_n = np.stack([corner_n[key] for key in order], axis=3).reshape(count, -1, 3)
+    frames = np.array([(part.ex, part.ey, part.ez) for _, part, _ in lofts], dtype=np.float64)
+    origins = np.array([part.origin for _, part, _ in lofts], dtype=np.float64)
+    grains = np.array([(float(part.grain), float(number)) for number, part, _ in lofts], dtype=np.float64)
+    # Caps: the last section, flat, facing out along the finger.
+    cap_p, cap_n, cap_of = [], [], []
+    for index, (_, _, loft) in enumerate(lofts):
+        tris, _ = triangulate([clean_ring(loft.sections[-1])])
+        x, facing = loft.xs[-1], (1.0 if loft.xs[-1] > loft.xs[0] else -1.0)
+        for t in tris:
+            cap_p.extend(((x, t[0], t[1]), (x, t[2], t[3]), (x, t[4], t[5])))
+        cap_n.extend([(facing, 0.0, 0.0)] * (3 * len(tris)))
+        cap_of.extend([index] * (3 * len(tris)))
+    side_of = np.repeat(np.arange(count), local_p.shape[1])
+    of = np.concatenate([side_of, np.array(cap_of, dtype=np.int64)])
+    local_p = np.concatenate([local_p.reshape(-1, 3), np.array(cap_p, dtype=np.float64).reshape(-1, 3)])
+    local_n = np.concatenate([local_n.reshape(-1, 3), np.array(cap_n, dtype=np.float64).reshape(-1, 3)])
+    box_p = np.einsum('ni,nij->nj', local_p, frames[of]) + origins[of]
+    box_n = np.einsum('ni,nij->nj', local_n, frames[of])
+    return np.concatenate([box_p, box_n, local_p, local_n, grains[of]], axis=1)
 
 
 def _blend(n0, n1):

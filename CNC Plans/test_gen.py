@@ -950,6 +950,8 @@ def test_wood_triangles_cover_their_outline():
             roundovers = edges * ARC_CORNER * min(M.ROUNDOVER_RADIUS, T) ** 2 * T
             roundovers += ARC_CORNER * M.ROUNDOVER_RADIUS ** 2 * (edges * (T + M.ROUNDOVER_RADIUS)
                                                                  + 2 * cfg['BOX_DEPTH'] / 25.4)
+            # and off each finger's tip, along its two sides and its inside edge
+            roundovers += ARC_CORNER * M.ROUNDOVER_RADIUS ** 2 * (edges * T + 2 * cfg['BOX_DEPTH'] / 25.4)
             slack = 1e-6 if name != "TOP_RAIL" else 1e-3
             assert -(roundovers + slack * want) < rail.volume() - want < 1e-6 * want, \
                 f"{label} {name}: volume {rail.volume()} vs outline x stock {want}, roundovers allow {roundovers}"
@@ -1033,8 +1035,9 @@ def test_wood_inside_corners_are_rounded_in_the_model_only():
 def test_wood_fingers_fill_their_sockets():
     """At all four corners the top and bottom rails' fingers and the side rails' wood fill
     the corner block between them: no point is in both parts, and the only space left is
-    the glue gap beside each finger and what the roundover bit takes off the outside face
-    along each finger's sides. A socket's corners are drawn at the roundover's radius or
+    the glue gap beside each finger and what the roundover bit takes off: the outside face
+    along each finger's sides, and each finger's tip along its two sides and its inside
+    edge. A socket's corners are drawn at the roundover's radius or
     the machine bit's, whichever is larger, so the rounded finger fills them."""
     M = C.box_model
     assert M.ARC_STEPS_PER_QUARTER == 5      # ARC_CORNER is worked out for five pieces
@@ -1053,7 +1056,9 @@ def test_wood_fingers_fill_their_sockets():
         assert crescents == 0.0
         # On the outside face the same edges are rounded again, with nothing beside them.
         faces = 2 * (count - 1) * ARC_CORNER * min(M.ROUNDOVER_RADIUS, max(0.0, T - over)) ** 2 / (T * D)
-        allowed = sides * (gap / 2) / D + crescents + faces + 0.012      # their share of the block, plus sampling error
+        # Each finger's tip is rounded along its two sides and its inside edge.
+        tips = ARC_CORNER * min(M.ROUNDOVER_RADIUS, T / 2) ** 2 * (2 * (count - 1) * T + D) / (T * T * D)
+        allowed = sides * (gap / 2) / D + crescents + faces + tips + 0.012      # their share of the block, plus sampling error
         nx, ny, nz = 6, 160, 6
         for rail, side, sx, sz in (("TOP_RAIL", "LEFT_RAIL", -1, 1), ("TOP_RAIL", "RIGHT_RAIL", 1, 1),
                                    ("BOTTOM_RAIL", "LEFT_RAIL", -1, -1), ("BOTTOM_RAIL", "RIGHT_RAIL", 1, -1)):
@@ -1095,11 +1100,11 @@ def test_wood_fingers_are_rounded_over_by_hand():
         T = cfg['STOCK_THICKNESS'] / 25.4
         seen = []
         part = model.part(rail)
-        tips = (min(p[0] for p in part.nominal), max(p[0] for p in part.nominal))
+        runs = {round(loft.xs[0], 6) for loft in part.lofts}
         for solid in part.solids:
-            # A finger runs to the rail's tip; the short piece behind it, where its face
-            # edges run back into the body, is not one.
-            if solid.axes != M.ACROSS or min(abs(solid.c0 - tips[0]), abs(solid.c1 - tips[1])) > 1e-6:
+            # A finger's straight run ends where its rounded tip begins; the short piece
+            # behind it, where its face edges run back into the body, is not one.
+            if solid.axes != M.ACROSS or not {round(solid.c0, 6), round(solid.c1, 6)} & runs:
                 continue
             ring = solid.rings[0]
             a0, a1 = min(p[0] for p in ring), max(p[0] for p in ring)
@@ -1167,8 +1172,9 @@ def test_wood_face_edges_are_rounded_along_each_internal_cut():
         for s in feet:      # one radius deep, the stock thick, less the rounded corner
             assert abs(abs(M.ring_area(s.rings[0])) - (R * T - ARC_CORNER * R * R)) < 1e-6, (name, M.ring_area(s.rings[0]))
         faces = []
+        runs = {round(loft.xs[0], 6) for loft in rail.lofts}
         for s in rail.solids:
-            if s.axes == M.ACROSS and min(abs(s.c0 - tips[0]), abs(s.c1 - tips[1])) < 1e-6:
+            if s.axes == M.ACROSS and {round(s.c0, 6), round(s.c1, 6)} & runs:
                 ring = s.rings[0]
                 for corner in (min(p[0] for p in ring), max(p[0] for p in ring)):
                     faces.append(min(abs(a - corner) for a, b in ring if abs(b - T) < 1e-6))
@@ -1205,11 +1211,28 @@ def test_wood_face_edges_are_rounded_along_each_internal_cut():
         y, z = corner[0] + reach * math.sqrt(0.5), corner[1] - reach * math.sqrt(0.5)
         assert left.contains(-W / 2 + 0.3, y, z) == wood, f"{reach} in from the corner arc's center, deep in the stock"
         assert top.contains(-W / 2 + 0.3, y, z) != wood
+    # Each finger's own tip is rounded where it meets the socket: along its two sides and
+    # its inside edge. Its edge at the box's corner stays square. Seen on the top rail's
+    # middle finger, whose tip is flush with the left panel's outside face.
+    assert len(top.lofts) == 6 and len(left.lofts) == 4, (len(top.lofts), len(left.lofts))
+    for loft in top.lofts + left.lofts:
+        assert abs(loft.radius - R) < 1e-9 and len({len(ring) for ring in loft.sections}) == 1
+        assert abs(abs(loft.xs[-1] - loft.xs[0]) - R) < 1e-9
+    near = -W / 2 + 0.01
+    assert top.contains(near, 0.0, H / 2 - 0.3)                    # the middle of the tip
+    assert top.contains(near, 0.0, H / 2 - 0.01)                   # its edge at the box's corner
+    assert not top.contains(near, 0.25 - 0.01, H / 2 - 0.3)        # its side edges
+    assert not top.contains(near, -0.25 + 0.01, H / 2 - 0.3)
+    assert not top.contains(near, 0.0, H / 2 - T + 0.01)           # its inside edge
+    assert top.contains(near + R, 0.25 - 0.01, H / 2 - 0.3)        # behind the tip the side is whole
+    # An end finger's side against the front or back panel has no socket and stays square.
+    assert top.contains(near, -D / 2 + 0.01, H / 2 - 0.3) and not top.contains(near, -D / 2 + 0.5 - 0.01, H / 2 - 0.3)
     # Stock too thin to carry a second roundover keeps its face edges square.
     _, thin = wood_model(dict(stock_thk="3"))
     assert not [s for s in thin.part("LEFT_RAIL").solids if s.axes == M.ALONG]
     print(f"  PASS [Wood] the outside face is rounded over by {R} in along every internal cut and round each "
-          f"socket's {R} in corners; finger tips and free edges stay square")
+          f"socket's {R} in corners; each finger's tip is rounded along its sides and inside edge; "
+          f"the box's corner edges and free edges stay square")
 
 
 def test_wood_view_draws_off_screen():
