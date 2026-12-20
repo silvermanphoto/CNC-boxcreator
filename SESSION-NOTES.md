@@ -3,6 +3,45 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63)
+
+### Joel's words, in order
+
+- On a zoomed screenshot with red lines along each socket's outline on the side panel: "you are
+  truly not rounding over all the desired edges. See the red lines. I do not want the corner
+  edges rounded over but the internal cuts must be rounded over".
+- Asked to choose between sockets rounded in plan to fit the finger (1) and the outside face edge
+  rounded along the cut (2), he chose 2, then: "wait I meant BOTH joint edges only not the corner".
+- Shown that at 1/4 in on both faces (fingers became round bars): "nonono look at the pictures I
+  am giving you", with two photographs of finished boxes on a wall, then: "CORRECTION: it is not
+  a 1/4" roundover. It is a Whiteside #1980 Pilot Roundover with a 1/8" radius".
+
+### What the photographs show (enlarged five times)
+
+- Each finger end on a side panel is a rounded rectangle of end grain with a shadowed groove
+  around it; the inner corners have a radius of about a quarter of the finger's width.
+- The end finger's edge against the back or front panel is straight.
+- The faces between the joints are flat.
+
+### What was built
+
+- `ROUNDOVER_RADIUS` 0.25 to 0.125, and the outside-face rounding along every internal cut.
+  A hidden-window render of his saved box at the photographs' angle shows the same rounded
+  rectangles with a groove around each. Model 14.7 ms, one frame 4.5 ms, 14,052 triangles
+  (8,452 before) for the starting 40 in box.
+
+### Tried and rejected
+
+- Reading the red lines as plan corners only (sockets rounded to fit): not what he meant.
+- 1/4 in on both faces: round bars. The radius came from the label on his January drawing,
+  which is not the roundover's radius.
+
+### Open
+
+- His Router Bit field is 0.125 in, so the model's socket corners are 1/16 in and a 1/8 in finger
+  edge leaves a small crescent in each. The photographs are too coarse to show whether his real
+  sockets have that. Not asked.
+
 ## 2026-12-20 — BUILD WOOD VIEW: zoom
 
 Landed as v1.62, after Joel asked why the 1/4 in finger roundover (v1.61, from the pop-out

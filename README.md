@@ -56,10 +56,10 @@ Metal on a Mac) from the same part outlines the SVG files use, and redrawn as yo
 scroll to zoom in on the spot under the pointer, up to 12 times;
 double-click to return to the opening angle and size. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
-corners for Carbide Create. It also shows each finger as it is after the hand
-step that follows the cut: the two edges that seat in a socket rounded over
-with a 1/4 in roundover bit in a trim router. A finger 1/2 in wide comes out
-as a half-round. A form mistake leaves the last good box on screen
+corners for Carbide Create. It also shows the joints as they are after the hand
+step that follows the cut: every internal cut rounded over on both faces
+with a 1/8 in radius pilot roundover bit (Whiteside #1980) in a trim router, down each finger's side,
+across the foot of the gap and up the next finger. The box's corner edges and the finger tips stay square. A form mistake leaves the last good box on screen
 with the reason beneath it. On a computer whose graphics card cannot draw off
 screen, the app says so and shows no picture.
 

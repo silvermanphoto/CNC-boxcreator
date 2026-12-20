@@ -9,7 +9,8 @@ each part's outlines into solids:
   - Every inside corner is rounded to the router bit's radius, as the machine leaves it.
     This is in the model only: the SVG output stays nominal.
   - A finger that seats in a round-bottomed socket has its two inner edges rounded over
-    by hand, with a 1/4 in roundover bit in a trim router (ROUNDOVER_RADIUS). Joel does
+    by hand, with a 1/8 in radius pilot roundover bit (Whiteside #1980) in a trim router
+    (ROUNDOVER_RADIUS), and so has the outside face along every internal cut. Joel does
     this on every box, so it is not a setting. The roundover is never smaller than the
     socket's own corners, so mating parts never overlap; where it is larger, a crescent
     of space is left in each socket corner, as on the finished boxes.
@@ -39,7 +40,7 @@ from utils import MARGIN_INCHES, convert_to_inches
 POCKET_DEPTH_FRACTION = 0.5    # motor pockets, of the stock thickness (assumed)
 CSINK_DEPTH_FRACTION = 0.25    # countersinks (assumed)
 LID_OPEN_DEGREES = 30.0        # how far a hinged lid stands open in the picture
-ROUNDOVER_RADIUS = 0.25        # inches: the roundover bit run by hand along each finger's seating edges
+ROUNDOVER_RADIUS = 0.125       # inches: Joel's Whiteside #1980 pilot roundover bit, run by hand along each internal cut on both faces
 ARC_STEPS_PER_QUARTER = 5      # straight pieces in a 90 degree rounded corner
 _EPS = 1e-6
 
@@ -238,18 +239,20 @@ def point_in_ring(x, y, ring):
 # How a solid's own (a, b, c) axes map to its part's (x, y, z): columns of a 3x3.
 SHEET = ((1, 0, 0), (0, 1, 0), (0, 0, 1))       # a flat shape in the sheet, pushed through the thickness
 ACROSS = ((0, 1, 0), (0, 0, 1), (1, 0, 0))      # a cross-section, pushed along the part's x
+ALONG = ((0, 0, 1), (1, 0, 0), (0, 1, 0))       # a profile (through the stock, along x), pushed along the part's y
 
 
 class Solid:
     """A flat shape (an outline and its holes) pushed from c0 to c1 along its third axis."""
-    __slots__ = ("rings", "c0", "c1", "axes", "tris")
+    __slots__ = ("rings", "c0", "c1", "axes", "tris", "overlaid")
 
-    def __init__(self, rings, c0, c1, axes=SHEET):
+    def __init__(self, rings, c0, c1, axes=SHEET, overlaid=False):
         self.tris, self.rings = triangulate(rings)
         self.c0, self.c1, self.axes = c0, c1, axes
+        self.overlaid = overlaid    # laid over another solid of the same part, to shape a corner: not counted as wood
 
     def volume(self):
-        return triangles_area(self.tris) * (self.c1 - self.c0)
+        return 0.0 if self.overlaid else triangles_area(self.tris) * (self.c1 - self.c0)
 
 
 class Part:
@@ -496,29 +499,112 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
         fingers.append((min(xs), max(xs), min(ys), max(ys), edge))
         body.extend([(edge, run[0][1]), (edge, run[-1][1])])
 
-    sliced(part, clean_ring(body), cuts, radius)
-    for _, rr, nub in nubs:
-        part.solids.append(Solid([clean_ring(nub)], rr if clear_sockets else 0.0, T))
+    # Each finger's corners: (inside face at y0, at y1), (outside face at y0, at y1).
+    shaped = []
     for x0, x1, y0, y1, edge in fingers:
         seats = [corner_radius.get((round(edge, 5), round(y, 5)), 0.0) for y in (y0, y1)]
-        room = min(T, (y1 - y0) / max(1, sum(1 for r in seats if r > 0)))
-        r0, r1 = (min(max(ROUNDOVER_RADIUS, r), room) if r > 0 else 0.0 for r in seats)
-        part.solids.append(Solid([_finger_section(y0, y1, T, r0, r1)], x0, x1, ACROSS))
+        sides = max(1, sum(1 for r in seats if r > 0))
+        room = min(T, (y1 - y0) / sides)
+        inner = [min(max(ROUNDOVER_RADIUS, r), room) if r > 0 else 0.0 for r in seats]
+        face = [min(ROUNDOVER_RADIUS, (y1 - y0) / sides, max(0.0, T - i)) if r > 0 else 0.0
+                for r, i in zip(seats, inner)]
+        shaped.append((x0, x1, y0, y1, edge, inner, face))
+
+    # The outside face is rounded over along every internal cut: down each finger's
+    # side, across the foot of the gap and up the next finger. The strip of the body
+    # one radius deep at each end is rebuilt for that from pieces; the finger tips, at
+    # the box's corner edge, stay square. An end is left plain when a cut reaches into
+    # that strip or its body is not a plain rectangle.
+    body = clean_ring(body)
+    ys = [p[1] for p in body]
+    y_min, y_max = min(ys), max(ys)
+    plain = len(body) == 4
+    back = {}
+    for edge in (lo, hi):
+        deep = max([f for *_, e, _, face in shaped if e == edge for f in face], default=0.0)
+        inward = 1.0 if edge == lo else -1.0
+        limit = edge + inward * deep
+        clear = all((p[0] - limit) * inward >= -_EPS for ring, *_ in cuts for p in ring)
+        back[edge] = deep if plain and deep > _EPS and clear else 0.0
+    face_at = {}
+    for x0, x1, y0, y1, edge, inner, face in shaped:
+        if back[edge] <= 0:
+            face[0] = face[1] = 0.0
+        face_at[(round(edge, 5), round(y0, 5))] = face[0]
+        face_at[(round(edge, 5), round(y1, 5))] = face[1]
+    body = [((lo + back[lo]) if abs(p[0] - lo) < _EPS else (hi - back[hi]) if abs(p[0] - hi) < _EPS else p[0], p[1])
+            for p in body]
+
+    sliced(part, clean_ring(body), cuts, radius)
+    for corner, rr, nub in nubs:
+        top = T - face_at.get((round(corner[0], 5), round(corner[1], 5)), 0.0)
+        low = rr if clear_sockets else 0.0
+        if top > low + _EPS:
+            part.solids.append(Solid([clean_ring(nub)], low, top))
+    for x0, x1, y0, y1, edge, inner, face in shaped:
+        part.solids.append(Solid([_finger_section(y0, y1, T, inner[0], inner[1], face[0], face[1])], x0, x1, ACROSS))
+        if back[edge] > 0:      # the finger's rounded face edges run back to where the body now ends
+            a, b = (edge, edge + back[edge]) if edge == lo else (edge - back[edge], edge)
+            part.solids.append(Solid([_finger_section(y0, y1, T, 0.0, 0.0, face[0], face[1])], a, b, ACROSS))
+    for edge in (lo, hi):
+        deep = back[edge]
+        if deep <= 0:
+            continue
+        a, b = (edge, edge + deep) if edge == lo else (edge - deep, edge)
+        row = sorted((y0, y1, face) for _, _, y0, y1, e, _, face in shaped if e == edge)
+        gaps = [(y_min, row[0][0], 0.0, row[0][2][0])] if row and row[0][0] > y_min + _EPS else []
+        gaps += [(p[1], q[0], p[2][1], q[2][0]) for p, q in zip(row, row[1:])]
+        gaps += [(row[-1][1], y_max, row[-1][2][1], 0.0)] if row and row[-1][1] < y_max - _EPS else []
+        for ya, yb, fa, fb in gaps:
+            if yb - ya <= _EPS:
+                continue
+            f = max(fa, fb)
+            foot = _foot_section(a, b, edge, T, f)
+            part.solids.append(Solid([foot], ya, yb, ALONG))
+            # Past each end of the gap the foot's curve runs on under the finger's own,
+            # so the two meet in a miter at the socket's corner.
+            if fa > _EPS:
+                part.solids.append(Solid([foot], ya - fa, ya, ALONG, overlaid=True))
+            if fb > _EPS:
+                part.solids.append(Solid([foot], yb, yb + fb, ALONG, overlaid=True))
 
 
-def _finger_section(y0, y1, T, r0, r1):
-    """A finger seen end on: across its width (a) and through the stock (b), with the
-    two corners on the box's inside face (b = 0) rounded to r0 and r1."""
+def _arc(cx, cy, r, a_from, pts):
+    for k in range(ARC_STEPS_PER_QUARTER + 1):
+        a = math.radians(a_from + 90.0 * k / ARC_STEPS_PER_QUARTER)
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+
+
+def _finger_section(y0, y1, T, r0, r1, f0=0.0, f1=0.0):
+    """A finger seen end on: across its width (a) and through the stock (b). The two
+    corners on the box's inside face (b = 0) are rounded to r0 and r1, the two on its
+    outside face (b = T) to f0 and f1; a radius of zero leaves the corner square."""
     pts = []
-    for cx, cy, r, a_from in ((y1 - r1, r1, r1, -90.0), (y0 + r0, r0, r0, 180.0)):
+    for square, cx, cy, r, a_from in (((y1, 0.0), y1 - r1, r1, r1, -90.0), ((y1, T), y1 - f1, T - f1, f1, 0.0),
+                                      ((y0, T), y0 + f0, T - f0, f0, 90.0), ((y0, 0.0), y0 + r0, r0, r0, 180.0)):
         if r <= _EPS:
-            pts.append((y1 if a_from < 0 else y0, 0.0))
+            pts.append(square)
         else:
-            for k in range(ARC_STEPS_PER_QUARTER + 1):
-                a = math.radians(a_from + 90.0 * k / ARC_STEPS_PER_QUARTER)
-                pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-        if a_from < 0:
-            pts.extend([(y1, T), (y0, T)])
+            _arc(cx, cy, r, a_from, pts)
+    return clean_ring(pts)
+
+
+def _foot_section(x_from, x_to, edge, T, f):
+    """The strip of a rail's body at the foot of a gap, seen along the rail's width:
+    through the stock (a) and along the rail (b), with the corner where the outside
+    face meets the cut (a = T, b = edge) rounded to f."""
+    if f <= _EPS:
+        return clean_ring([(0.0, x_from), (T, x_from), (T, x_to), (0.0, x_to)])
+    pts = []
+    if edge == x_to:        # the cut is at the far end of the strip
+        pts += [(0.0, x_to), (0.0, x_from), (T, x_from)]
+        _arc(T - f, x_to - f, f, 0.0, pts)          # from (T, x_to - f) round to (T - f, x_to)
+    else:
+        pts += [(T, x_to), (0.0, x_to), (0.0, x_from)]
+        pts.append((T - f, x_from))
+        arc = []
+        _arc(T - f, x_from + f, f, -90.0, arc)      # from (T - f, x_from) round to (T, x_from + f)
+        pts += arc[1:]
     return clean_ring(pts)
 
 
