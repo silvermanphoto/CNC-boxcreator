@@ -3,6 +3,58 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-20 — BOX MAKER OTHER USES: hinged lid (v1.56)
+
+Joel asked for five other things the app could make with minor changes, then whether a hinged lid
+would be easy, then said "Add hinged lid".
+
+### Offered and not built
+
+- Shadow box frame, lightbox, shelf cabinet or display niche, open tray or drawer (a "no front
+  panel" switch), a case with a round opening. Joel took up none of them.
+
+### How the lid works
+
+- The front panel is left unglued. Its plug is cut smaller by the Lid Gap on every side; the back
+  panel keeps its own rim.
+- Swing clearance, with the hinge pin at the outside corner where the lid's outer face meets the
+  box's side (the position that needs the most room): least gap = wall - fit - sqrt(wall^2 - stock^2),
+  where wall = span - stock, span is Height for a top or bottom hinge and Width for left or right,
+  and fit is Shrink Lid Fit.
+- On 15 mm stock: a 40 in span needs 0.0044 in, a 3 in span needs 0.074 in. The starting gap of
+  1/16 in clears any span above about 3.4 in.
+- In the model the lid's hinge edge stays at span/2 and its far extreme, open 30 degrees, is the far
+  rim's inside corner.
+
+### Decisions (mine unless stated)
+
+- No hinge screw holes. The front panel is cut inside face up, so the router cannot reach the outer
+  face where the hinge sits, a through hole in the half-thickness rim would show, and the app does
+  not know a hinge's hole spacing. I had told Joel pilot holes would be cut and corrected that.
+- Lid Gap starts at 1/16 in; the Wood view shows the lid open 30 degrees; a gap too small stops the
+  run and names the least that works; the switch is off to start with.
+- The Sketch view and the Blender scripts still show the panel shut.
+
+### Traps told to Joel
+
+- The lid's rim is half the stock thick (7.5 mm on 15 mm plywood): hinge screws there must be
+  shorter, or the leaf must reach the full-thickness center.
+- A hinge set into a side panel's top edge screws into edge plies.
+- A 40 by 40 in lid in 15 mm birch weighs about 23 lb before the window is cut; a large lid wants a stay.
+
+### Photographing the window without taking the screen
+
+- Start the window from a script, find its window number with a short Swift program
+  (`CGWindowListCopyWindowInfo` filtered by process id), then `screencapture -x -o -l<number>`.
+  `Quartz` is not installed in the project's `venv`.
+- macOS moves a window placed off screen back on: `+4000+200` became `+1688+200`, so the window
+  showed at the screen's right edge for about 7 seconds per capture.
+
+### Open
+
+- The v1.56 master layout has not been opened in Carbide Create.
+- The enlarged Wood view was not looked at with a hinged lid (same model as the small view).
+
 ## 2026-12-19 — WOOD VIEW PHOTO GRAIN
 
 Landed as v1.57: the Wood view's faces show grain from a photograph of a sheet.
