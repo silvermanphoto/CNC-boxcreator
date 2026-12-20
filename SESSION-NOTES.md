@@ -3,7 +3,7 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
-## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63 to v1.66)
+## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63 to v1.67)
 
 ### Joel's words, in order
 
@@ -74,6 +74,20 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   round; v1.65 and v1.66 show them as valleys.
 - The CNC roundover is not started. It reverses the January decision ("manual roundover", cut
   files square).
+- Told that the seams inside the box were still drawn square, Joel settled it: "The box's inside
+  corners - DO NOT ROUND" and "corner edge: DO NOT ROUND".
+- v1.67. Probing his saved box 0.004 in from each line found two departures. Inside: 16% of
+  each inside corner line was empty, small holes left where the top and bottom rails' root
+  corners stopped one radius short of the inside face; with a Glue Gap of zero they now run the
+  full thickness, and all four lines are whole with nothing counted twice. Outside: 62% of each
+  corner edge was missing in v1.65 and v1.66, because the finger end's side rounding and the
+  roundover along the finger's length each took 1/8 in beside every seam and added up. Now the
+  side rounding stops at the lengthwise roundover's arc, 30% is missing (0.19 in per seam, the
+  valley running out through the edge, as his photographs show at each seam), and the edge is
+  square along each finger and tab. The first try showed a crease down each side of the finger
+  end: the shading was blending the side with the lengthwise roundover, which now meet at an
+  angle of up to 90 degrees; the blend limit for finger ends went from 0.6 to 0.85. Model
+  29.7 ms, 32,348 triangles for the starting 40 in box.
 - Lesson: when Joel marks a picture, the marks sit on the surface he means. His yellow was on
   the end grain, mine was looking at the panel beside it.
 

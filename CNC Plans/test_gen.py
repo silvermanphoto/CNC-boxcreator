@@ -1227,12 +1227,28 @@ def test_wood_face_edges_are_rounded_along_each_internal_cut():
     assert top.contains(near + R, 0.25 - 0.01, H / 2 - 0.3)        # behind the tip the side is whole
     # An end finger's side against the front or back panel has no socket and stays square.
     assert top.contains(near, -D / 2 + 0.01, H / 2 - 0.3) and not top.contains(near, -D / 2 + 0.5 - 0.01, H / 2 - 0.3)
+    # Joel, 2026-12-20: "The box's inside corners - DO NOT ROUND" and "corner edge: DO NOT
+    # ROUND". Along each of the four inside corner lines the wood is whole, with no gap
+    # and no two parts in one place. Along each outside corner edge every finger keeps its
+    # square edge, broken only where a seam's rounded valley runs out through it: the
+    # roundover along a finger and the one on its tip do not add up there.
+    rails = [model.part(n) for n in ("TOP_RAIL", "BOTTOM_RAIL", "LEFT_RAIL", "RIGHT_RAIL")]
+    ys = [-D / 2 + D * (j + 0.5) / 500 for j in range(500)]
+    seams = [-0.75, -0.25, 0.25, 0.75]
+    for sx, sz in ((-1, 1), (1, 1), (-1, -1), (1, -1)):
+        for y in ys:
+            inside = sum(p.contains(sx * (W / 2 - T + 0.004), y, sz * (H / 2 - T + 0.004)) for p in rails)
+            assert inside == 1, f"inside corner {sx, sz} at depth {y:.3f}: {inside} parts"
+            outside = sum(p.contains(sx * (W / 2 - 0.004), y, sz * (H / 2 - 0.004)) for p in rails)
+            from_seam = min(abs(y - seam) for seam in seams)
+            assert outside == (1 if from_seam > 0.10 else outside) and (outside == 0 or from_seam > 0.085), \
+                f"corner edge {sx, sz} at depth {y:.3f}: {outside} parts, {from_seam:.3f} in from a seam"
     # Stock too thin to carry a second roundover keeps its face edges square.
     _, thin = wood_model(dict(stock_thk="3"))
     assert not [s for s in thin.part("LEFT_RAIL").solids if s.axes == M.ALONG]
     print(f"  PASS [Wood] the outside face is rounded over by {R} in along every internal cut and round each "
           f"socket's {R} in corners; each finger's tip is rounded along its sides and inside edge; "
-          f"the box's corner edges and free edges stay square")
+          f"the box's corner edges, its inside corners and free edges stay square")
 
 
 def test_wood_view_draws_off_screen():

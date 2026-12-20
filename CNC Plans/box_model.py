@@ -709,13 +709,23 @@ def _tip_shape(y0, y1, T, inner, face):
         ya = y0 + (d if inner[0] > 0 else 0.0)
         yb = y1 - (d if inner[1] > 0 else 0.0)
         r0, r1 = max(inner[0] - d, 0.0), max(inner[1] - d, 0.0)
-        f0, f1 = face
-        if f0 + f1 > yb - ya:
-            f0, f1 = f0 * (yb - ya) / (f0 + f1), f1 * (yb - ya) / (f0 + f1)
         pts = []
-        for cx, cy, r, a_from in ((yb - r1, d + r1, r1, -90.0), (yb - f1, T - f1, f1, 0.0),
-                                  (ya + f0, T - f0, f0, 90.0), (ya + r0, d + r0, r0, 180.0)):
-            _arc(cx, cy, r, a_from, pts)
+        _arc(yb - r1, d + r1, r1, -90.0, pts)
+        # On the outside face the roundover along the finger's length stays where it is:
+        # the side, moved in by d, cuts its arc short, so the two roundovers do not add
+        # up and the box's corner edge keeps as much of its square edge as it can.
+        for side, f, edge, sign in ((yb, face[1], y1, -1.0), (ya, face[0], y0, 1.0)):
+            taken = abs(side - edge)
+            if f <= _EPS or taken >= f - _EPS:
+                corner = [(side, T)] * (ARC_STEPS_PER_QUARTER + 1)
+            else:
+                start = math.acos(1.0 - taken / f)        # where the moved side meets the arc
+                corner = []
+                for k in range(ARC_STEPS_PER_QUARTER + 1):
+                    a = start + (math.pi / 2.0 - start) * k / ARC_STEPS_PER_QUARTER
+                    corner.append((edge + sign * (f - f * math.cos(a)), T - f + f * math.sin(a)))
+            pts.extend(corner if sign < 0 else corner[::-1])
+        _arc(ya + r0, d + r0, r0, 180.0, pts)
         return pts
     return shape
 
@@ -854,7 +864,9 @@ def _build(cfg):
             for cx, cy, r in _circles(hatch):
                 cuts.append((circle_ring(cx - m, cy - m, r), 0.0, half, False))
         if horizontal:
-            _rail(rail, outline, 0.0, W - 2 * T, cuts, radius, clear_sockets=True)
+            # With no glue gap the two rails' rounded corners never meet, so this rail's
+            # corners run the stock's full thickness and the box's inside corner is whole.
+            _rail(rail, outline, 0.0, W - 2 * T, cuts, radius, clear_sockets=cfg['FIT_TOLERANCE'] > 0)
         else:
             _rail(rail, outline, T, H - T, cuts, radius)
         parts.append(rail)
@@ -1056,7 +1068,10 @@ def _loft_mesh(model, np):
             band = around[:, dj + a: dj + a + steps]
             for b in (0, 1):
                 beside = np.roll(band, -(di - 1 + b), axis=2)
-                total += beside * (np.einsum('ljik,ljik->lji', face, beside) > 0.6)[..., None]
+                # A bend of up to about 30 degrees is shaded as one curve. The tip's side meets
+                # the roundover along the finger's length at an angle that opens from nothing
+                # to a right angle, and beyond that bend it is an edge and must look like one.
+                total += beside * (np.einsum('ljik,ljik->lji', face, beside) > 0.85)[..., None]
         size = np.linalg.norm(total, axis=3, keepdims=True)
         return np.where(size > 1e-12, total / np.maximum(size, 1e-12), face)
 
