@@ -10,6 +10,8 @@ each part's outlines into solids:
     This is in the model only: the SVG output stays nominal.
     A socket's inside corners are never drawn smaller than the roundover Joel gives the
     fingers (ROUNDOVER_RADIUS), whatever the machine's bit: his decision, 2026-12-20.
+    Each finger's own tip is rounded over as well, along its two sides and its inside
+    edge (a Loft), so both sides of every seam of a joint are round.
   - A finger that seats in a round-bottomed socket has its two inner edges rounded over
     by hand, with a 1/8 in radius pilot roundover bit (Whiteside #1980) in a trim router
     (ROUNDOVER_RADIUS), and so has the outside face along every internal cut. Joel does
@@ -551,8 +553,8 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
 
     # The outside face is rounded over along every internal cut: down each finger's
     # side, across the foot of the gap and up the next finger. The strip of the body
-    # one radius deep at each end is rebuilt for that from pieces; the finger tips, at
-    # the box's corner edge, stay square. An end is left plain when a cut reaches into
+    # one radius deep at each end is rebuilt for that from pieces; each finger's
+    # edge at the box's corner stays square. An end is left plain when a cut reaches into
     # that strip or its body is not a plain rectangle.
     body = clean_ring(body)
     ys = [p[1] for p in body]
