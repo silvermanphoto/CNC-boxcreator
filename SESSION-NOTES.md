@@ -3,6 +3,42 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — BUILD WOOD VIEW: BINS RESHAPED, FORM FIXES (v1.73)
+
+- Joel's four wizard answers after seeing v1.72: hand cutout "Lozenge slot near the top, but not one
+  inch below the top edge, more like 2 inches below the top edge." (the question offered 4 x 1.5 in with
+  fully round ends, cut through, centered); side pieces "Raise as far as the swing allows
+  (Recommended)"; boots "Boots toes down, no change (Recommended)"; corners "Round them 1/4 in
+  (Recommended)". His voice line the same hour: "Can you please adjust the box creator UI, which has
+  some screwed up elements to it? For one thing, when I mouse over the word box or table, it changes
+  my arrow to be some random pointing icon, which I don't like. And also, I don't see the hinge
+  options that you just described. I'm looking at version 1.72 right now."
+- The "missing" section: one background picture of his running window (v1.72, Box form) showed
+  HINGED LID and TILT-OUT BINS both present, OUTPUT below them. Not explained; the Table form has
+  neither section, and he had been at the Box / Table switch. What was wrong in that section: its
+  unit words ("one above the other", "degrees, shut") sat in the narrow in-button column and pushed
+  the Ledge row's in and mm buttons right. Now all three option sections measure the same columns
+  (121, 76, 39, 51 points).
+- Side piece, numbers for his console: top 15.312 in (level with the front, 1/8 in under the case
+  above), arc radius 11.625 in about the pivot (9.735, 3.688), arc ends at (3.07, 13.21), straight
+  edge down to (0.125, 11.15) with a 1/4 in corner, back edge to (0.125, 3.688), then in to the
+  ledge's tip (0.194, 2.542). v1.72's top was 14.75 in with a straight back edge from (7.24, 14.75).
+  The empty bin's weight is now 2.15 in behind the pivot shut and 0.24 in open; it stays open past
+  39 degrees.
+- Boot check, a stiff 12 in boot with a 4.5 in shaft, followed through the swing with 1/8 in kept
+  from the case above and the back panel. 33 in tall, 11.5 deep, 60 degrees: heels first 4.5 in tall
+  at most, toes down 5.6 in. 12 in deep changes neither much (4.5 and 5.4). 36 in tall: toes down
+  7.4 in (7.2 at 12 in deep). Lower ramp angles shorten the ramp below 12 in. My earlier "fits toes
+  down" followed the wrong point, and Joel's "no change" answer rested on it.
+- Checked: 70 tests; 400 random boxes with bins (no crash; 19 layout failures, all a back panel too
+  big for a sheet); swing sampled on his console and four other sizes, no two parts share a point; a
+  real Generate from a scratch copy (16 parts, layout check passed, 36 files); Wood view looked at
+  from three angles; form columns and the switch's pointer in a hidden copy of the app.
+- Calls made without asking: the slot shrinks on a narrow bin (at most half the front's width, half
+  as high as wide) and gives way to the v1.72 notch where it would come within 0.1 in of the ramp;
+  the side piece falls back to the v1.72 wedge where the raised shape has a dent or leaves the
+  opening; Generate's and Enlarge's hand pointer left alone.
+
 ## 2026-12-21 — BUILD WOOD VIEW: TILT-OUT BINS BUILT (v1.72)
 
 - Joel's go-ahead, to "Should I build the tilt-out bins into Box Creator as that model shows, as an

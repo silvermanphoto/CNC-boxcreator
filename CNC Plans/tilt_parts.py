@@ -24,6 +24,16 @@ Joints, with no dogbone anywhere (Joel's rule):
     are cut at `seat_radius`; the tenon's four long edges are rounded by hand to seat in
     them, and the mortise's two end rims on the side's inside face are eased for the
     shoulder's corners, as on the A-frame table's stretchers.
+
+Shape, from Joel's answers of 2026-12-21:
+  - Each front has a hand slot cut through it (4 x 1.5 in, round ends, 2 in below its
+    top edge) and nothing in its top edge. A front too short for the slot to clear the
+    ramp behind it keeps a finger notch in its top edge instead.
+  - A side piece is as large as the swing allows: level with the front's top, then an
+    arc about the pivot that passes 1/8 in under the case above at every angle, then a
+    straight edge that lies level under the case when the bin is fully open, down to a
+    back edge 1/8 in off the back panel.
+  - A front's four corners and a side piece's three outside corners are cut at 1/4 in.
 """
 
 import math
@@ -42,8 +52,12 @@ PIN_DIA_IN = 0.375            # both pins: hardwood dowel
 PIN_CLEAR_IN = 1 / 32         # the pivot hole and the stop slot are this much wider than a pin
 PIN_WOOD_IN = 0.375           # wood kept around a pin's hole and its slot, at least
 PIVOT_WOOD_IN = 0.125         # wood between the front's rabbet and the pivot hole
-PULL_W_IN, PULL_D_IN = 4.5, 0.75      # the finger notch in each front's top edge
-PULL_INNER_R_IN, PULL_OUTER_R_IN = 0.375, 0.25
+PULL_W_IN, PULL_H_IN = 4.0, 1.5       # the hand slot through each front: four fingers, round ends
+PULL_DROP_IN = 2.0                    # from the front's top edge down to the slot (Joel, 2026-12-21)
+NOTCH_W_IN, NOTCH_D_IN = 4.5, 0.75    # the finger notch in the top edge, where a slot has no room above the ramp
+NOTCH_INNER_R_IN, NOTCH_OUTER_R_IN = 0.375, 0.25
+POCKET_REACH_IN = 0.3                 # a side piece's pocket runs no farther than this past its rectangle
+BIN_CORNER_R_IN = 0.25                # a bin's outside corners that show (Joel, 2026-12-21)
 LEAST_RAMP_IN = 3.0
 MOST_BINS = 6
 RAMP_DEGREES = (30.0, 80.0)   # the least and most Ramp Angle
@@ -64,6 +78,111 @@ def _swing_angles(open_deg):
 
 def _along(p, q, count=8):
     return [(p[0] + (q[0] - p[0]) * k / count, p[1] + (q[1] - p[1]) * k / count) for k in range(count + 1)]
+
+
+def _clears(q, pivot, angles, top, back):
+    """Whether a point of a bin stays under `top` and in front of `back` through the swing."""
+    return all(v <= top + 1e-6 and u >= back - 1e-6 for u, v in (_turned(q, pivot, a) for a in angles))
+
+
+def _inside(ring, q):
+    x, y = q
+    hit = False
+    for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (x1 - x0) * (y - y0) / (y1 - y0):
+            hit = not hit
+    return hit
+
+
+def _clip(ring, a, b, c):
+    """The part of a ring where a*u + b*v <= c."""
+    out = []
+    for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+        f0, f1 = a * x0 + b * y0 - c, a * x1 + b * y1 - c
+        if f0 <= 0:
+            out.append((x0, y0))
+        if (f0 < 0 < f1) or (f1 < 0 < f0):
+            k = f0 / (f0 - f1)
+            out.append((x0 + (x1 - x0) * k, y0 + (y1 - y0) * k))
+    return out
+
+
+def _area(ring):
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]))) / 2.0
+
+
+def _cheek_corners(front, foot, top, pivot, open_deg, heel, tip):
+    """The largest side piece the swing allows, as corners ((u, v), radius) from the heel
+    round by the front, and the index of the corner the arc about the pivot ends at."""
+    pu, pv = pivot
+    reach = top - pv                            # the radius that just passes under the case above
+    back = TILT_BACK_CLEAR_IN
+    turn = math.radians(open_deg)
+    r = BIN_CORNER_R_IN
+    corners = [(heel, 0.0), ((front, foot), r), ((front, top), r), ((pu, top), 0.0)]
+    if pu - reach * math.sin(turn) > back + 2 * r:
+        end = (pu - reach * math.sin(turn), pv + reach * math.cos(turn))
+        corners.append((end, 0.0))
+        corners.append(((back, end[1] - (end[0] - back) * math.tan(turn)), r))
+    else:                                       # the back edge comes before the arc is done
+        at = math.asin(max(-1.0, min(1.0, (pu - back) / reach)))
+        corners.append(((back, pv + reach * math.cos(at)), 0.0))
+    if tip[1] < pv - 0.05:
+        corners.append(((back, pv), 0.0))       # below the pivot's height the back edge leans in to the ledge
+    corners.append((tip, 0.0))
+    return corners, 4
+
+
+def _outline_pieces(corners, arc_at, center, radius):
+    """An outline's pieces as table_parts.Outline gives them, with the edge that arrives
+    at corner `arc_at` turned into an arc of `radius` about `center`."""
+    o = Outline()
+    for (u, v), r in corners:
+        o.add(u, v, 'round' if r else None, r)
+    pieces = o._pieces()
+    if arc_at is not None:
+        start, end = corners[arc_at - 1][0], corners[arc_at][0]
+        a0 = math.atan2(start[1] - center[1], start[0] - center[0])
+        a1 = math.atan2(end[1] - center[1], end[0] - center[0])
+        steps = max(2, int(math.ceil(abs(a1 - a0) / math.radians(3.0))))
+        pts = [(center[0] + radius * math.cos(a0 + (a1 - a0) * k / steps),
+                center[1] + radius * math.sin(a0 + (a1 - a0) * k / steps)) for k in range(1, steps)]
+        pieces[arc_at] = ('A', start, end, tuple(center), radius, False, None, pts)
+    return pieces
+
+
+def _pieces_ring(pieces):
+    ring = []
+    for piece in pieces:
+        for q in ([piece[1]] if piece[0] == 'L' else [piece[1]] + list(piece[7]) + [piece[2]]):
+            if not ring or math.hypot(q[0] - ring[-1][0], q[1] - ring[-1][1]) > 1e-9:
+                ring.append(q)
+    return ring
+
+
+def _pieces_d(pieces, to_file):
+    """Pieces as path data with true arcs, through `to_file`, which may mirror them."""
+    out, last = [], None
+    for piece in pieces:
+        first = to_file(piece[1])
+        if last is None or math.hypot(first[0] - last[0], first[1] - last[1]) > 1e-9:
+            out.append(f"{'M' if not out else 'L'} {f(first[0])} {f(first[1])}")
+        last = first
+        if piece[0] == 'A':
+            _, start, end, center, rad, large, _, pts = piece
+            c, m, last = to_file(center), to_file(pts[len(pts) // 2]), to_file(end)
+            sweep = 1 if (first[0] - c[0]) * (m[1] - c[1]) - (first[1] - c[1]) * (m[0] - c[0]) > 0 else 0
+            out.append(f"A {f(rad)} {f(rad)} 0 {1 if large else 0} {sweep} {f(last[0])} {f(last[1])}")
+    return " ".join(out) + " Z"
+
+
+def _good_side(side, pivot, angles, top, strip_u):
+    """Whether a side piece's ring is a sound shape that clears the case through the swing."""
+    if len(side) < 5 or any(not _clears(q, pivot, angles, top, TILT_BACK_CLEAR_IN) for q in side):
+        return False
+    turns = [(x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)
+             for (x0, y0), (x1, y1), (x2, y2) in zip(side, side[1:] + side[:1], side[2:] + side[:2])]
+    return all(t >= -1e-9 for t in turns) or all(t <= 1e-9 for t in turns)     # no dents
 
 
 def tilt_dims(cfg):
@@ -153,30 +272,58 @@ def tilt_dims(cfg):
                     f"a larger Height or fewer Bins.")
     d.update(P=P, F=F, board_len=board_len, sole=sole, reach=reach, ramp_top=ramp_top)
 
-    # --- The side piece: from the bottom edge under the ramp, up the front edge, back
-    # along its top, and down the line the ledge's tip makes, parallel to the ramp. Its
-    # top is as high as the swing lets its back corner rise.
+    # --- The side piece. It is as large as the swing lets it be (Joel, 2026-12-21: "raise
+    # the side pieces so that they reach into the corners as far as possible without
+    # impacting closure"): level with the front's top, then round the pivot at the
+    # radius that just passes under the case above, then down the line that lies level
+    # under the case when the bin is fully open, to a back edge that stands off the back
+    # panel. Where that shape does not work out, the side piece is the plain wedge.
     tip = pt(-T, ledge)                         # the ledge's outer top corner
     heel = pt(-T, -T)                           # the lowest corner, under the ledge
-    v_top = math.floor((oh - gap - 0.5) * 16) / 16.0
-    while True:
-        K = (tip[0] + (v_top - tip[1]) * cos / sin, v_top)
-        if K[0] > strip_u - 1.0:                # a short top edge: stop it an inch behind the front
-            v_top = tip[1] + (strip_u - 1.0 - tip[0]) * sin / cos
-            K = (strip_u - 1.0, v_top)
-        high = max(_turned(p, P, a)[1] for p in (K, (front, v_top)) for a in angles)
-        if high <= oh - TILT_HEAD_CLEAR_IN + 1e-9:
-            break
-        v_top -= 1 / 16.0
+    top = oh - gap                              # level with the front's top edge
+    moving = _along(pt(0.0, 0.0), pt(sole, 0.0)) + [tip, pt(0.0, ledge), pt(under, -T)]
+    if any(not _clears(q, P, angles, top, 0.0) for q in moving):
+        return fail(f"Tilt-out bins do not fit: each opening is {oh:.2f} in high, which leaves no room for "
+                    f"the bin to swing under the case above it. Enter a larger Height, fewer Bins, a "
+                    f"lower Ramp Angle or a smaller Opens angle.")
+    corners, arc_at = _cheek_corners(front, foot, top, P, open_deg, heel, tip)
+    pieces = _outline_pieces(corners, arc_at, P, top - pv)
+    side = _pieces_ring(pieces)
+    if not _good_side(side, P, angles, top, strip_u):
+        v_top = math.floor((oh - gap - 0.5) * 16) / 16.0
+        while True:
+            K = (tip[0] + (v_top - tip[1]) * cos / sin, v_top)
+            if K[0] > strip_u - 1.0:            # a short top edge: stop it an inch behind the front
+                v_top = tip[1] + (strip_u - 1.0 - tip[0]) * sin / cos
+                K = (strip_u - 1.0, v_top)
+            high = max(_turned(q, P, a)[1] for q in (K, (front, v_top)) for a in angles)
+            if high <= oh - TILT_HEAD_CLEAR_IN + 1e-9:
+                break
+            v_top -= 1 / 16.0
+            if v_top < fv + under * sin + 0.25:
+                break
         if v_top < fv + under * sin + 0.25:
             return fail(f"Tilt-out bins do not fit: each opening is {oh:.2f} in high, which leaves no room for "
                         f"the bin to swing under the case above it. Enter a larger Height, fewer Bins, a "
                         f"lower Ramp Angle or a smaller Opens angle.")
-    if v_top < fv + under * sin + 0.25:
-        return fail(f"Tilt-out bins do not fit: at a Ramp Angle of {ramp_deg:g} degrees the ramp is too steep for "
-                    f"a bin {front:.2f} in deep. Enter a lower Ramp Angle or a larger Depth.")
-    side = [heel, (front, foot), (front, v_top), K, tip]
-    d.update(tip=tip, heel=heel, v_top=v_top, K=K, side=side)
+        corners = [(heel, 0.0), ((front, foot), BIN_CORNER_R_IN), ((front, v_top), BIN_CORNER_R_IN),
+                   (K, BIN_CORNER_R_IN), (tip, 0.0)]
+        pieces = _outline_pieces(corners, None, P, 0.0)
+        side = _pieces_ring(pieces)
+    v_top = max(q[1] for q in side)
+    # The ledge's groove runs on past the ledge until it is out through the side piece's edge.
+    run = ledge + POCKET_OVERRUN_IN
+    while _inside(side, pt(g / 2.0, run)) and run < ledge + 12.0:
+        run += POCKET_OVERRUN_IN
+    d.update(tip=tip, heel=heel, v_top=v_top, side=side, side_pieces=pieces, ledge_run=run)
+
+    # --- The hand slot through the front, above the ramp's top end; a notch in the top
+    # edge where there is no room for a slot.
+    face_v = fv + (door_u - fu) * sin / cos     # where the ramp's face meets the front
+    pull_w = min(PULL_W_IN, board_w / 2.0)
+    pull_h = min(PULL_H_IN, pull_w / 2.0)
+    drop = min(PULL_DROP_IN, foot + d['door_h'] - pull_h - face_v - 0.1)
+    d['pull'] = {'slot': drop >= 0.75, 'w': pull_w, 'h': pull_h, 'drop': drop}
 
     # --- The stop pin and its slot, in the wood under the ramp. The pin is fixed in the
     # case side; as the bin opens, the slot passes over it. The largest radius about
@@ -279,25 +426,28 @@ def side_pocket(d):
     fu = d['F'][0]
     s_low = (d['strip_u'] - fu + lo_t * sin) / cos       # where the groove's two long edges meet the rabbet
     s_high = (d['strip_u'] - fu + hi_t * sin) / cos
-    return [(d['strip_u'], d['foot'] - ov), (d['front'] + ov, d['foot'] - ov),
-            (d['front'] + ov, d['v_top'] + ov), (d['strip_u'], d['v_top'] + ov),
-            _pt(d, s_high, hi_t), _pt(d, hi_t, hi_t), _pt(d, hi_t, d['ledge'] + ov),
-            _pt(d, -T - ov, d['ledge'] + ov), _pt(d, -T - ov, lo_t), _pt(d, s_low, lo_t)]
+    pocket = [(d['strip_u'], d['foot'] - ov), (d['front'] + ov, d['foot'] - ov),
+              (d['front'] + ov, d['v_top'] + ov), (d['strip_u'], d['v_top'] + ov),
+              _pt(d, s_high, hi_t), _pt(d, hi_t, hi_t), _pt(d, hi_t, d['ledge_run']),
+              _pt(d, -T - ov, d['ledge_run']), _pt(d, -T - ov, lo_t), _pt(d, s_low, lo_t)]
+    # Kept within POCKET_REACH_IN of the side piece's own rectangle: the nest leaves 0.5 in between parts.
+    back = min(q[0] for q in d['side']) - POCKET_REACH_IN
+    for a, b, c in ((-1.0, 0.0, -back), (0.0, -1.0, -(d['foot'] - POCKET_REACH_IN))):
+        pocket = _clip(pocket, a, b, c)
+    return pocket
 
 
 def side_islands(d):
     """The wood left at full thickness on a side piece's inner face: the piece under the
     ramp, which carries both pins, and the piece above the ramp, beside the load."""
     T, g = d['T'], d['g']
-    sin, cos = d['dv'][1], d['dv'][0]
-    lo_t, hi_t = -T - g / 2.0, g / 2.0
+    (du, dv_), (nu, nv_) = d['dv'], d['nv']
     fu, fv = d['F']
-    s_low = (d['strip_u'] - fu + lo_t * sin) / cos
-    s_high = (d['strip_u'] - fu + hi_t * sin) / cos
-    s_foot = (d['foot'] - fv - lo_t * cos) / sin         # where the groove's lower edge meets the bottom edge
-    under = [_pt(d, s_foot, lo_t), (d['strip_u'], d['foot']), _pt(d, s_low, lo_t)]
-    above = [_pt(d, hi_t, hi_t), _pt(d, s_high, hi_t), (d['strip_u'], d['v_top']), d['K'],
-             _pt(d, hi_t, d['ledge'])]
+    lo_t, hi_t = -T - g / 2.0, g / 2.0
+    along, off = du * fu + dv_ * fv, nu * fu + nv_ * fv
+    behind = _clip(d['side'], 1.0, 0.0, d['strip_u'])
+    under = _clip(behind, nu, nv_, off + lo_t)
+    above = _clip(_clip(behind, -nu, -nv_, -(off + hi_t)), -du, -dv_, -(along + hi_t))
     return under, above
 
 
@@ -347,17 +497,32 @@ def _slot_d(d, to_file):
 
 
 def front_outline(d):
-    """A bin's front as it is drawn: top edge up, with a finger notch in the middle."""
-    w, h = d['board_w'], d['door_h']
-    pull = min(PULL_W_IN, w / 3.0)
-    x0, x1 = (w - pull) / 2.0, (w + pull) / 2.0
+    """A bin's front as it is drawn, top edge up: its four corners rounded, and a finger
+    notch in the top edge where the hand slot has no room."""
+    w, h, r = d['board_w'], d['door_h'], BIN_CORNER_R_IN
     o = Outline()
-    o.add(0, 0)
-    o.add(x0, 0, 'round', PULL_OUTER_R_IN)
-    o.add(x0, PULL_D_IN, 'round', PULL_INNER_R_IN)
-    o.add(x1, PULL_D_IN, 'round', PULL_INNER_R_IN)
-    o.add(x1, 0, 'round', PULL_OUTER_R_IN)
-    o.add(w, 0).add(w, h).add(0, h)
+    o.add(0, 0, 'round', r)
+    if not d['pull']['slot']:
+        notch = min(NOTCH_W_IN, w / 3.0)
+        x0, x1 = (w - notch) / 2.0, (w + notch) / 2.0
+        o.add(x0, 0, 'round', NOTCH_OUTER_R_IN)
+        o.add(x0, NOTCH_D_IN, 'round', NOTCH_INNER_R_IN)
+        o.add(x1, NOTCH_D_IN, 'round', NOTCH_INNER_R_IN)
+        o.add(x1, 0, 'round', NOTCH_OUTER_R_IN)
+    o.add(w, 0, 'round', r).add(w, h, 'round', r).add(0, h, 'round', r)
+    return o
+
+
+def front_slot(d):
+    """The hand slot through a bin's front, in the front's drawing: a lozenge wide enough
+    for four fingers, its ends full half circles. None where the front has a notch."""
+    pull = d['pull']
+    if not pull['slot']:
+        return None
+    x0, y0 = (d['board_w'] - pull['w']) / 2.0, pull['drop']
+    o = Outline()
+    for x, y in ((x0, y0), (x0 + pull['w'], y0), (x0 + pull['w'], y0 + pull['h']), (x0, y0 + pull['h'])):
+        o.add(x, y, 'round', pull['h'] / 2.0)
     return o
 
 
@@ -413,7 +578,7 @@ def _side_files(d, mirrored):
         x = (u1 - p[0]) if mirrored else (p[0] - u0)
         return (x + m, (v1 - p[1]) + m)
 
-    perimeter = _poly_d([to_file(p) for p in d['side']])
+    perimeter = _pieces_d(d['side_pieces'], to_file)
     pocket = _poly_d([to_file(p) for p in side_pocket(d)])
     hole = to_file(d['P'])
     return (u1 - u0, v1 - d['foot']), perimeter, pocket, hole, _slot_d(d, to_file)
@@ -431,7 +596,9 @@ def generate_tilt_parts(cfg, version, rail_pages=None):
 
     if n > 1:
         out.add("BIN_SHELF", d['W'], d['front'], n - 1, shelf_outline(d).svg_d(m, m))
-    out.add("BIN_FRONT", d['board_w'], d['door_h'], n, front_outline(d).svg_d(m, m))
+    slot = front_slot(d)
+    out.add("BIN_FRONT", d['board_w'], d['door_h'], n, front_outline(d).svg_d(m, m),
+            extra=[("HAND_SLOT_WINDOW", [create_path(slot.svg_d(m, m), COLOR_WINDOW)])] if slot else [])
     for stem, length in (("BIN_RAMP", d['board_len']), ("BIN_LEDGE", d['ledge'])):
         o = Outline()
         o.add(0, 0).add(d['board_w'], 0).add(d['board_w'], length).add(0, length)
@@ -505,7 +672,10 @@ def assembly_notes(cfg, d, version):
         "    pins" + (" and INSIDE WINDOW mortises for the shelf tenons" if n > 1 else "") + ", all cut through.",
         "  BIN_SIDE_LEFT and BIN_SIDE_RIGHT: inner face up. RABBET is one pocket, half the stock deep, for the",
         "    front, the ramp and the ledge. HOLE is the pivot hole and INSIDE WINDOW the stop pin's slot, both through.",
-        "  BIN_FRONT, BIN_RAMP, BIN_LEDGE" + (", BIN_SHELF" if n > 1 else "") + ": either face up.",
+        "  BIN_FRONT, BIN_RAMP, BIN_LEDGE" + (", BIN_SHELF" if n > 1 else "") + ": either face up." +
+        (" INSIDE WINDOW on a front is its hand slot." if d['pull']['slot'] else ""),
+        "  A front's corners and a side piece's outside corners are cut round at 1/4 in. A side piece's curved top edge",
+        "    passes 1/8 in under the case above as the bin swings.",
         "  No dogbones. The pocket runs out through the side piece's edges wherever a board ends, so the fronts,",
         "    ramps and ledges need no roundover.",
         "",
@@ -522,7 +692,7 @@ def assembly_notes(cfg, d, version):
         "  1. The case: the four rails and the back panel as on any box" +
         (", with each shelf's tenons in their mortises and its back edge against the back panel." if n > 1 else "."),
         "  2. Each bin: ramp and ledge into their grooves in one side piece, the ledge standing on the ramp's low",
-        "     end; then the front into its rabbet, finger notch up; then the other side piece. Clamp across.",
+        "     end; then the front into its rabbet, " + ("hand slot" if d['pull']['slot'] else "finger notch") + " toward the top; then the other side piece. Clamp across.",
         f"  3. Stand a bin in its opening, shut, on a {d['foot']:g} in spacer. From outside, drive a dowel through each",
         f"     case side's two holes: the one nearer the front is the pivot ({d['front'] - P[0]:.3f} in back from the front",
         f"     edge, {P[1]:.3f} in above the opening's floor), the other the stop ({d['front'] - S[0]:.3f} in back,",

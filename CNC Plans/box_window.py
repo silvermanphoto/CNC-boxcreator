@@ -340,7 +340,7 @@ class BoxCreatorApp(tk.Tk):
         switch.pack(anchor="w", pady=(8, 0))
         self.creator_buttons = {}
         for value, text in (("box", "Box"), ("table", "Table")):
-            b = tk.Label(switch, text=text, width=9, font=("Lato", 12, "bold"), pady=3, cursor="hand2")
+            b = tk.Label(switch, text=text, width=9, font=("Lato", 12, "bold"), pady=3)
             b.pack(side="left", padx=(0, 1) if value == "box" else 0)
             b.bind("<Button-1>", lambda e, v=value: self.choose_creator(v))
             self.creator_buttons[value] = b
@@ -451,9 +451,9 @@ class BoxCreatorApp(tk.Tk):
 
         tk.Checkbutton(tilt_frame, text="Tilt-Out Bins in Place of the Front Panel", variable=self.vars['tilt_bins_enabled'],
                        bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0,5))
-        self.make_row_fixed_unit(tilt_frame, 1, "Bins", self.vars['tilt_bins_count'], "one above the other")
-        self.make_row_fixed_unit(tilt_frame, 2, "Ramp Angle", self.vars['tilt_ramp_angle'], "degrees, shut")
-        self.make_row_fixed_unit(tilt_frame, 3, "Opens", self.vars['tilt_open_angle'], "degrees")
+        self.make_row_fixed_unit(tilt_frame, 1, "Bins", self.vars['tilt_bins_count'], "", span=2)
+        self.make_row_fixed_unit(tilt_frame, 2, "Ramp Angle", self.vars['tilt_ramp_angle'], "degrees", span=2)
+        self.make_row_fixed_unit(tilt_frame, 3, "Opens", self.vars['tilt_open_angle'], "degrees", span=2)
         self.make_row_with_units(tilt_frame, 4, "Ledge", self.vars['tilt_ledge'], self.vars['tilt_ledge_unit'])
 
 
@@ -769,13 +769,14 @@ class BoxCreatorApp(tk.Tk):
             pass # Ignore invalid numbers
 
 
-    def make_row_fixed_unit(self, parent, row, label, var, unit_text):
-        """Row with fixed unit text."""
+    def make_row_fixed_unit(self, parent, row, label, var, unit_text, span=1):
+        """Row with fixed unit text. `span` 2 lets the text lie across both unit columns of
+        the rows beside it, so it does not push their in and mm buttons out of line."""
         bg = self.ui_colors['bg']
         fg = self.ui_colors['text']
         tk.Label(parent, text=label, font=self.ui_fonts['label'], bg=bg, fg=fg, width=15, anchor="w").grid(row=row, column=0, padx=5, pady=3)
         tk.Entry(parent, textvariable=var, font=self.ui_fonts['input'], bg="#ffffff", relief=tk.SOLID, bd=1, width=8).grid(row=row, column=1, padx=5)
-        tk.Label(parent, text=unit_text, font=self.ui_fonts['label'], bg=bg, fg="#666666").grid(row=row, column=2, sticky="w")
+        tk.Label(parent, text=unit_text, font=self.ui_fonts['label'], bg=bg, fg="#666666").grid(row=row, column=2, columnspan=span, sticky="w")
 
     def _setup_live_preview_updates(self):
         """Bind variable changes to update the 3D preview."""

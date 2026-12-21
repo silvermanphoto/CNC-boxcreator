@@ -14,8 +14,8 @@ The dowels are drawn as plywood, flush with the case's outside.
 
 from box_model import (Part, Solid, sliced, clean_ring, rect_ring, circle_ring, _swing, _finger_section,
                        ACROSS, ROUNDOVER_RADIUS)
-from tilt_parts import (PIN_DIA_IN, TILT_SIDE_GAP_IN, side_islands, slot_ring, front_outline, shelf_outline,
-                        rail_features)
+from tilt_parts import (PIN_DIA_IN, TILT_SIDE_GAP_IN, side_islands, slot_ring, front_outline, front_slot,
+                        shelf_outline, rail_features)
 
 X = (1, 0, 0)
 
@@ -79,7 +79,8 @@ def bin_parts(d, radius, open_degrees=None):
         w, h = d['board_w'], d['door_h']
         front = Part(f"BIN_FRONT_{k + 1}", T, 0, box(d['door_u'], d['foot'] + h, -w / 2.0), X, (0, 0, -1), (0, -1, 0))
         front.nominal = clean_ring(front_outline(d).ring())
-        sliced(front, front.nominal, [], radius)
+        hand = front_slot(d)
+        sliced(front, front.nominal, [(clean_ring(hand.ring(), True), 0.0, T, False)] if hand else [], radius)
         own.append(front)
 
         # The ramp, from its low end up, and the ledge standing on it.

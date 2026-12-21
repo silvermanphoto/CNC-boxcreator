@@ -2120,7 +2120,7 @@ def test_tilt_bins_off_change_nothing_and_on_build():
     on = C.build_all(cfg, "TEST", warnings)
     assert on.passed and list(on.warnings) == ["The two Blender scripts are left out: they draw the box with a front panel."], (on.report, on.warnings)
     assert not [n for n in on.files if n.startswith("FRONT_BEZEL") or n.startswith("OPEN_ME")], "front panel or Blender files"
-    for stem in ("BIN_SHELF_PERIMETER", "BIN_FRONT_PERIMETER", "BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER",
+    for stem in ("BIN_SHELF_PERIMETER", "BIN_FRONT_PERIMETER", "BIN_FRONT_HAND_SLOT_WINDOW", "BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER",
                  "BIN_SIDE_LEFT_PERIMETER", "BIN_SIDE_LEFT_POCKETS", "BIN_SIDE_LEFT_HOLES", "BIN_SIDE_LEFT_SLOT_WINDOW",
                  "BIN_SIDE_RIGHT_PERIMETER", "BIN_SIDE_RIGHT_POCKETS", "BIN_SIDE_RIGHT_HOLES", "BIN_SIDE_RIGHT_SLOT_WINDOW",
                  "LEFT_RAIL_PIN_HOLES_THROUGH", "LEFT_RAIL_SHELF_MORTISE_WINDOW",
@@ -2137,7 +2137,8 @@ def test_tilt_bins_off_change_nothing_and_on_build():
     groups = {i for i in ids if not i.endswith(("_OUTSIDE_CUTS", "_HOLE", "_RABBET", "_INSIDE_WINDOW", "_ROUNDOVER"))}
     assert groups == want, sorted(groups ^ want)
     for path in ("LEFT_HOLE", "LEFT_INSIDE_WINDOW", "LEFT_ROUNDOVER", "RIGHT_HOLE", "RIGHT_INSIDE_WINDOW",
-                 "BIN_SIDE_LEFT_1_RABBET", "BIN_SIDE_LEFT_1_HOLE", "BIN_SIDE_LEFT_1_INSIDE_WINDOW"):
+                 "BIN_SIDE_LEFT_1_RABBET", "BIN_SIDE_LEFT_1_HOLE", "BIN_SIDE_LEFT_1_INSIDE_WINDOW",
+                 "BIN_FRONT_1_INSIDE_WINDOW"):
         assert path in ids, path
     notes = on.files["TILT_BINS_ASSEMBLY_NOTES.vTEST.txt"]
     assert "No dogbones" in notes and "inner face up" in notes and "outside face up" in notes
@@ -2160,9 +2161,12 @@ def test_tilt_bins_off_change_nothing_and_on_build():
 
 
 def _pairs(path_d):
-    """The x, y pairs of a path made of M and L only."""
-    nums = [float(x) for x in re.findall(r'-?\d+\.\d+', path_d)]
-    return list(zip(nums[0::2], nums[1::2]))
+    """Where each step of a path ends: the x, y after every M and L, and an arc's end."""
+    out = []
+    for kind, rest in re.findall(r'([MLA])([^MLAZ]*)', path_d):
+        nums = [float(x) for x in rest.split()]
+        out.append((nums[-2], nums[-1]))
+    return out
 
 
 def test_tilt_bins_cut_files_mirror_and_have_no_dogbones():
@@ -2179,17 +2183,27 @@ def test_tilt_bins_cut_files_mirror_and_have_no_dogbones():
     circles = lambda name: [tuple(float(v) for v in c) for c in
                             re.findall(r'<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"', files[f"{name}.vT.svg"])]
     bins = [n for n in files if n.endswith(".svg") and ("BIN_" in n or "PIN_HOLES" in n or "MORTISE" in n)]
-    assert len(bins) == 16 and not any(large == "1" for n in bins for _, _, large, _ in arc.findall(files[n])), "a dogbone"
+    assert len(bins) == 17 and not any(large == "1" for n in bins for _, _, large, _ in arc.findall(files[n])), "a dogbone"
 
     # Side pieces: inner face up, the left one the right one mirrored.
     width = d['front'] - min(p[0] for p in d['side'])
+    height = d['v_top'] - d['foot']
     for kind in ("PERIMETER", "POCKETS"):
         (left,), (right,) = path(f"BIN_SIDE_LEFT_{kind}"), path(f"BIN_SIDE_RIGHT_{kind}")
-        assert "A" not in left and len(_pairs(left)) == len(_pairs(right)) == (5 if kind == "PERIMETER" else 10)
+        assert len(_pairs(left)) == len(_pairs(right)) > 8
         for (lx, ly), (rx, ry) in zip(_pairs(left), _pairs(right)):
             assert abs(lx + rx - width - 2 * m) < 2e-4 and abs(ly - ry) < 2e-4, (kind, lx, rx, ly, ry)
             # The pocket runs out past the outline, and stays inside the 0.5 in the nest keeps between parts.
-            assert -0.45 < rx - m < width + 0.45 and -0.45 < ry - m < d['v_top'] - d['foot'] + 0.45, (kind, rx, ry)
+            assert -0.31 < rx - m < width + 0.31 and -0.31 < ry - m < height + 0.31, (kind, rx, ry)
+        if kind == "POCKETS":
+            assert "A" not in left
+        else:
+            # Three corners that show are rounded 1/4 in, and one arc about the pivot carries the top
+            # down toward the back; the left piece's arcs turn the other way.
+            radii = sorted(float(a) for a, _, _, _ in arc.findall(right))
+            assert all(abs(a - b) < 1e-4 for a, b in zip(radii, [0.25, 0.25, 0.25, d['v_top'] - d['P'][1]])), radii
+            assert [sw for _, _, _, sw in arc.findall(left)] == ["0" if sw == "1" else "1" for _, _, _, sw in arc.findall(right)]
+    assert abs(d['v_top'] - (d['oh'] - d['gap'])) < 1e-9, "the side pieces are not as high as the front"
     # The right side piece's front edge is at the right of its drawing, and its pivot hole near it.
     (lx, ly, lr), = circles("BIN_SIDE_LEFT_HOLES")
     (rx, ry, rr), = circles("BIN_SIDE_RIGHT_HOLES")
@@ -2217,9 +2231,16 @@ def test_tilt_bins_cut_files_mirror_and_have_no_dogbones():
     assert len(shelf_radii) == 8 and all(abs(a - R) < 1e-4 for a in shelf_radii), shelf_radii
     for stem in ("BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER"):
         assert "A" not in path(stem)[0]
-    assert len(arc.findall(path("BIN_FRONT_PERIMETER")[0])) == 4      # the finger notch
+    front_radii = [float(a) for a, _, _, _ in arc.findall(path("BIN_FRONT_PERIMETER")[0])]
+    assert len(front_radii) == 4 and all(abs(a - 0.25) < 1e-4 for a in front_radii), front_radii
+    # The hand slot: 4 x 1.5 in with half-circle ends, centered, its top edge 2 in below the front's.
+    (hand,) = path("BIN_FRONT_HAND_SLOT_WINDOW")
+    xs, ys = [x for x, _ in _pairs(hand)], [y for _, y in _pairs(hand)]
+    assert all(abs(float(a) - 0.75) < 1e-4 for a, _, _, _ in arc.findall(hand)) and len(arc.findall(hand)) == 4
+    assert abs(max(xs) - min(xs) - 4.0) < 1e-4 and abs(max(ys) - min(ys) - 1.5) < 1e-4, (xs, ys)
+    assert abs(min(ys) - m - 2.0) < 1e-4 and abs((min(xs) + max(xs)) / 2 - m - d['board_w'] / 2) < 1e-4
     print("  PASS [Bins] left parts mirror right ones, pin holes are 3/8 in and the slot 1/32 in wider, "
-          "shelf seats are 1/8 in arcs, and no file cuts a dogbone")
+          "shelf seats are 1/8 in arcs, the hand slot is 4 x 1.5 in, and no file cuts a dogbone")
 
 
 def test_tilt_bins_swing_without_touching():
@@ -2243,8 +2264,10 @@ def test_tilt_bins_swing_without_touching():
     for angle in (0.0, 12.0, 24.0, d['open_deg']):
         moving = [p for p in TILT_MODEL.bin_parts(d, d['bit'] / 2, [angle] * d['n']) if turns(p)]
         # A side piece's bounds are those of the rectangle it is cut from, so its own corners are followed.
-        for u, v in (TILT._turned(q, d['P'], angle) for q in d['side']):
-            assert 0.02 < v < d['oh'] - 0.1 and u > 0.1, (angle, u, v)
+        turned = [TILT._turned(q, d['P'], angle) for q in d['side']]
+        assert all(0.02 < v < d['oh'] - 0.125 + 1e-6 and u > 0.125 - 1e-6 for u, v in turned), angle
+        # As large as the swing allows: at every angle its highest point is level with the front's top when shut.
+        assert max(v for _, v in turned) > d['oh'] - 0.125 - 0.01, (angle, max(v for _, v in turned))
         for p in moving:
             if "_SIDE_" in p.name:
                 continue
