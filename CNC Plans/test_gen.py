@@ -131,6 +131,11 @@ def run_test():
     test_hinged_lid_cut()
     test_hinged_lid_gap_lets_it_swing()
     test_hinged_lid_stands_open_in_the_model()
+    print("--- Shadow box ---")
+    test_shadow_box_off_changes_nothing()
+    test_shadow_box_cut()
+    test_shadow_box_refusals()
+    test_shadow_box_in_the_model()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -1656,6 +1661,124 @@ def test_hinged_lid_stands_open_in_the_model():
                         clash += [p.name for p in others if p.contains(*pt)]
         assert inside > 300 and not clash, f"{side}: {len(clash)} of {inside} points in the lid are also in {sorted(set(clash))}"
     print("  PASS [Lid] in the model the lid stands open 30 degrees about each of the four edges and passes through no other part")
+
+
+# The shadow box
+
+SHADOW = dict(width="16", height="20", depth="3", shadow_box_enabled=True)
+
+
+def test_shadow_box_off_changes_nothing():
+    """Switched off (the starting value), the shadow box adds no setting and no file, and
+    its three fields are not read: the output is what it was before the mode existed."""
+    base = dict(width="16", height="20", depth="3", window_w="9", window_h="12")
+    off_cfg, off_warn = C.config_from_form(form(**base))
+    assert not any(k in off_cfg for k in ('SHADOW_BOX', 'FRAME_WIDTH_IN', 'GLAZING_THICKNESS_IN', 'GLAZING_RABBET_WIDTH_IN'))
+    off = C.build_all(off_cfg, "TEST", off_warn)
+    idle_cfg, idle_warn = C.config_from_form(form(frame_width="3", glazing_thk="0.2", rabbet_width="0.4", **base))
+    assert idle_cfg == off_cfg and idle_warn == off_warn
+    assert C.build_all(idle_cfg, "TEST", idle_warn).files == off.files, "a shadow box field changed a file with the switch off"
+    # Fields the switch does not read may be anything, as other switched-off fields may.
+    C.config_from_form(form(frame_width="", glazing_thk="x", **base))
+    assert not any("GLAZING" in name for name in off.files) and "GLAZING" not in off.files[off.master_key]
+    assert C.glazing_size_in(off_cfg) is None
+    print("  PASS [Shadow box] off adds no setting, file or toolpath, and its fields are not read")
+
+
+def test_shadow_box_cut():
+    """On, the window is the panel less the Frame Width on each side, whatever the Window
+    section says; the glazing rabbet is its own file and its own master-layout toolpath,
+    the window grown by the Rabbet Width on every side and centered on it; only the front
+    panel's files change, and the layout check passes."""
+    import box_model
+    frame, lap, glass = 2.5, 0.3, 0.1
+    cfg, warnings = C.config_from_form(form(frame_width=str(frame), rabbet_width=str(lap), glazing_thk=str(glass),
+                                            window_enabled=False, window_w="3", window_h="3", **SHADOW))
+    assert not warnings, warnings
+    assert cfg['SHADOW_BOX'] and cfg['WINDOW_ENABLED']
+    assert abs(cfg['WINDOW_WIDTH_IN'] - (16 - 2 * frame)) < 1e-9 and abs(cfg['WINDOW_HEIGHT_IN'] - (20 - 2 * frame)) < 1e-9
+    on = C.build_all(cfg, "TEST")
+    assert on.passed, on.report
+    rabbet_file = on.files["FRONT_BEZEL_GLAZING_RABBET.vTEST.svg"]
+    (gx, gy, gw, gh), (wx, wy, ww, wh) = box_model._rects(rabbet_file)
+    win = box_model.path_points(re.search(r'<path d="([^"]*)"', on.files["FRONT_BEZEL_WINDOW.vTEST.svg"]).group(1))
+    assert (min(p[0] for p in win), min(p[1] for p in win)) == (wx, wy), "the rabbet's inner line is not the window"
+    assert abs(ww - (16 - 2 * frame)) < 1e-4 and abs(wh - (20 - 2 * frame)) < 1e-4, (ww, wh)
+    assert abs(gw - ww - 2 * lap) < 1e-4 and abs(gh - wh - 2 * lap) < 1e-4, (gw, gh)
+    assert abs(wx - gx - lap) < 1e-4 and abs(wy - gy - lap) < 1e-4, "the rabbet is not centered on the window"
+    assert abs(gx - 2.0 - (frame - lap)) < 1e-4, "the rabbet does not stop Frame Width less Rabbet Width from the edge"
+    assert f"Pocket {glass:.4f} in deep" in rabbet_file
+    (rw, rh), (pw, ph) = C.glazing_size_in(cfg)
+    assert abs(rw - gw) < 1e-4 and abs(rh - gh) < 1e-4 and abs(rw - pw - 2 * C.GLAZING_CLEARANCE_IN) < 1e-9
+    assert f"Glazing {pw:.3f} x {ph:.3f} in" in rabbet_file
+    # The master layout: the rabbet is a toolpath of its own, after the rim's and before the window's.
+    master = on.files[on.master_key]
+    front = re.search(r'(?s)<g id="FRONT".*?</g>', master).group(0)
+    names = re.findall(r'id="FRONT_(\w+)" data-name="([^"]+)"', front)
+    own = [n for pid, n in names if not re.search(r'_\d+$', pid)]    # a numbered path is the nested rear lid
+    assert own == ["OUTSIDE CUTS", "RABBET", "GLAZING RABBET", "INSIDE WINDOW"], names
+    glazing_path = re.search(r'<path d="([^"]*)" [^>]*id="FRONT_GLAZING_RABBET"', front).group(1)
+    assert glazing_path.count("M ") == 2, "the glazing rabbet's toolpath should be its outer line and the window"
+    assert "GLAZING" not in re.sub(r'(?s)<g id="FRONT".*?</g>', "", master), "a glazing path outside the front panel"
+    # Every other part's files are as they are with an ordinary window of the same size.
+    plain_cfg, _ = C.config_from_form(form(width="16", height="20", depth="3", window_w=str(ww), window_h=str(wh)))
+    plain = C.build_all(plain_cfg, "TEST")
+    changed = {n for n in on.files if n.endswith(".svg") and "VISUALIZATION" not in n and on.files[n] != plain.files.get(n)}
+    assert changed == {"FRONT_BEZEL_GLAZING_RABBET.vTEST.svg", on.master_key}, sorted(changed)
+    print(f"  PASS [Shadow box] window {ww:g} x {wh:g} in from the Frame Width; rabbet {gw:g} x {gh:g} in in its "
+          f"own file and GLAZING RABBET toolpath, between RABBET and INSIDE WINDOW; nothing else changes")
+
+
+def test_shadow_box_refusals():
+    """A frame that leaves no window, a rabbet that runs out of the plug, glazing that
+    leaves under 1/8 in of face in front of it, and a blank or zero field are each refused
+    with the field named and the size that works. The size offered is accepted."""
+    msg = input_error(form(frame_width="8", **SHADOW))
+    assert msg == ("Frame Width (8.000 in) leaves no window: two frames are as wide as the panel's smaller "
+                   "side (16.000 in). Enter less than 8.000 in."), msg
+    msg = input_error(form(frame_width="0.8", **SHADOW))
+    assert msg.startswith("Frame Width (0.800 in) is too narrow for the glazing rabbet") and "at least 1.091 in" in msg, msg
+    C.config_from_form(form(frame_width="1.091", **SHADOW))
+    # With a hinged lid the plug is smaller by the Lid Gap, so the frame must be wider by it.
+    msg = input_error(form(frame_width="1.091", hinged_lid_enabled=True, lid_gap="0.1", **SHADOW))
+    assert "at least 1.191 in" in msg, msg
+    msg = input_error(form(glazing_thk="0.5", **SHADOW))
+    assert msg.startswith("Glass Thickness (0.500 in) leaves 0.091 in of frame in front") and "Enter 0.465 in or less" in msg, msg
+    C.config_from_form(form(glazing_thk="0.465", **SHADOW))
+    for name, label in (("frame_width", "Frame Width"), ("glazing_thk", "Glass Thickness"), ("rabbet_width", "Rabbet Width")):
+        assert input_error(form(**{name: "", **SHADOW})) == f"{label} is blank. Enter a size above zero."
+        assert input_error(form(**{name: "0", **SHADOW})) == f"{label} must be above zero. Enter a size above zero."
+    assert input_error(form(glazing_thk="1/8", **SHADOW)).startswith("Glass Thickness is not a number")
+    # Millimeters are read as millimeters.
+    cfg, _ = C.config_from_form(form(glazing_thk="3", glazing_thk_unit="mm", **SHADOW))
+    assert abs(cfg['GLAZING_THICKNESS_IN'] - 3 / 25.4) < 1e-12
+    print("  PASS [Shadow box] no window, a rabbet past the plug, too little face and blank fields are refused "
+          "with the size that works")
+
+
+def test_shadow_box_in_the_model():
+    """The Wood view shows the opening and the rabbet: no wood in the window or in the
+    rabbet's ring down to the Glass Thickness from the inside face, wood under the ring
+    in front of it, and the wood taken out is the ring times the Glass Thickness (less
+    the corners the bit leaves round). Glazing thicker than the plug cuts into the face half."""
+    cfg0, _ = C.config_from_form(form(**SHADOW))
+    T = cfg0['STOCK_THICKNESS'] / 25.4
+    shallow = C.build_model(dict(cfg0, GLAZING_THICKNESS_IN=1e-9)).part("FRONT_BEZEL").volume()
+    for glass in (0.125, 0.4):        # above and below the plug's 0.295 in on 15 mm stock
+        cfg, _ = C.config_from_form(form(glazing_thk=str(glass), **SHADOW))
+        bezel = C.build_model(cfg).part("FRONT_BEZEL")
+        F, lap = cfg['FRAME_WIDTH_IN'], cfg['GLAZING_RABBET_WIDTH_IN']
+        ring = (16 - 2 * F + 2 * lap) * (20 - 2 * F + 2 * lap) - (16 - 2 * F) * (20 - 2 * F)
+        removed = shallow - bezel.volume()
+        assert ring * glass * 0.98 < removed <= ring * glass + 1e-9, f"{glass}: {removed:.4f} taken out, ring holds {ring * glass:.4f}"
+        x_ring = F - lap / 2                  # across the ring, beside the window's left edge
+        inside = lambda x, z: bezel.contains(*bezel.to_box(x, 10.0, z))
+        assert not inside(8.0, T / 2) and not inside(8.0, 0.01), "wood in the window"
+        assert not inside(x_ring, T - glass + 0.01) and not inside(x_ring, T - 0.01), f"{glass}: wood in the rabbet"
+        assert inside(x_ring, T - glass - 0.01) and inside(x_ring, 0.01), f"{glass}: no wood in front of the glazing"
+        assert inside(F - lap - 0.05, T - 0.01), f"{glass}: no plug beside the rabbet"
+    print("  PASS [Shadow box] in the model the window is open and the rabbet is pocketed to the Glass Thickness "
+          "from the inside face (0.125 in in the plug, 0.4 in into the face half)")
 
 
 if __name__ == "__main__":

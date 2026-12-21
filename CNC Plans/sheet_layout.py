@@ -123,6 +123,7 @@ TOOLPATH_COLORS = {
     "OUTSIDE CUTS": "#ff00ff",
     "HOLE": "#00ffff",
     "RABBET": "#00ff00",
+    "GLAZING RABBET": "#00a3a3", # a shadow box's pocket for the glazing, as deep as the glazing is thick
     "INSIDE WINDOW": "#ff0000",
     "SCORE": "#ffe500",
     "ROUNDOVER": "#0066ff",     # contour with no offset, 1/8 in deep, pilotless 1/8 in roundover bit
@@ -135,6 +136,7 @@ def toolpath_for_file(fname):
     or countersink pockets are milled as through holes."""
     if "VISUALIZATION" in fname: return None
     if "ROUNDOVER" in fname: return "ROUNDOVER"
+    if "GLAZING_RABBET" in fname: return "GLAZING RABBET"
     if "PERIMETER" in fname: return "OUTSIDE CUTS"
     if "HATCH_LID" in fname: return "OUTSIDE CUTS"
     if "HOLES_THROUGH" in fname: return "HOLE"

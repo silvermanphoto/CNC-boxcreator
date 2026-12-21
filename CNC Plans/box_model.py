@@ -26,7 +26,8 @@ Lengths are inches. The box is centered on the origin: X across the width, Y fro
 front (-) to the back (+), Z up.
 
 Three things the cut files do not say are assumed here, for the picture only:
-  - a pocket is half the stock deep, a countersink a quarter (Carbide Create sets these);
+  - a pocket is half the stock deep, a countersink a quarter (Carbide Create sets these;
+    a shadow box's glazing rabbet is drawn at the Glazing Thickness set in the form);
   - the bottom rail's motor pocket is on its outer face, the face its access panel's
     shelf is cut from;
   - the bottom lid's wiring channel points to the back of the box.
@@ -825,9 +826,24 @@ def _build(cfg):
         wx, wy = _origin_of(wpts)
         window = (wx, wy, max(p[0] for p in wpts) - wx, max(p[1] for p in wpts) - wy)
     cuts = [(rect_ring(*window, hole=True), 0.0, half, True)] if window else []
-    sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
     rx, ry, rw, rh = geom['rabbet_inner_rect']
-    _panel_plug(bezel, (rx - ox, ry - oy, rw, rh), window, radius, half, T)
+    plug = (rx - ox, ry - oy, rw, rh)
+    if geom.get('glazing_rect') and window:
+        # A shadow box: the glazing rabbet is pocketed from the plug's face (z = T) to the
+        # glazing's thickness, which is set in the form, so the picture shows its true
+        # depth. Glazing thicker than the plug cuts into the face half as well.
+        gx, gy, gw, gh = geom['glazing_rect']
+        glazing = (gx - ox, gy - oy, gw, gh)
+        z_glass = T - cfg['GLAZING_THICKNESS_IN']
+        if z_glass < half:
+            cuts.append((rect_ring(*glazing, hole=True), z_glass, half, True))
+        sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
+        if z_glass > half:
+            _panel_plug(bezel, plug, window, radius, half, z_glass)
+        _panel_plug(bezel, plug, glazing, radius, max(half, z_glass), T)
+    else:
+        sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
+        _panel_plug(bezel, plug, window, radius, half, T)
     if cfg.get('HINGED_LID'):
         # A hinged lid is shown ajar, turned about the edge of its outer face that carries the hinge.
         front = -D / 2.0 - half

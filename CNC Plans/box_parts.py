@@ -21,6 +21,7 @@ COLOR_POCKETS = "#8fea00"    # Green - shallow pockets (motors)
 COLOR_RABBETS = "#e09500"    # Orange - rabbet channels
 COLOR_WINDOW = "#af00af"     # Purple - window cutout
 COLOR_ROUNDOVER = "#0066ff"  # Bright blue - the line a roundover bit follows around each socket
+COLOR_GLAZING = "#00a3a3"    # Teal - a shadow box's glazing rabbet, pocketed to the glazing's thickness
 
 # Joel's joint roundover, in inches: a constant, never a setting, and not the Router Bit
 # field. By hand it is a Whiteside #1980 pilot roundover bit in a trim router; on the
@@ -42,6 +43,9 @@ REAR_HATCH_LID_HOLE_DIA_IN = 0.2        # holes in the lid, on the same centers
 REAR_HATCH_EDGE_CLEAR_IN = 0.125
 BACK_PANEL_CLEAT_HOLE_R_IN = 0.1        # #10 screw through holes for the box cleat (~0.2" dia)
 NEST_CLEAR_EXTRA_IN = 0.125             # CNC-13: wood kept between the window's cut and a nested lid
+# A shadow box's glazing is cut this much smaller than its rabbet on every side, so it
+# drops in past the rabbet's corners, which the bit leaves round.
+GLAZING_CLEARANCE_IN = 0.03125
 
 # Bottom access panel (January v1.27-v1.28 spec).
 BOTTOM_HATCH_HEIGHT_IN = 3.395          # fixed opening height across the rail's depth (v1.28)
@@ -548,7 +552,8 @@ def generate_combined_visualization(version, paths):
     return "\n".join(lines)
 
 def generate_front_bezel_parts(version):
-    """Generate FRONT_BEZEL SVGs (PERIMETER, WINDOW, RABBETS)."""
+    """Generate FRONT_BEZEL SVGs (PERIMETER, WINDOW, RABBETS, and for a shadow box
+    GLAZING_RABBET)."""
     # Outer Dimensions = Total Box Width/Height (covers outer extent)
     width_in = convert_to_inches(CONFIG['TOTAL_WIDTH'])
     height_in = convert_to_inches(CONFIG['TOTAL_HEIGHT'])
@@ -628,6 +633,25 @@ def generate_front_bezel_parts(version):
     
     rabbets_elements.append(create_svg_footer())
     files[f"FRONT_BEZEL_RABBETS.v{version}.svg"] = "\n".join(rabbets_elements)
+
+    # GLAZING RABBET (shadow box): a pocket in the plug's face round the window, as deep
+    # as the glazing is thick, reaching the Rabbet Width past the window on every side.
+    # Like RABBETS it gives both rectangles, so the pocket is the ring between them: the
+    # window inside it is cut through anyway. It has its own file and toolpath because
+    # its depth is not the rim's.
+    glazing_rect = None
+    if CONFIG.get('SHADOW_BOX') and window_d:
+        lap = CONFIG['GLAZING_RABBET_WIDTH_IN']
+        glazing_rect = (win_x - lap, win_y - lap, win_w + 2 * lap, win_h + 2 * lap)
+        glass_w = glazing_rect[2] - 2 * GLAZING_CLEARANCE_IN
+        glass_h = glazing_rect[3] - 2 * GLAZING_CLEARANCE_IN
+        glazing_elements = [create_svg_header(canvas_w, canvas_h, "FRONT_BEZEL_GLAZING_RABBET"),
+                            f"  <!-- Pocket {CONFIG['GLAZING_THICKNESS_IN']:.4f} in deep from the inside face. "
+                            f"Glazing {glass_w:.3f} x {glass_h:.3f} in. -->",
+                            create_rect(*glazing_rect, COLOR_GLAZING),
+                            create_rect(win_x, win_y, win_w, win_h, COLOR_GLAZING),
+                            create_svg_footer()]
+        files[f"FRONT_BEZEL_GLAZING_RABBET.v{version}.svg"] = "\n".join(glazing_elements)
     
     # VISUALIZATION
     viz_elements = []
@@ -637,6 +661,8 @@ def generate_front_bezel_parts(version):
         viz_elements.append(create_path(window_d, COLOR_WINDOW))
     # Visualize Rabbet Inner Line
     viz_elements.append(create_rect(rab_x, rab_y, inner_w, inner_h, COLOR_RABBETS))
+    if glazing_rect:
+        viz_elements.append(create_rect(*glazing_rect, COLOR_GLAZING))
     viz_elements.append(create_svg_footer())
     files[f"VISUALIZATION_FRONT_BEZEL.v{version}.svg"] = "\n".join(viz_elements)
     
@@ -645,7 +671,8 @@ def generate_front_bezel_parts(version):
         'window_d': window_d,
         'rabbet_outer_rect': (ax, ay, width_in, height_in),
         'rabbet_inner_rect': (rab_x, rab_y, inner_w, inner_h),
-        'rim_width': rim_width
+        'rim_width': rim_width,
+        'glazing_rect': glazing_rect,   # None unless a shadow box
     }
     
     return files, geometry_data

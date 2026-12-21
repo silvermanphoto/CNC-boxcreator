@@ -15,7 +15,8 @@ from pathlib import Path
 
 import blender_generator
 from utils import convert_to_inches
-from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_roundover_problem,
+from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, GLAZING_CLEARANCE_IN,
+                       joint_roundover_problem,
                        compute_finger_layout,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
@@ -29,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.68"
+APP_VERSION = "1.69"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -59,6 +60,10 @@ FORM_DEFAULTS = {
     'hinged_lid_enabled': False,                  # the front panel swings on a hinge in place of being glued in
     'lid_gap': "0.0625", 'lid_gap_unit': "in",    # clearance each side of a hinged lid's plug
     'hinge_side': "top",                          # the front panel's edge that carries the hinge
+    'shadow_box_enabled': False,                  # the front panel is a glazed frame: window from Frame Width, glazing rabbet behind it
+    'frame_width': "2.0", 'frame_width_unit': "in",       # from the panel's outer edge to the window
+    'glazing_thk': "0.125", 'glazing_thk_unit': "in",     # the glass or acrylic; the rabbet is pocketed this deep
+    'rabbet_width': "0.25", 'rabbet_width_unit': "in",    # how far the glazing laps onto the frame past the window
 }
 
 # What each field is called in the window, for messages about it.
@@ -74,6 +79,7 @@ FIELD_LABELS = {
     'bottom_hatch_w': "the bottom access panel's Width",
     'bottom_hatch_x_pct': "the bottom access panel's X Position %",
     'lid_gap': "Lid Gap",
+    'frame_width': "Frame Width", 'glazing_thk': "Glass Thickness", 'rabbet_width': "Rabbet Width",
 }
 
 
@@ -99,6 +105,10 @@ class Build:
 
 HINGE_SIDES = ('top', 'bottom', 'left', 'right')
 LEAST_FINGER_WIDTH_MM = 1.0
+# A shadow box's frame: the wood left in front of the glazing, and the full-thickness plug
+# left beside its rabbet (the same 1/4 in the window's plug warning asks for).
+LEAST_FACE_IN_FRONT_OF_GLAZING_IN = 0.125
+LEAST_PLUG_BESIDE_RABBET_IN = 0.25
 
 
 def least_lid_gap_in(span_in, stock_in, fit_adj_in=0.0):
@@ -325,9 +335,12 @@ def config_from_form(values):
                              f"its far edge would rub the side panel opposite the hinge. "
                              f"Enter at least {math.ceil(round(least * 1000, 6)) / 1000:.3f} in.")
 
-    # Front window
-    cfg['WINDOW_ENABLED'] = values['window_enabled']
-    if cfg['WINDOW_ENABLED']:
+    # Front window. A shadow box sets it from the Frame Width in place of the Window
+    # section's sizes, and adds the rabbet that holds the glazing.
+    if values.get('shadow_box_enabled'):
+        _shadow_box(values, cfg, total_w_in, total_h_in, stock_thk_in, front_rim_in)
+    elif values['window_enabled']:
+        cfg['WINDOW_ENABLED'] = True
         w_in = _to_mm(values, 'window_w', 'window_w_unit') / 25.4
         h_in = _to_mm(values, 'window_h', 'window_h_unit') / 25.4
         if w_in <= 0 or h_in <= 0:
@@ -360,6 +373,7 @@ def config_from_form(values):
             cfg['WINDOW_WIDTH_IN'] = w_in
             cfg['WINDOW_HEIGHT_IN'] = h_in
     else:
+        cfg['WINDOW_ENABLED'] = False
         cfg['WINDOW_WIDTH_IN'] = 0.0
         cfg['WINDOW_HEIGHT_IN'] = 0.0
 
@@ -394,6 +408,57 @@ def config_from_form(values):
         cfg['HATCH_ENABLED'] = False
 
     return cfg, warnings
+
+
+def _shadow_box(values, cfg, total_w_in, total_h_in, stock_thk_in, front_rim_in):
+    """Shadow box settings: the front panel becomes a frame of the Frame Width round a
+    window, with a rabbet pocketed into its inside face (the face cut up, the plug's face)
+    to the Glass Thickness, reaching the Rabbet Width past the window on every side.
+    The glazing drops into the rabbet from inside the box. A frame or glazing that cannot
+    be built is a mistake in the form: the switch asks for exactly this panel. The keys
+    are set only when the switch is on, so with it off the settings are as before."""
+    _require_above_zero(values, 'frame_width', 'glazing_thk', 'rabbet_width')
+    frame_in = convert_to_inches(_to_mm(values, 'frame_width', 'frame_width_unit'))
+    glazing_in = convert_to_inches(_to_mm(values, 'glazing_thk', 'glazing_thk_unit'))
+    lap_in = convert_to_inches(_to_mm(values, 'rabbet_width', 'rabbet_width_unit'))
+    smaller_in = min(total_w_in, total_h_in)
+
+    if 2 * frame_in >= smaller_in - 1e-9:
+        raise InputError(f"{_label('frame_width')} ({frame_in:.3f} in) leaves no window: two frames are as wide as "
+                         f"the panel's smaller side ({smaller_in:.3f} in). Enter less than {smaller_in / 2.0:.3f} in.")
+    # The rabbet is cut into the plug, which drops inside the rails: it must stop short of
+    # the plug's edge, or the glazing is wider than the inside of the box.
+    least_frame = front_rim_in + LEAST_PLUG_BESIDE_RABBET_IN + lap_in
+    if frame_in < least_frame - 1e-9:
+        raise InputError(f"{_label('frame_width')} ({frame_in:.3f} in) is too narrow for the glazing rabbet: with a "
+                         f"{_label('rabbet_width')} of {lap_in:.3f} in it would leave less than "
+                         f"{LEAST_PLUG_BESIDE_RABBET_IN:g} in of the panel's plug beside the glazing. Enter at least "
+                         f"{math.ceil(round(least_frame * 1000, 6)) / 1000:.3f} in, or a smaller {_label('rabbet_width')}.")
+    face_in = stock_thk_in - glazing_in
+    if face_in < LEAST_FACE_IN_FRONT_OF_GLAZING_IN - 1e-9:
+        most = stock_thk_in - LEAST_FACE_IN_FRONT_OF_GLAZING_IN
+        raise InputError(f"{_label('glazing_thk')} ({glazing_in:.3f} in) leaves {max(face_in, 0.0):.3f} in of frame in "
+                         f"front of the glazing, and it needs at least {LEAST_FACE_IN_FRONT_OF_GLAZING_IN:g} in. "
+                         f"Enter {max(math.floor(round(most * 1000, 6)) / 1000, 0.0):.3f} in or less, "
+                         f"or use thicker stock.")
+
+    cfg['SHADOW_BOX'] = True
+    cfg['FRAME_WIDTH_IN'] = frame_in
+    cfg['GLAZING_THICKNESS_IN'] = glazing_in
+    cfg['GLAZING_RABBET_WIDTH_IN'] = lap_in
+    cfg['WINDOW_ENABLED'] = True
+    cfg['WINDOW_WIDTH_IN'] = total_w_in - 2 * frame_in
+    cfg['WINDOW_HEIGHT_IN'] = total_h_in - 2 * frame_in
+
+
+def glazing_size_in(cfg):
+    """A shadow box's rabbet (width, height) in inches, and the glazing to cut or order
+    for it: the rabbet less GLAZING_CLEARANCE_IN all round. None when the mode is off."""
+    if not cfg.get('SHADOW_BOX'):
+        return None
+    lap = cfg['GLAZING_RABBET_WIDTH_IN']
+    rw, rh = cfg['WINDOW_WIDTH_IN'] + 2 * lap, cfg['WINDOW_HEIGHT_IN'] + 2 * lap
+    return (rw, rh), (rw - 2 * GLAZING_CLEARANCE_IN, rh - 2 * GLAZING_CLEARANCE_IN)
 
 
 # ==============================================================================

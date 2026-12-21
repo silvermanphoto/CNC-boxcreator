@@ -235,6 +235,8 @@ class BoxCreatorApp(tk.Tk):
             'lid_fit_adjustment': 'lid_fit_unit', 'window_w': 'window_w_unit',
             'window_h': 'window_h_unit', 'hatch_raise': 'hatch_raise_unit',
             'lid_gap': 'lid_gap_unit',
+            'frame_width': 'frame_width_unit', 'glazing_thk': 'glazing_thk_unit',
+            'rabbet_width': 'rabbet_width_unit',
             'bottom_hatch_w': 'bottom_hatch_w_unit', 'bottom_hatch_h': 'bottom_hatch_h_unit'
         }
         # The unit each field was last shown in, so a click on in/mm knows what to
@@ -418,6 +420,22 @@ class BoxCreatorApp(tk.Tk):
         for side in box_build.HINGE_SIDES:
             tk.Radiobutton(side_row, text=side.capitalize(), variable=self.vars['hinge_side'], value=side,
                            bg=BG_COLOR, activebackground=BG_COLOR, font=FONT_LABEL, takefocus=0).pack(side="left")
+
+        # === SECTION: SHADOW BOX ===
+        self.make_section_header(left_col, "SHADOW BOX")
+
+        shadow_frame = tk.Frame(left_col, bg=BG_COLOR)
+        shadow_frame.pack(fill=tk.X, pady=(5, 0))
+
+        tk.Checkbutton(shadow_frame, text="Front Panel Is a Glazed Frame", variable=self.vars['shadow_box_enabled'],
+                       bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0,5))
+        self.make_row_with_units(shadow_frame, 1, "Frame Width", self.vars['frame_width'], self.vars['frame_width_unit'])
+        self.make_row_with_units(shadow_frame, 2, "Glass Thickness", self.vars['glazing_thk'], self.vars['glazing_thk_unit'])
+        self.make_row_with_units(shadow_frame, 3, "Rabbet Width", self.vars['rabbet_width'], self.vars['rabbet_width_unit'])
+        tk.Label(left_col, text="Sets the window from the Frame Width, in place of the Window section's sizes, "
+                                "and pockets a rabbet behind it for the glass.",
+                 font=FONT_HINT, bg=BG_COLOR, fg=TEXT_HINT, justify="left", anchor="w",
+                 wraplength=360).pack(fill=tk.X, padx=5, pady=(2, 15))
 
 
         # === SECTION 4: OUTPUT ===
