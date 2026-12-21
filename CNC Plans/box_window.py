@@ -567,39 +567,58 @@ class BoxCreatorApp(tk.Tk):
         self._setup_live_preview_updates()
 
 
+    # What each table style is, under its sizes.
+    TABLE_STYLE_NOTES = {
+        "four_leg": "Each leg is three layers of the stock, glued. The aprons are tenoned into mortises "
+                    "cut in the layers; corner braces hold the top.",
+        "a_frame": "Two splayed trestles, each two panels glued, joined by two stretchers with through "
+                   "tenons. The top is loose: cleats under it keep it in place.",
+        "waterfall": "Top and sides finger jointed at the two corners, with a back rail under the top. "
+                     "Width is the bench's depth; Apron Height is the rail's.",
+        "pedestal": "A small sofa-side table: two slotted panels cross into an X under a 6 to 12 in top, "
+                    "their feet spreading wider than the top. A Corner Radius of half the top makes it round.",
+        "c_table": "A small sofa-side table: top, upright and base finger jointed into a C. The base slides "
+                   "under the sofa, so the top reaches over the cushion. Width is its depth.",
+    }
+
     def _setup_table_form(self, col, BG_COLOR, TEXT_PRIMARY, FONT_LABEL, FONT_WARNING, FONT_INPUT, INPUT_BG):
-        """Table Creator's form: a four-legged table with aprons, in Baltic birch."""
+        """Table Creator's form: a style, its sizes (only those it reads are shown), the
+        stock and the output folder."""
         v = self.vars
-        self.make_section_header(col, "TABLE TOP")
-        top = tk.Frame(col, bg=BG_COLOR)
-        top.pack(fill=tk.X, pady=(5, 15))
-        self.make_row_with_units(top, 0, "Length", v['table_length'], v['table_length_unit'])
-        self.make_row_with_units(top, 1, "Width", v['table_width'], v['table_width_unit'])
-        self.make_row_with_units(top, 2, "Height", v['table_height'], v['table_height_unit'])
-        self.make_row_with_units(top, 3, "Top Overhang", v['table_overhang'], v['table_overhang_unit'])
-        self.make_row_with_units(top, 4, "Corner Radius", v['table_corner_r'], v['table_corner_r_unit'])
+        self.make_section_header(col, "STYLE")
+        styles = tk.Frame(col, bg=BG_COLOR)
+        styles.pack(fill=tk.X, pady=(2, 12))
+        for key in table_build.STYLE_FIELDS:
+            tk.Radiobutton(styles, text=table_build.STYLE_NAMES[key], variable=v['table_style'], value=key,
+                           bg=BG_COLOR, fg=TEXT_PRIMARY, activebackground=BG_COLOR, font=FONT_LABEL,
+                           selectcolor="#ffffff", takefocus=0, command=self._table_style_changed).pack(
+                               anchor="w", padx=(5, 0))
+        self._table_style_shown = v['table_style'].get()
+
+        self.make_section_header(col, "SIZES")
+        self.table_size_box = tk.Frame(col, bg=BG_COLOR)
+        self.table_size_box.pack(fill=tk.X, pady=(5, 15))
+        self.table_rows = {}
+        for key, label in (('table_length', "Length"), ('table_width', "Width"), ('table_height', "Height"),
+                           ('table_overhang', "Top Overhang"), ('table_corner_r', "Corner Radius"),
+                           ('table_apron_h', "Apron Height"), ('table_finger_width', "Finger Width")):
+            row = tk.Frame(self.table_size_box, bg=BG_COLOR)
+            self.make_row_with_units(row, 0, label, v[key], v[key + '_unit'])
+            self.table_rows[key] = row
+        self.table_rows['table_braces'] = tk.Checkbutton(
+            self.table_size_box, text="Corner Braces (hold the top on)", variable=v['table_braces'],
+            bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff")
+        self.table_style_note = tk.Label(self.table_size_box, text="", font=FONT_LABEL, bg=BG_COLOR, fg="#71726d",
+                                         wraplength=380, justify="left")
 
         self.make_section_header(col, "STOCK")
         stock = tk.Frame(col, bg=BG_COLOR)
-        stock.pack(fill=tk.X, pady=(5, 15))
+        stock.pack(fill=tk.X, pady=(5, 0))
         self.make_row_with_units(stock, 0, "Stock Thickness", v['table_stock'], v['table_stock_unit'])
         self.make_row_fixed_unit(stock, 1, "Router Bit", v['table_tool'], "in")
         self.make_row_with_units(stock, 2, "Glue Gap", v['table_glue_gap'], v['table_glue_gap_unit'])
         tk.Label(col, text="Use calipers to measure exact thickness of stock, or joinery will not be tight",
                  font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY, wraplength=380, justify="left").pack(
-                     anchor="w", padx=(5, 0), pady=(0, 15))
-
-        self.make_section_header(col, "LEGS AND APRONS")
-        legs = tk.Frame(col, bg=BG_COLOR)
-        legs.pack(fill=tk.X, pady=(5, 15))
-        legs.pack_configure(pady=(5, 0))
-        self.make_row_with_units(legs, 0, "Apron Height", v['table_apron_h'], v['table_apron_h_unit'])
-        tk.Checkbutton(col, text="Corner Braces (hold the top on)", variable=v['table_braces'],
-                       bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").pack(
-                           anchor="w", pady=(4, 4))
-        tk.Label(col, text="Each leg is three layers of the stock, glued. The aprons are tenoned "
-                           "into mortises cut in the layers.",
-                 font=FONT_LABEL, bg=BG_COLOR, fg="#71726d", wraplength=380, justify="left").pack(
                      anchor="w", padx=(5, 0), pady=(0, 15))
 
         self.make_section_header(col, "OUTPUT")
@@ -617,6 +636,33 @@ class BoxCreatorApp(tk.Tk):
         reset_frame.pack(fill=tk.X, pady=(10, 0))
         PillButton(reset_frame, width=80, height=28, color="#e498c3", text="RESET",
                    command=self.reset_to_defaults, font=("Lato", 10)).pack(anchor="w")
+        self._show_table_rows()
+
+    def _show_table_rows(self):
+        """Show the size fields the chosen style reads, in the form's order, and its note."""
+        style = self.vars['table_style'].get()
+        wanted = table_build.STYLE_FIELDS.get(style, table_build.STYLE_FIELDS["four_leg"])
+        for widget in (*self.table_rows.values(), self.table_style_note):
+            widget.pack_forget()
+        for key, widget in self.table_rows.items():
+            if key in wanted:
+                widget.pack(anchor="w", fill=tk.X, pady=(4, 0) if key == 'table_braces' else 0)
+        self.table_style_note.configure(text=self.TABLE_STYLE_NOTES.get(style, ""))
+        self.table_style_note.pack(anchor="w", padx=(5, 0), pady=(6, 0))
+
+    def _table_style_changed(self):
+        """A new table style: its fields, its note and, while the sizes are still the last
+        style's starting ones, its own starting sizes."""
+        old, new = self._table_style_shown, self.vars['table_style'].get()
+        self._table_style_shown = new
+        starts_old = table_build.STYLE_STARTS.get(old, {})
+        untouched = all(self.vars[k].get().strip() == val and self.vars[k + '_unit'].get() == "in"
+                        for k, val in starts_old.items())
+        if untouched:
+            for k, val in table_build.STYLE_STARTS.get(new, {}).items():
+                self.vars[k].set(val)
+        self._show_table_rows()
+        self._schedule_wood()
 
     def choose_creator(self, value):
         """A click on the Box / Table switch."""
@@ -887,6 +933,8 @@ class BoxCreatorApp(tk.Tk):
         # click converts from the pre-reset unit (or not at all: 0.4 mm became 0.4 in).
         self._sync_last_units()
         self.show_creator()
+        self._table_style_shown = self.vars['table_style'].get()
+        self._show_table_rows()
 
     def run_generation(self):
         """The Generate button: hand the form to the engine and show what it reports."""

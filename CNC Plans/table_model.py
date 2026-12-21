@@ -11,7 +11,11 @@ its edges. Pockets are half the stock deep, as Carbide Create is set to cut them
 """
 
 from box_model import Part, Model, Solid, sliced, clean_ring, rect_ring, circle_ring, ply_count
-from table_parts import (table_dims, top_outline, leg_outer_outline, leg_middle_outline,
+from table_parts import (PEDESTAL, C_TABLE, pedestal_dims, pedestal_panel, pedestal_pocket, c_table_dims,
+                         FOUR_LEG, A_FRAME, WATERFALL, TRESTLE_LAYERS, CLEAT_W_IN, RAIL_BACK_INSET_IN,
+                         a_frame_dims, a_frame_panel, stretcher_outline, cleat_holes,
+                         waterfall_dims, waterfall_top_outline, waterfall_side_outline, waterfall_side_pocket,
+                         rect_outline, table_dims, top_outline, leg_outer_outline, leg_middle_outline,
                          leg_inner_outline, apron_outline, apron_pockets, brace_outline, brace_holes,
                          BRACE_HOLE_DIA_IN, BRACE_COUNTERBORE_DIA_IN)
 
@@ -40,6 +44,141 @@ def _face_z(part, toward_face):
 
 
 def build_table_model(cfg):
+    """The assembled table, bench or trestle table for one settings dictionary."""
+    style = cfg.get('STYLE', FOUR_LEG)
+    if style == A_FRAME:
+        return _a_frame_model(cfg)
+    if style == WATERFALL:
+        return _waterfall_model(cfg)
+    if style == PEDESTAL:
+        return _pedestal_model(cfg)
+    if style == C_TABLE:
+        return _c_table_model(cfg)
+    return _four_leg_model(cfg)
+
+
+X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+
+
+def _neg(v):
+    return tuple(-a for a in v)
+
+
+def _flat(part, outline, holes=(), half_cuts=()):
+    """Give a part its outline through the stock, with through holes and cuts half the
+    stock deep: each half cut is (ring, z0, z1)."""
+    ring = clean_ring(outline.ring())
+    part.nominal = ring
+    cuts = [(clean_ring(h, hole=True), 0.0, part.thickness, True) for h in holes]
+    cuts += [(clean_ring(h, hole=True), z0, z1, True) for h, z0, z1 in half_cuts]
+    return ring, cuts
+
+
+def _a_frame_model(cfg):
+    d = a_frame_dims(cfg)
+    T, Hp, F, Lf, r = d['T'], d['Hp'], d['F'], d['Lf'], d['r']
+    parts = []
+    down = _neg(Z)
+    top = _place("TABLE_TOP", T, 0, (-d['L'] / 2, d['W'] / 2, d['H']), X, _neg(Y), down)
+    ring, _ = _flat(top, top_outline(d))
+    sliced(top, ring, [], r)
+    parts.append(top)
+    outline, inside = a_frame_panel(d)
+    for xs, side in ((-1, "LEFT"), (1, "RIGHT")):
+        for k in range(TRESTLE_LAYERS):
+            x_face = xs * Lf / 2 - xs * k * T            # this layer's outer face
+            inward = X if xs < 0 else _neg(X)
+            panel = _place(f"TRESTLE_{side}_{k + 1}", T, 1, (x_face, -F / 2, Hp), Y, down, inward)
+            ring, cuts = _flat(panel, outline, [c.ring() for c in inside])
+            sliced(panel, ring, cuts, r)
+            parts.append(panel)
+    Ls = d['stretcher_len']
+    for name, mt_bot in (("STRETCHER_LOW", d['low_mt_bot']), ("STRETCHER_HIGH", d['cap_mt_bot'])):
+        top_z = mt_bot + d['gap'] / 2 + d['tenon_h'] + 0.5     # the tenon's top plus its shoulder
+        st = _place(name, T, 0, (-Ls / 2, -T / 2, top_z), X, down, Y)
+        ring, _ = _flat(st, stretcher_outline(d))
+        sliced(st, ring, [], r)
+        parts.append(st)
+    holes = cleat_holes(d)
+    for xs, side in ((-1, "LEFT"), (1, "RIGHT")):
+        inner = xs * (Lf / 2 - TRESTLE_LAYERS * T - 1 / 32)
+        x0 = inner if xs < 0 else inner - CLEAT_W_IN
+        cleat = _place(f"TOP_CLEAT_{side}", T, 1, (x0, -d['cleat_len'] / 2, Hp - T), X, Y, Z)
+        ring, _ = _flat(cleat, rect_outline(CLEAT_W_IN, d['cleat_len']))
+        lo = (0.0, T / 2) if not cleat.flip else (T / 2, T)
+        cuts = []
+        for u, w in holes:
+            cuts.append((circle_ring(u, w, BRACE_HOLE_DIA_IN / 2), 0.0, T, False))
+            cuts.append((circle_ring(u, w, BRACE_COUNTERBORE_DIA_IN / 2), *lo, False))
+        sliced(cleat, ring, cuts, r)
+        parts.append(cleat)
+    return Model(parts, T, ply_count(cfg['STOCK_MM']), d['L'], d['H'], d['W'])
+
+
+def _waterfall_model(cfg):
+    d = waterfall_dims(cfg)
+    T, L, D, H, A, r = d['T'], d['L'], d['D'], d['H'], d['A'], d['r']
+    parts = []
+    down = _neg(Z)
+    top = _place("BENCH_TOP", T, 0, (-L / 2, D / 2, H), X, _neg(Y), down)
+    ring, _ = _flat(top, waterfall_top_outline(d))
+    sliced(top, ring, [], r)
+    parts.append(top)
+    side = waterfall_side_outline(d)
+    for name, corner, ex, inward, from_back in (
+            ("BENCH_SIDE_LEFT", (-L / 2, D / 2, H), _neg(Y), X, True),
+            ("BENCH_SIDE_RIGHT", (L / 2, -D / 2, H), Y, _neg(X), False)):
+        part = _place(name, T, 1, corner, ex, down, inward)
+        x0, x1, y0, y1 = waterfall_side_pocket(d, from_back)
+        z = _face_z(part, True)
+        ring, cuts = _flat(part, side, half_cuts=[(rect_ring(x0, y0, x1 - x0, y1 - y0), *z)])
+        sliced(part, ring, cuts, r)
+        parts.append(part)
+    rail = _place("BACK_RAIL", T, 0, (-L / 2 + T / 2, D / 2 - RAIL_BACK_INSET_IN - T, H - T), X, down, Y)
+    ring, _ = _flat(rail, rect_outline(d['rail_len'], A))
+    sliced(rail, ring, [], r)
+    parts.append(rail)
+    return Model(parts, T, ply_count(cfg['STOCK_MM']), L, H, D)
+
+
+def _pedestal_model(cfg):
+    d = pedestal_dims(cfg)
+    T, Hp, S, r = d['T'], d['Hp'], d['spread'], d['r']
+    down = _neg(Z)
+    top = _place("TABLE_TOP", T, 0, (-d['L'] / 2, d['W'] / 2, d['H']), X, _neg(Y), down)
+    z = _face_z(top, True)
+    ring, cuts = _flat(top, top_outline(d), half_cuts=[(pedestal_pocket(d).ring(), *z)])
+    sliced(top, ring, cuts, r)
+    parts = [top]
+    for name, ex, toward, from_top, waist in (("PEDESTAL_PANEL_A", X, Y, True, d['waist_a']),
+                                              ("PEDESTAL_PANEL_B", Y, X, False, d['waist_b'])):
+        corner = tuple(-S / 2 * e - T / 2 * t for e, t in zip(ex, toward))
+        part = _place(name, T, 1, (corner[0], corner[1], Hp), ex, down, toward)
+        ring, _ = _flat(part, pedestal_panel(d, from_top, waist))
+        sliced(part, ring, [], r)
+        parts.append(part)
+    return Model(parts, T, ply_count(cfg['STOCK_MM']), d['L'], d['H'], d['W'])
+
+
+def _c_table_model(cfg):
+    d = c_table_dims(cfg)
+    T, Lc, Wc, Hc, r = d['T'], d['Lc'], d['Wc'], d['Hc'], d['r']
+    parts = []
+    # Drawn with its length (the height) along x and the joint along y: turn it so.
+    upright = _place("C_UPRIGHT", T, 0, (-Lc / 2, Wc / 2, 0.0), Z, X, _neg(Y))
+    ring, _ = _flat(upright, waterfall_top_outline(d))
+    sliced(upright, ring, [], r)
+    parts.append(upright)
+    plate = waterfall_side_outline(d)
+    for name, z0, toward in (("C_TOP", Hc, _neg(Z)), ("C_BASE", 0.0, Z)):
+        part = _place(name, T, 1, (-Lc / 2, Wc / 2, z0), X, _neg(Y), toward)
+        ring, _ = _flat(part, plate)
+        sliced(part, ring, [], r)
+        parts.append(part)
+    return Model(parts, T, ply_count(cfg['STOCK_MM']), Lc, Hc, Wc)
+
+
+def _four_leg_model(cfg):
     d = table_dims(cfg)
     T, S, Hl, A = d['T'], d['S'], d['Hl'], d['A']
     Lf, Wf, L, W, H = d['Lf'], d['Wf'], d['L'], d['W'], d['H']

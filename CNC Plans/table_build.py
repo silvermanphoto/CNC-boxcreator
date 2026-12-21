@@ -15,11 +15,16 @@ from box_build import Build, InputError, require_output_folder, set_mac_label
 from sheet_layout import _part, nest_and_write, verify_dimensions
 from table_parts import (generate_table_parts, table_dims, brace_problem, LEG_LAYERS,
                          LEAST_APRON_SPAN_IN, LEAST_TENON_HEIGHT_IN, LEAST_LEG_BELOW_APRON_IN,
-                         TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN)
+                         TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN, STYLES, STYLE_NAMES,
+                         FOUR_LEG, A_FRAME, WATERFALL, STRETCHER_SHOULDER_IN, TRESTLE_LAYERS,
+                         TRESTLE_TENON_PROUD_IN, a_frame_dims, a_frame_problem, waterfall_dims,
+                         waterfall_problem, RAIL_BACK_INSET_IN, PEDESTAL, C_TABLE, pedestal_dims,
+                         pedestal_problem, c_table_dims, c_table_problem)
 
 # The table form's fields: name -> starting value, as box_build.FORM_DEFAULTS. Every
 # name starts with table_, so the box's and the table's fields share one settings file.
 TABLE_FORM_DEFAULTS = {
+    'table_style': FOUR_LEG,                                # one of table_parts.STYLES
     'table_length': "42.0", 'table_length_unit': "in",
     'table_width': "24.0", 'table_width_unit': "in",
     'table_height': "30.0", 'table_height_unit': "in",
@@ -30,13 +35,38 @@ TABLE_FORM_DEFAULTS = {
     'table_apron_h': "4.0", 'table_apron_h_unit': "in",
     'table_corner_r': "0.5", 'table_corner_r_unit': "in",
     'table_braces': True,
+    'table_finger_width': "1.0", 'table_finger_width_unit': "in",   # the waterfall bench's corners
 }
 
 TABLE_FIELD_LABELS = {
     'table_length': "Length", 'table_width': "Width", 'table_height': "Height",
     'table_stock': "Stock Thickness", 'table_tool': "Router Bit", 'table_glue_gap': "Glue Gap",
     'table_overhang': "Top Overhang", 'table_apron_h': "Apron Height",
-    'table_corner_r': "Corner Radius",
+    'table_corner_r': "Corner Radius", 'table_finger_width': "Finger Width",
+}
+
+# The fields each style reads, for the window to show; the rest are hidden.
+STYLE_FIELDS = {
+    FOUR_LEG: ('table_length', 'table_width', 'table_height', 'table_overhang', 'table_corner_r',
+               'table_apron_h', 'table_braces'),
+    A_FRAME: ('table_length', 'table_width', 'table_height', 'table_overhang', 'table_corner_r',
+              'table_apron_h'),
+    WATERFALL: ('table_length', 'table_width', 'table_height', 'table_apron_h', 'table_finger_width'),
+    PEDESTAL: ('table_length', 'table_width', 'table_height', 'table_corner_r'),
+    C_TABLE: ('table_length', 'table_width', 'table_height', 'table_finger_width'),
+}
+
+# Each style's starting sizes; every part of each fits a 48 in sheet on a 4 x 4 ft machine. Choosing a style in the window moves the size fields to
+# these only while they still hold the starting sizes of the style left behind.
+STYLE_STARTS = {
+    FOUR_LEG: {'table_length': "42.0", 'table_width': "24.0", 'table_height': "30.0", 'table_overhang': "1.5",
+               'table_corner_r': "0.5", 'table_apron_h': "4.0"},
+    A_FRAME: {'table_length': "46.0", 'table_width': "28.0", 'table_height': "30.0", 'table_overhang': "1.5",
+              'table_corner_r': "0.5", 'table_apron_h': "4.0"},
+    WATERFALL: {'table_length': "44.0", 'table_width': "14.0", 'table_height': "18.0", 'table_apron_h': "3.0",
+                'table_finger_width': "1.0"},
+    PEDESTAL: {'table_length': "10.0", 'table_width': "10.0", 'table_height': "24.0", 'table_corner_r': "5.0"},
+    C_TABLE: {'table_length': "12.0", 'table_width': "10.0", 'table_height': "24.0", 'table_finger_width': "1.0"},
 }
 
 
@@ -69,6 +99,9 @@ def table_config_from_form(values):
     """Turn the table form's values into (settings, warnings). A table that cannot be
     built raises InputError naming the field; a corner brace that does not fit is left
     out with a warning."""
+    style = values.get('table_style', FOUR_LEG)
+    if style not in STYLES:
+        raise InputError(f"Style is '{style}'. Choose one of: {', '.join(STYLE_NAMES.values())}.")
     for name in ('table_length', 'table_width', 'table_height', 'table_stock', 'table_tool', 'table_apron_h'):
         if _inches(values, name) <= 0:
             what = "is blank" if not str(values[name]).strip() else "must be above zero"
@@ -84,6 +117,8 @@ def table_config_from_form(values):
         'APRON_H_IN': _inches(values, 'table_apron_h'),
         'CORNER_R_IN': _inches(values, 'table_corner_r'),
         'BRACES': bool(values['table_braces']),
+        'STYLE': style,
+        'FINGER_W_IN': _inches(values, 'table_finger_width'),
     }
     cfg['STOCK_MM'] = cfg['STOCK_IN'] * 25.4
     warnings = []
@@ -101,6 +136,26 @@ def table_config_from_form(values):
     if cfg['GLUE_GAP_IN'] >= T / 4:
         raise InputError(f"{_label('table_glue_gap')} ({cfg['GLUE_GAP_IN']:.4f} in) must be less than a quarter of the "
                          f"Stock Thickness ({T / 4:.4f} in). Check its in/mm switch.")
+    if style == A_FRAME:
+        return _a_frame_checks(cfg, warnings)
+    if style == WATERFALL:
+        return _waterfall_checks(cfg, warnings)
+    if style == PEDESTAL:
+        _top_corner_check(cfg)
+        problem = pedestal_problem(pedestal_dims(cfg))
+        if problem:
+            raise InputError(f"The pedestal cannot be built: {problem}.")
+        _bit_in_slot(cfg, warnings, "the X's slots")
+        return cfg, warnings
+    if style == C_TABLE:
+        if cfg['FINGER_W_IN'] <= 0:
+            raise InputError(f"{_label('table_finger_width')} must be above zero.")
+        d = c_table_dims(cfg)
+        problem = c_table_problem(d)
+        if problem:
+            raise InputError(f"The C-table cannot be built: {problem}.")
+        _finger_checks(cfg, warnings, d)
+        return cfg, warnings
 
     # The legs must leave room for an apron between them on both sides.
     for name, key in (('table_length', 'LENGTH_IN'), ('table_width', 'WIDTH_IN')):
@@ -145,7 +200,176 @@ def table_config_from_form(values):
     return cfg, warnings
 
 
+def _bit_in_slot(cfg, warnings, what):
+    T = cfg['STOCK_IN']
+    if cfg['TOOL_D_IN'] > T + cfg['GLUE_GAP_IN'] + 1e-9:
+        warnings.append(f"The {_label('table_tool')} ({cfg['TOOL_D_IN']:.4g} in) is wider than {what} "
+                        f"({T + cfg['GLUE_GAP_IN']:.3f} in), so it cannot cut them. Use a smaller bit.")
+
+
+def _finger_checks(cfg, warnings, d):
+    if cfg['GLUE_GAP_IN'] >= d['cell'] / 2:
+        raise InputError(f"{_label('table_glue_gap')} ({cfg['GLUE_GAP_IN']:.4f} in) must be less than half a finger "
+                         f"({d['cell'] / 2:.4f} in).")
+    if cfg['TOOL_D_IN'] > d['cell'] + cfg['GLUE_GAP_IN'] + 1e-9:
+        warnings.append(f"The {_label('table_tool')} ({cfg['TOOL_D_IN']:.4g} in) is wider than a socket in the corners "
+                        f"({d['cell'] + cfg['GLUE_GAP_IN']:.3f} in), so it cannot cut them. Use a smaller bit or "
+                        f"a larger {_label('table_finger_width')}.")
+
+
+def _top_corner_check(cfg):
+    R = cfg['CORNER_R_IN']
+    if R > min(cfg['LENGTH_IN'], cfg['WIDTH_IN']) / 2:
+        raise InputError(f"{_label('table_corner_r')} ({R:.3f} in) is more than half the top's width.")
+
+
+def _a_frame_checks(cfg, warnings):
+    T = cfg['STOCK_IN']
+    _top_corner_check(cfg)
+    if cfg['APRON_H_IN'] < 2 * STRETCHER_SHOULDER_IN + LEAST_TENON_HEIGHT_IN - 1e-9:
+        raise InputError(f"{_label('table_apron_h')} ({cfg['APRON_H_IN']:.3f} in) leaves the stretchers' tenons less "
+                         f"than {LEAST_TENON_HEIGHT_IN:g} in high. Enter at least "
+                         f"{2 * STRETCHER_SHOULDER_IN + LEAST_TENON_HEIGHT_IN:.3f} in.")
+    least = 2 * cfg['OVERHANG_IN'] + 2 * TRESTLE_LAYERS * T + LEAST_APRON_SPAN_IN
+    if cfg['LENGTH_IN'] < least - 1e-9:
+        raise InputError(f"{_label('table_length')} ({cfg['LENGTH_IN']:.3f} in) leaves less than {LEAST_APRON_SPAN_IN:g} in "
+                         f"between the trestles. Enter at least {least:.3f} in, or a smaller Top Overhang.")
+    d = a_frame_dims(cfg)
+    problem = a_frame_problem(d)
+    if problem:
+        raise InputError(f"The trestles cannot be built: {problem}. Enter a larger Width or Height, "
+                         f"a smaller Top Overhang, or a lower Apron Height.")
+    if cfg['TOOL_D_IN'] > T + cfg['GLUE_GAP_IN'] + 1e-9:
+        warnings.append(f"The {_label('table_tool')} ({cfg['TOOL_D_IN']:.4g} in) is wider than the stretchers' mortises "
+                        f"({T + cfg['GLUE_GAP_IN']:.3f} in), so it cannot cut them. Use a smaller bit.")
+    return cfg, warnings
+
+
+def _waterfall_checks(cfg, warnings):
+    if cfg['FINGER_W_IN'] <= 0:
+        raise InputError(f"{_label('table_finger_width')} must be above zero.")
+    d = waterfall_dims(cfg)
+    problem = waterfall_problem(d)
+    if problem:
+        raise InputError(f"The bench cannot be built: {problem}.")
+    _finger_checks(cfg, warnings, d)
+    return cfg, warnings
+
+
 def assembly_notes(cfg, d, version, sheets_report):
+    if cfg.get('STYLE') == A_FRAME:
+        return _a_frame_notes(cfg, d, version, sheets_report)
+    if cfg.get('STYLE') == WATERFALL:
+        return _waterfall_notes(cfg, d, version, sheets_report)
+    if cfg.get('STYLE') == PEDESTAL:
+        return _pedestal_notes(cfg, d, version, sheets_report)
+    if cfg.get('STYLE') == C_TABLE:
+        return _c_table_notes(cfg, d, version, sheets_report)
+    return _four_leg_notes(cfg, d, version, sheets_report)
+
+
+def _head(cfg, d, version, what):
+    return [f"{what} v{version}: {cfg['LENGTH_IN']:.3f} x {cfg['WIDTH_IN']:.3f} in, {cfg['HEIGHT_IN']:.3f} in high, "
+            f"Baltic birch {cfg['STOCK_MM']:.2f} mm ({cfg['STOCK_IN']:.4f} in) thick", ""]
+
+
+def _a_frame_notes(cfg, d, version, sheets_report):
+    T = d['T']
+    lines = _head(cfg, d, version, "A-FRAME TRESTLE TABLE") + [
+        "CUT LIST",
+        f"  1  TABLE_TOP          {d['L']:.3f} x {d['W']:.3f} in, corners rounded {d['R']:.3f} in; loose, lifts off",
+        f"  4  TRESTLE_PANEL      {d['F']:.3f} x {d['Hp']:.3f} in; two glued face to face make each trestle",
+        f"  2  STRETCHER          {d['stretcher_len']:.3f} x {d['A']:.3f} in, through tenons {TRESTLE_TENON_PROUD_IN} in proud",
+        f"  2  TOP_CLEAT          {1.5:.3f} x {d['cleat_len']:.3f} in, three counterbored screw holes each",
+        "",
+        "TOOLPATHS (the master layout's data-names)",
+        "  OUTSIDE CUTS   every outline, through the stock, with tabs",
+        "  INSIDE WINDOW  each trestle panel's window and its two mortises, through",
+        "  RABBET         the cleats' counterbores, half the stock deep",
+        "  HOLE           the cleats' screw holes, through",
+        "  Mortise and shoulder corners carry dogbones for the Router Bit.",
+        "",
+        "GLUE-UP",
+        "  1. Each trestle: two panels face to face, edges flush and mortises lined up (a stretcher",
+        "     offcut through both mortises keeps them true while the glue sets).",
+        "  2. The stretchers through both trestles, tenons standing out evenly; glue in the mortises.",
+        "     Ease the tenons' proud ends with a block plane or sandpaper.",
+        "  3. Top face down, the base upside down on it with the overhang even. Set each cleat just",
+        f"     inside a trestle's top (1/32 in clear) and screw it up into the top with #8 pan heads no",
+        f"     longer than {T / 2 + 0.6 * T:.2f} in. The top now lifts off and drops back in place.",
+        "", sheets_report]
+    return "\n".join(lines) + "\n"
+
+
+def _waterfall_notes(cfg, d, version, sheets_report):
+    lines = _head(cfg, d, version, "WATERFALL BENCH") + [
+        "CUT LIST",
+        f"  1  BENCH_TOP          {d['L']:.3f} x {d['D']:.3f} in, fingers at both ends",
+        f"  1  BENCH_SIDE_LEFT    {d['D']:.3f} x {d['H']:.3f} in, fingers along the top, rail pocket near the back",
+        f"  1  BENCH_SIDE_RIGHT   the same, its rail pocket mirrored",
+        f"  1  BACK_RAIL          {d['rail_len']:.3f} x {d['A']:.3f} in",
+        f"  The corners have {d['cells']} fingers of {d['cell']:.3f} in across the depth.",
+        "",
+        "TOOLPATHS (the master layout's data-names)",
+        "  OUTSIDE CUTS  every outline, through the stock, with tabs",
+        "  RABBET        each side's rail pocket, half the stock deep",
+        "  Socket corners carry dogbones for the Router Bit.",
+        "",
+        "FACE UP ON THE MACHINE",
+        "  Sides: inner face up (the rail pocket is on it). Top: its show face up.",
+        "",
+        "GLUE-UP",
+        "  1. The back rail into both sides' pockets, then the top's fingers into the sides' sockets.",
+        "  2. Clamp across the length at the top and check the sides stand square to the top.",
+        "", sheets_report]
+    return "\n".join(lines) + "\n"
+
+
+def _pedestal_notes(cfg, d, version, sheets_report):
+    lines = _head(cfg, d, version, "CROSS-LAP PEDESTAL TABLE") + [
+        "CUT LIST",
+        f"  1  TABLE_TOP          {d['L']:.3f} x {d['W']:.3f} in, corners rounded {d['R']:.3f} in;",
+        "                         a cross-shaped pocket in its underside",
+        f"  1  PEDESTAL_PANEL_A   {d['spread']:.3f} x {d['Hp']:.3f} in, slotted from the top, runs along the Length",
+        f"  1  PEDESTAL_PANEL_B   {d['spread']:.3f} x {d['Hp']:.3f} in, slotted from the bottom, runs along the Width",
+        f"  The feet spread {d['spread']:.3f} in, wider than the top, so a drink stays upright.",
+        "",
+        "TOOLPATHS (the master layout's data-names)",
+        "  OUTSIDE CUTS  every outline, through the stock, with tabs",
+        "  RABBET        the top's cross-shaped pocket, half the stock deep",
+        "  Slot and pocket corners carry dogbones for the Router Bit.",
+        "",
+        "FACE UP ON THE MACHINE",
+        "  Top: underside up (the pocket is on it). Panels: either face.",
+        "",
+        "GLUE-UP",
+        "  1. Slide panel B's slot down over panel A's until their feet stand level: the X.",
+        "     Glue the slots or leave them dry to come apart flat.",
+        "  2. Glue the X's top edges into the top's pocket, top face down on a blanket.",
+        "", sheets_report]
+    return "\n".join(lines) + "\n"
+
+
+def _c_table_notes(cfg, d, version, sheets_report):
+    lines = _head(cfg, d, version, "C-TABLE") + [
+        "CUT LIST",
+        f"  1  C_TOP              {d['Lc']:.3f} x {d['Wc']:.3f} in, fingers along its back edge",
+        f"  1  C_UPRIGHT          {d['Lc']:.3f} x {d['Hc']:.3f} in, fingers at the top and the foot",
+        f"  1  C_BASE             the same as the top; it slides under the sofa",
+        f"  The corners have {d['cells']} fingers of {d['cell']:.3f} in along the Length.",
+        "",
+        "TOOLPATHS (the master layout's data-names)",
+        "  OUTSIDE CUTS  every outline, through the stock, with tabs",
+        "  Socket corners carry dogbones for the Router Bit.",
+        "",
+        "GLUE-UP",
+        "  1. The top's and the base's fingers into the upright's sockets; clamp across each corner.",
+        f"  2. Check the sofa's clearance underneath: the base is {d['T']:.3f} in thick.",
+        "", sheets_report]
+    return "\n".join(lines) + "\n"
+
+
+def _four_leg_notes(cfg, d, version, sheets_report):
     """The shop notes written beside the cut files: what each part is, which face goes
     up on the machine, and the order of the glue-up."""
     T, S = d['T'], d['S']
@@ -239,5 +463,5 @@ def generate_table(cfg, warnings, out_path):
     return version, out_dir, build
 
 
-__all__ = ['TABLE_FORM_DEFAULTS', 'TABLE_FIELD_LABELS', 'table_config_from_form', 'build_table',
+__all__ = ['TABLE_FORM_DEFAULTS', 'TABLE_FIELD_LABELS', 'STYLE_FIELDS', 'STYLE_NAMES', 'STYLE_STARTS', 'table_config_from_form', 'build_table',
            'generate_table', 'next_table_version', 'table_dims', 'require_output_folder']

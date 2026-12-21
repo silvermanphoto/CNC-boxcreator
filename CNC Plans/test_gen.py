@@ -138,6 +138,11 @@ def run_test():
     test_table_form_mistakes_are_refused()
     test_table_generate_writes_a_table_folder()
     test_table_draws_off_screen()
+    test_table_styles_build_and_pass_the_layout_check()
+    test_table_styles_parts_meet_without_overlap()
+    test_table_styles_joints_are_filled()
+    test_table_styles_refuse_what_cannot_be_built()
+    test_table_styles_draw_off_screen()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -1864,6 +1869,157 @@ def test_table_draws_off_screen():
     differ = sum(1 for p, q in zip(px, under.getdata()) if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 30)
     assert differ > 0.05 * len(px)
     print(f"  PASS [Table] drawn off screen: {len(wood) / len(px):.0%} wood, {differ / len(px):.0%} of pixels change when turned")
+
+
+
+def style_form(style, **changes):
+    return table_form(table_style=style, **dict(TB.STYLE_STARTS[style], **changes))
+
+
+STYLE_PARTS = {"four_leg": 21, "a_frame": 9, "waterfall": 4, "pedestal": 3, "c_table": 3}
+
+
+def test_table_styles_build_and_pass_the_layout_check():
+    """Each style builds at its starting sizes with one outline per part, its inside cuts
+    and pockets in their toolpaths, and the layout check passes."""
+    seen = []
+    for style, count in STYLE_PARTS.items():
+        cfg, warnings = TB.table_config_from_form(style_form(style))
+        assert not warnings, (style, warnings)
+        b = TB.build_table(cfg, "S")
+        assert b.passed, (style, b.report)
+        svg = b.files[b.master_key]
+        assert len(part_boxes(svg)) == count, (style, sorted(part_boxes(svg)))
+        notes = b.files["TABLE_ASSEMBLY_NOTES.vS.txt"]
+        assert "CUT LIST" in notes and "GLUE-UP" in notes, style
+        seen.append(f"{style} {count}")
+    svg = TB.build_table(TB.table_config_from_form(style_form("a_frame"))[0], "S").files["TABLE_MASTER_LAYOUT_vS.svg"]
+    assert sum(k.startswith("TRESTLE_PANEL") for k in part_boxes(svg, "_INSIDE_WINDOW")) == 4
+    assert sum(k.startswith("TOP_CLEAT") for k in part_boxes(svg, "_HOLE")) == 2
+    svg = TB.build_table(TB.table_config_from_form(style_form("waterfall"))[0], "S").files["TABLE_MASTER_LAYOUT_vS.svg"]
+    assert sorted(part_boxes(svg, "_RABBET")) == ["BENCH_SIDE_LEFT_RABBET", "BENCH_SIDE_RIGHT_RABBET"]
+    svg = TB.build_table(TB.table_config_from_form(style_form("pedestal"))[0], "S").files["TABLE_MASTER_LAYOUT_vS.svg"]
+    assert list(part_boxes(svg, "_RABBET")) == ["TABLE_TOP_RABBET"]
+    print(f"  PASS [Table] every style builds and passes the layout check: {', '.join(seen)} parts")
+
+
+def _style_model(style, **changes):
+    cfg, _ = TB.table_config_from_form(style_form(style, **changes))
+    return cfg, TM.build_table_model(cfg)
+
+
+def test_table_styles_parts_meet_without_overlap():
+    """In each style's model the outer sizes are as entered (the pedestal's feet spread
+    wider than its top), everything stands on the floor, and no point sampled through
+    the whole piece lies in two parts."""
+    import random
+    rnd = random.Random(7)
+    for style in STYLE_PARTS:
+        if style == "four_leg":
+            continue
+        cfg, model = _style_model(style)
+        assert len(model.parts) == {"a_frame": 9, "waterfall": 4, "pedestal": 3, "c_table": 3}[style]
+        lo, hi = model.bounds()
+        L, W, H = cfg['LENGTH_IN'], cfg['WIDTH_IN'], cfg['HEIGHT_IN']
+        if style == "pedestal":
+            spread = TP.pedestal_dims(cfg)['spread']
+            want = (max(L, spread), max(W, spread), H)
+            assert spread > max(L, W), "the pedestal's feet do not spread past its top"
+        else:
+            want = (L, W, H)
+        got = (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+        assert all(abs(a - b) < 1e-5 for a, b in zip(got, want)) and abs(lo[2]) < 1e-6, (style, got, want, lo)
+        boxes = [(p, p.bounds()) for p in model.parts]
+        clash, wood = [], 0
+        for _ in range(40000):
+            pt = tuple(lo[i] + rnd.random() * (hi[i] - lo[i]) for i in range(3))
+            inside = [p.name for p, (a, b) in boxes
+                      if all(a[i] - 1e-9 <= pt[i] <= b[i] + 1e-9 for i in range(3)) and p.contains(*pt)]
+            wood += bool(inside)
+            if len(inside) > 1:
+                clash.append((pt, inside))
+        assert wood > 400 and not clash, (style, len(clash), clash[:2])
+    print("  PASS [Table] A-frame, waterfall, pedestal and C-table models are the sizes entered and "
+          "no sampled point lies in two parts")
+
+
+def _fill(model, names, box, n=3000, seed=3):
+    """The share of points sampled in `box` ((lo), (hi)) that lie in one of the parts."""
+    import random
+    rnd = random.Random(seed)
+    parts = [model.part(nm) for nm in names]
+    lo, hi = box
+    hit = 0
+    for _ in range(n):
+        pt = tuple(lo[i] + rnd.random() * (hi[i] - lo[i]) for i in range(3))
+        hit += any(p.contains(*pt) for p in parts)
+    return hit / n
+
+
+def test_table_styles_joints_are_filled():
+    """Each joint's volume is wood, all but the glue gaps and dogbones: the stretchers'
+    tenons in the trestles' mortises, the finger joints of the bench and the C-table, the
+    X's half laps and the X's top edges in the top's pocket."""
+    cfg, m = _style_model("a_frame")
+    d = TP.a_frame_dims(cfg)
+    T, Lf, bone = d['T'], d['Lf'], 1.5 * d['r']
+    for name, bot in (("STRETCHER_LOW", d['low_mt_bot']), ("STRETCHER_HIGH", d['cap_mt_bot'])):
+        z0, z1 = bot + d['gap'] / 2 + bone, bot + d['gap'] / 2 + d['tenon_h'] - bone
+        f = _fill(m, [name], ((-Lf / 2 + 0.01, -T / 2 + 0.01, z0), (-Lf / 2 + 2 * T - bone, T / 2 - 0.01, z1)))
+        assert f == 1.0, (name, f)
+        f = _fill(m, ["TRESTLE_LEFT_1", "TRESTLE_LEFT_2", name],
+                  ((-Lf / 2 + 0.01, -T, z0), (-Lf / 2 + 2 * T - 0.01, T, z1)))
+        assert f > 0.97, (name, f)
+    cfg, m = _style_model("waterfall")
+    d = TP.waterfall_dims(cfg)
+    T, L, D, H = d['T'], d['L'], d['D'], d['H']
+    f = _fill(m, ["BENCH_TOP", "BENCH_SIDE_LEFT"], ((-L / 2, -D / 2, H - T), (-L / 2 + T, D / 2, H)))
+    assert f > 0.96, f
+    cfg, m = _style_model("c_table")
+    d = TP.c_table_dims(cfg)
+    T, Lc, Wc, Hc = d['T'], d['Lc'], d['Wc'], d['Hc']
+    for plate, z0 in (("C_TOP", Hc - T), ("C_BASE", 0.0)):
+        f = _fill(m, ["C_UPRIGHT", plate], ((-Lc / 2, Wc / 2 - T, z0), (Lc / 2, Wc / 2, z0 + T)))
+        assert f > 0.96, (plate, f)
+    cfg, m = _style_model("pedestal")
+    d = TP.pedestal_dims(cfg)
+    T, Hp, H = d['T'], d['Hp'], d['H']
+    f = _fill(m, ["PEDESTAL_PANEL_A", "PEDESTAL_PANEL_B"], ((-T / 2, -T / 2, d['arch_h'] + 0.2), (T / 2, T / 2, Hp - 0.2)))
+    assert f > 0.98, f
+    f = _fill(m, ["PEDESTAL_PANEL_A"], ((-d['waist_a'] / 2 + 0.5, -T / 2 + 0.01, H - T + 0.01), (-T, T / 2 - 0.01, Hp - 0.01)))
+    assert f > 0.99, f
+    print("  PASS [Table] tenons fill the trestles' mortises, the bench's and C-table's finger joints are wood, "
+          "the X's half laps meet and its top edges fill the top's pocket")
+
+
+def test_table_styles_refuse_what_cannot_be_built():
+    """Each style refuses sizes it cannot build with one sentence saying why."""
+    assert "trestles cannot be built" in table_error(style_form("a_frame", table_width="9"))
+    assert "Apron Height" in table_error(style_form("a_frame", table_apron_h="1.5"))
+    assert "corners would have no fingers" in table_error(style_form("waterfall", table_finger_width="10"))
+    assert "too low for its back rail" in table_error(style_form("waterfall", table_height="5"))
+    assert "too small for the X" in table_error(style_form("pedestal", table_length="3", table_width="3", table_corner_r="0"))
+    assert "C-table cannot be built: it is too low" in table_error(style_form("c_table", table_height="5"))
+    assert "Style is 'round'" in table_error(table_form(table_style="round"))
+    cfg, w = TB.table_config_from_form(style_form("c_table", table_finger_width="0.3", table_tool="0.5"))
+    assert any("wider than a socket" in x for x in w), w
+    print("  PASS [Table] each style refuses sizes it cannot build with a sentence naming why")
+
+
+def test_table_styles_draw_off_screen():
+    import wood_view
+    renderer = wood_view.WoodRenderer(373, 320)
+    shares = []
+    try:
+        for style in ("a_frame", "waterfall", "pedestal", "c_table"):
+            renderer.set_model(_style_model(style)[1])
+            px = list(renderer.render().getdata())
+            wood = sum(1 for p in px if p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120) / len(px)
+            assert wood > 0.05, (style, wood)
+            shares.append(f"{style} {wood:.0%}")
+    finally:
+        renderer.release()
+    print(f"  PASS [Table] every style is drawn off screen ({', '.join(shares)} wood)")
 
 
 if __name__ == "__main__":
