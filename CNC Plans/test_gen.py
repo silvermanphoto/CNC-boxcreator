@@ -2255,6 +2255,15 @@ def test_tilt_bins_swing_without_touching():
     names = [p.name for p in model.parts]
     assert "FRONT_BEZEL" not in names and len(names) == 24, names
     turns = lambda p: p.name.startswith("BIN_") and "SHELF" not in p.name and "_PIN_" not in p.name
+    # The hand slot's rim is rounded 1/8 in on both faces: at each face the slot is larger all round
+    # than through the middle of the stock, by no more than 1/8 in, and the layers do not overlap.
+    front = next(p for p in model.parts if p.name == "BIN_FRONT_1")
+    span = lambda sol: max(x for x, _ in sol.rings[1]) - min(x for x, _ in sol.rings[1])
+    layers = sorted(front.solids, key=lambda sol: sol.c0)
+    assert abs(span(layers[len(layers) // 2]) - 4.0) < 1e-6, span(layers[len(layers) // 2])
+    for face in (layers[0], layers[-1]):
+        assert 4.0 + 2 * 0.07 < span(face) < 4.0 + 2 * 0.125 + 1e-6, span(face)
+    assert all(a.c1 <= b.c0 + 1e-9 for a, b in zip(layers, layers[1:])) and abs(layers[-1].c1 - T) < 1e-9
     fixed = [p for p in model.parts if not turns(p)]
     lo, hi = box_model.Model(fixed, T, 13, W, H, D).bounds()
     assert all(abs(a - b) < 1e-3 for a, b in zip([hi[i] - lo[i] for i in range(3)], (W, D + T / 2, H))), (lo, hi)

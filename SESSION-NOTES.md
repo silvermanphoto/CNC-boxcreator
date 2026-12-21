@@ -39,6 +39,17 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   that the Hyperview Blender instance is not affected." It was opened in a third Blender (process
   68380). The second (process 60534, the first sketch) was left open because its autosave (18:12) is
   newer than its file (17:23), so it holds unsaved changes. The first is his Hyperview viewer.
+- Depth for a men's size 11 shoe (Joel's typed message above the v1.74 line in CLAUDE.md). Sources
+  for the outside length: brand charts give a size 11 outsole from 12.0 in (wiseatoms.ca canvas shoe
+  chart) and 12 1/8 in (wiseatoms.ca high-top chart) to 12 3/4 in (topzmart.com size guides); the
+  foot itself is about 11 in (Nordstrom size guide). No published standard for outsole length was
+  found. Ramp length the bin gives, 33 in tall, shoe plus 0.1 in: at 60 degrees 11.5 in deep gives
+  12.14 in and 11.875 in deep gives 12.90 in; at 65 degrees 11.0625 in deep gives 12.94 in (the
+  empty bin still shuts by itself); at 70 degrees 10.1875 in deep gives 12.94 in (the empty bin
+  stays open past 30 degrees). So at his 60 degrees the depth cannot come down for a 12.75 in
+  shoe; only a steeper ramp makes the cabinet shallower. Both steeper bins were sampled through
+  the swing with no two parts sharing a point. Heels first, a shoe can be 4.4 to 4.5 in tall in
+  all of them. Picture: `Sketches/shoe-console-depth-options.png`. Open: which he wants.
 - Calls made without asking: the slot shrinks on a narrow bin (at most half the front's width, half
   as high as wide) and gives way to the v1.72 notch where it would come within 0.1 in of the ramp;
   the side piece falls back to the v1.72 wedge where the raised shape has a dent or leaves the

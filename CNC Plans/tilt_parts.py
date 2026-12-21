@@ -34,6 +34,9 @@ Shape, from Joel's answers of 2026-12-21:
     straight edge that lies level under the case when the bin is fully open, down to a
     back edge 1/8 in off the back panel.
   - A front's four corners and a side piece's three outside corners are cut at 1/4 in.
+  - The hand slot's rim is rounded 1/8 in on both faces, by hand with the piloted bit
+    (Joel, 2026-12-21: "model a gentle 1/8\" roundover for the hand hole"). The model
+    draws it; the slot's cut file stays the nominal lozenge.
 """
 
 import math
@@ -513,16 +516,19 @@ def front_outline(d):
     return o
 
 
-def front_slot(d):
+def front_slot(d, grow=0.0):
     """The hand slot through a bin's front, in the front's drawing: a lozenge wide enough
-    for four fingers, its ends full half circles. None where the front has a notch."""
+    for four fingers, its ends full half circles. None where the front has a notch.
+    `grow` gives the slot that much larger all round, which is how the model draws the
+    roundover on its rim."""
     pull = d['pull']
     if not pull['slot']:
         return None
-    x0, y0 = (d['board_w'] - pull['w']) / 2.0, pull['drop']
+    x0, y0 = (d['board_w'] - pull['w']) / 2.0 - grow, pull['drop'] - grow
+    w, h = pull['w'] + 2 * grow, pull['h'] + 2 * grow
     o = Outline()
-    for x, y in ((x0, y0), (x0 + pull['w'], y0), (x0 + pull['w'], y0 + pull['h']), (x0, y0 + pull['h'])):
-        o.add(x, y, 'round', pull['h'] / 2.0)
+    for x, y in ((x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)):
+        o.add(x, y, 'round', h / 2.0)
     return o
 
 
@@ -685,6 +691,9 @@ def assembly_notes(cfg, d, version):
             "ROUNDOVER BY HAND (1/8 in radius), before glue-up",
             "  Each shelf tenon: all four long edges, to seat in the mortise's round corners.",
             "  Each mortise: its two end rims on the case side's inside face, for the shoulder's corners.",
+    ] + ([
+        "  Each hand slot: its rim on both faces of the front, all the way round. The piloted bit follows the slot.",
+    ] if d['pull']['slot'] else []) + [
             "",
         ]
     lines += [

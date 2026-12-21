@@ -12,6 +12,8 @@ whole. Each shelf's through tenons are drawn with the hand roundover on their lo
 The dowels are drawn as plywood, flush with the case's outside.
 """
 
+import math
+
 from box_model import (Part, Solid, sliced, clean_ring, rect_ring, circle_ring, _swing, _finger_section,
                        ACROSS, ROUNDOVER_RADIUS)
 from tilt_parts import (PIN_DIA_IN, TILT_SIDE_GAP_IN, side_islands, slot_ring, front_outline, front_slot,
@@ -27,6 +29,25 @@ def rail_cuts(d):
     holes, mortises = rail_features(d)
     cuts = [(circle_ring(x, y, r), 0.0, T, False) for x, y, r in holes]
     cuts += [(rect_ring(x0, y0, x1 - x0, y1 - y0, hole=True), 0.0, T, True) for x0, y0, x1, y1 in mortises]
+    return cuts
+
+
+HAND_ROUND_STEPS = 6       # layers the model draws the hand slot's rounded rim in, on each face
+
+
+def _hand_slot_cuts(d, T):
+    """The hand slot through a front as cuts for `sliced`: the lozenge through the middle
+    of the stock, and on each face a rim rounded by ROUNDOVER_RADIUS, drawn as layers in
+    which the slot grows along a quarter circle toward the face."""
+    if front_slot(d) is None:
+        return []
+    r = min(ROUNDOVER_RADIUS, T / 2.0)
+    cuts = [(clean_ring(front_slot(d).ring(), True), r, T - r, False)]
+    for k in range(HAND_ROUND_STEPS):
+        za, zb = r * k / HAND_ROUND_STEPS, r * (k + 1) / HAND_ROUND_STEPS
+        deep = r - (za + zb) / 2.0                       # from this layer up to where the rounding ends
+        ring = clean_ring(front_slot(d, r - math.sqrt(r * r - deep * deep)).ring(), True)
+        cuts += [(ring, za, zb, False), (ring, T - zb, T - za, False)]
     return cuts
 
 
@@ -79,8 +100,7 @@ def bin_parts(d, radius, open_degrees=None):
         w, h = d['board_w'], d['door_h']
         front = Part(f"BIN_FRONT_{k + 1}", T, 0, box(d['door_u'], d['foot'] + h, -w / 2.0), X, (0, 0, -1), (0, -1, 0))
         front.nominal = clean_ring(front_outline(d).ring())
-        hand = front_slot(d)
-        sliced(front, front.nominal, [(clean_ring(hand.ring(), True), 0.0, T, False)] if hand else [], radius)
+        sliced(front, front.nominal, _hand_slot_cuts(d, T), radius)
         own.append(front)
 
         # The ramp, from its low end up, and the ledge standing on it.
