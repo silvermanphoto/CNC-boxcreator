@@ -577,8 +577,6 @@ class BoxCreatorApp(tk.Tk):
                      "Width is the bench's depth; Apron Height is the rail's.",
         "pedestal": "A small sofa-side table: two slotted panels cross into an X under a 6 to 12 in top, "
                     "their feet spreading wider than the top. A Corner Radius of half the top makes it round.",
-        "c_table": "A small sofa-side table: top, upright and base finger jointed into a C. The base slides "
-                   "under the sofa, so the top reaches over the cushion. Width is its depth.",
     }
 
     def _setup_table_form(self, col, BG_COLOR, TEXT_PRIMARY, FONT_LABEL, FONT_WARNING, FONT_INPUT, INPUT_BG):

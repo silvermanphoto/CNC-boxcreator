@@ -11,7 +11,7 @@ its edges. Pockets are half the stock deep, as Carbide Create is set to cut them
 """
 
 from box_model import Part, Model, Solid, sliced, clean_ring, rect_ring, circle_ring, ply_count
-from table_parts import (PEDESTAL, C_TABLE, pedestal_dims, pedestal_panel, pedestal_pocket, c_table_dims,
+from table_parts import (PEDESTAL, pedestal_dims, pedestal_panel, pedestal_pocket,
                          FOUR_LEG, A_FRAME, WATERFALL, TRESTLE_LAYERS, CLEAT_W_IN, RAIL_BACK_INSET_IN,
                          a_frame_dims, a_frame_panel, stretcher_outline, cleat_holes,
                          waterfall_dims, waterfall_top_outline, waterfall_side_outline, waterfall_side_pocket,
@@ -52,8 +52,6 @@ def build_table_model(cfg):
         return _waterfall_model(cfg)
     if style == PEDESTAL:
         return _pedestal_model(cfg)
-    if style == C_TABLE:
-        return _c_table_model(cfg)
     return _four_leg_model(cfg)
 
 
@@ -158,24 +156,6 @@ def _pedestal_model(cfg):
         sliced(part, ring, [], r)
         parts.append(part)
     return Model(parts, T, ply_count(cfg['STOCK_MM']), d['L'], d['H'], d['W'])
-
-
-def _c_table_model(cfg):
-    d = c_table_dims(cfg)
-    T, Lc, Wc, Hc, r = d['T'], d['Lc'], d['Wc'], d['Hc'], d['r']
-    parts = []
-    # Drawn with its length (the height) along x and the joint along y: turn it so.
-    upright = _place("C_UPRIGHT", T, 0, (-Lc / 2, Wc / 2, 0.0), Z, X, _neg(Y))
-    ring, _ = _flat(upright, waterfall_top_outline(d))
-    sliced(upright, ring, [], r)
-    parts.append(upright)
-    plate = waterfall_side_outline(d)
-    for name, z0, toward in (("C_TOP", Hc, _neg(Z)), ("C_BASE", 0.0, Z)):
-        part = _place(name, T, 1, (-Lc / 2, Wc / 2, z0), X, _neg(Y), toward)
-        ring, _ = _flat(part, plate)
-        sliced(part, ring, [], r)
-        parts.append(part)
-    return Model(parts, T, ply_count(cfg['STOCK_MM']), Lc, Hc, Wc)
 
 
 def _four_leg_model(cfg):

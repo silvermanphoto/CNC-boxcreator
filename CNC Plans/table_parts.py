@@ -38,13 +38,13 @@ from utils import MARGIN_INCHES
 
 # The styles Table Creator builds. Joel chose the first on 2026-12-21 and approved the
 # other two from the picker of eight styles the same day.
-# The two small sofa-side tables (a top of 6 to 12 in for a drink, a phone or a remote)
-# were asked for the same day; Joel chose to have both.
+# The small sofa-side table (a top of 6 to 12 in for a drink, a phone or a remote) was
+# asked for the same day; Joel kept the cross-lap pedestal and rejected a C-table.
 FOUR_LEG, A_FRAME, WATERFALL = "four_leg", "a_frame", "waterfall"
-PEDESTAL, C_TABLE = "pedestal", "c_table"
-STYLES = (FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL, C_TABLE)
+PEDESTAL = "pedestal"
+STYLES = (FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL)
 STYLE_NAMES = {FOUR_LEG: "Four legs with aprons", A_FRAME: "A-frame trestles", WATERFALL: "Waterfall bench",
-               PEDESTAL: "Cross-lap pedestal (small)", C_TABLE: "C-table (small)"}
+               PEDESTAL: "Cross-lap pedestal (small)"}
 
 LEG_LAYERS = 3                  # stock thicknesses in a leg, each way
 TENON_SHOULDER_IN = 0.5         # wood left under each mortise, above the apron's lower edge
@@ -327,8 +327,6 @@ def generate_table_parts(cfg, version):
         return _waterfall_parts(cfg, version)
     if style == PEDESTAL:
         return _pedestal_parts(cfg, version)
-    if style == C_TABLE:
-        return _c_table_parts(cfg, version)
     return _four_leg_parts(cfg, version)
 
 
@@ -689,40 +687,4 @@ def _pedestal_parts(cfg, version):
             [("POCKETS", [create_path(pedestal_pocket(d).svg_d(m, m), COLOR_POCKETS)])])
     out.add("PEDESTAL_PANEL_A", d['spread'], d['Hp'], 1, pedestal_panel(d, True, d['waist_a']).svg_d(m, m))
     out.add("PEDESTAL_PANEL_B", d['spread'], d['Hp'], 1, pedestal_panel(d, False, d['waist_b']).svg_d(m, m))
-    return out.files, out.parts, d
-
-
-# C-table: a top, an upright and a base plate, finger jointed into a C at the back. The
-# base slides under the sofa so the top reaches over the cushion. It is the waterfall
-# bench turned on its side: the upright is drawn as the bench's top (fingers at both
-# ends), the top and base as its sides (fingers along one edge), and the joints run
-# along the Length.
-
-def c_table_dims(cfg):
-    T = cfg['STOCK_IN']
-    joint = dict(cfg, LENGTH_IN=cfg['HEIGHT_IN'], WIDTH_IN=cfg['LENGTH_IN'], HEIGHT_IN=cfg['WIDTH_IN'])
-    d = waterfall_dims(joint)
-    d.update({'Lc': cfg['LENGTH_IN'], 'Wc': cfg['WIDTH_IN'], 'Hc': cfg['HEIGHT_IN']})
-    return d
-
-
-def c_table_problem(d):
-    if d['cells'] < 3:
-        return "the Length is under 1.5 Finger Widths, so the corners would have no fingers"
-    if d['Hc'] < 3 * d['T'] + 4:
-        return "it is too low"
-    if d['Wc'] < 2 * d['T'] + 2:
-        return "it is too narrow"
-    return None
-
-
-def _c_table_parts(cfg, version):
-    d = c_table_dims(cfg)
-    m = MARGIN_INCHES
-    out = _Collector(version)
-    upright = waterfall_top_outline(d)          # along the height, fingers at both ends
-    plate = waterfall_side_outline(d)           # the joint along one edge
-    out.add("C_UPRIGHT", d['L'], d['D'], 1, upright.svg_d(m, m))
-    out.add("C_TOP", d['D'], d['H'], 1, plate.svg_d(m, m))
-    out.add("C_BASE", d['D'], d['H'], 1, plate.svg_d(m, m))
     return out.files, out.parts, d

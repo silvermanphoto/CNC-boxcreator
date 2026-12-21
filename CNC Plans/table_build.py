@@ -18,8 +18,8 @@ from table_parts import (generate_table_parts, table_dims, brace_problem, LEG_LA
                          TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN, STYLES, STYLE_NAMES,
                          FOUR_LEG, A_FRAME, WATERFALL, STRETCHER_SHOULDER_IN, TRESTLE_LAYERS,
                          TRESTLE_TENON_PROUD_IN, a_frame_dims, a_frame_problem, waterfall_dims,
-                         waterfall_problem, RAIL_BACK_INSET_IN, PEDESTAL, C_TABLE, pedestal_dims,
-                         pedestal_problem, c_table_dims, c_table_problem)
+                         waterfall_problem, RAIL_BACK_INSET_IN, PEDESTAL, pedestal_dims,
+                         pedestal_problem)
 
 # The table form's fields: name -> starting value, as box_build.FORM_DEFAULTS. Every
 # name starts with table_, so the box's and the table's fields share one settings file.
@@ -53,7 +53,6 @@ STYLE_FIELDS = {
               'table_apron_h'),
     WATERFALL: ('table_length', 'table_width', 'table_height', 'table_apron_h', 'table_finger_width'),
     PEDESTAL: ('table_length', 'table_width', 'table_height', 'table_corner_r'),
-    C_TABLE: ('table_length', 'table_width', 'table_height', 'table_finger_width'),
 }
 
 # Each style's starting sizes; every part of each fits a 48 in sheet on a 4 x 4 ft machine. Choosing a style in the window moves the size fields to
@@ -66,7 +65,6 @@ STYLE_STARTS = {
     WATERFALL: {'table_length': "44.0", 'table_width': "14.0", 'table_height': "18.0", 'table_apron_h': "3.0",
                 'table_finger_width': "1.0"},
     PEDESTAL: {'table_length': "10.0", 'table_width': "10.0", 'table_height': "24.0", 'table_corner_r': "5.0"},
-    C_TABLE: {'table_length': "12.0", 'table_width': "10.0", 'table_height': "24.0", 'table_finger_width': "1.0"},
 }
 
 
@@ -146,15 +144,6 @@ def table_config_from_form(values):
         if problem:
             raise InputError(f"The pedestal cannot be built: {problem}.")
         _bit_in_slot(cfg, warnings, "the X's slots")
-        return cfg, warnings
-    if style == C_TABLE:
-        if cfg['FINGER_W_IN'] <= 0:
-            raise InputError(f"{_label('table_finger_width')} must be above zero.")
-        d = c_table_dims(cfg)
-        problem = c_table_problem(d)
-        if problem:
-            raise InputError(f"The C-table cannot be built: {problem}.")
-        _finger_checks(cfg, warnings, d)
         return cfg, warnings
 
     # The legs must leave room for an apron between them on both sides.
@@ -263,8 +252,6 @@ def assembly_notes(cfg, d, version, sheets_report):
         return _waterfall_notes(cfg, d, version, sheets_report)
     if cfg.get('STYLE') == PEDESTAL:
         return _pedestal_notes(cfg, d, version, sheets_report)
-    if cfg.get('STYLE') == C_TABLE:
-        return _c_table_notes(cfg, d, version, sheets_report)
     return _four_leg_notes(cfg, d, version, sheets_report)
 
 
@@ -346,25 +333,6 @@ def _pedestal_notes(cfg, d, version, sheets_report):
         "  1. Slide panel B's slot down over panel A's until their feet stand level: the X.",
         "     Glue the slots or leave them dry to come apart flat.",
         "  2. Glue the X's top edges into the top's pocket, top face down on a blanket.",
-        "", sheets_report]
-    return "\n".join(lines) + "\n"
-
-
-def _c_table_notes(cfg, d, version, sheets_report):
-    lines = _head(cfg, d, version, "C-TABLE") + [
-        "CUT LIST",
-        f"  1  C_TOP              {d['Lc']:.3f} x {d['Wc']:.3f} in, fingers along its back edge",
-        f"  1  C_UPRIGHT          {d['Lc']:.3f} x {d['Hc']:.3f} in, fingers at the top and the foot",
-        f"  1  C_BASE             the same as the top; it slides under the sofa",
-        f"  The corners have {d['cells']} fingers of {d['cell']:.3f} in along the Length.",
-        "",
-        "TOOLPATHS (the master layout's data-names)",
-        "  OUTSIDE CUTS  every outline, through the stock, with tabs",
-        "  Socket corners carry dogbones for the Router Bit.",
-        "",
-        "GLUE-UP",
-        "  1. The top's and the base's fingers into the upright's sockets; clamp across each corner.",
-        f"  2. Check the sofa's clearance underneath: the base is {d['T']:.3f} in thick.",
         "", sheets_report]
     return "\n".join(lines) + "\n"
 

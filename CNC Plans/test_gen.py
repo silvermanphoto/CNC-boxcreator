@@ -1876,7 +1876,7 @@ def style_form(style, **changes):
     return table_form(table_style=style, **dict(TB.STYLE_STARTS[style], **changes))
 
 
-STYLE_PARTS = {"four_leg": 21, "a_frame": 9, "waterfall": 4, "pedestal": 3, "c_table": 3}
+STYLE_PARTS = {"four_leg": 21, "a_frame": 9, "waterfall": 4, "pedestal": 3}
 
 
 def test_table_styles_build_and_pass_the_layout_check():
@@ -1918,7 +1918,7 @@ def test_table_styles_parts_meet_without_overlap():
         if style == "four_leg":
             continue
         cfg, model = _style_model(style)
-        assert len(model.parts) == {"a_frame": 9, "waterfall": 4, "pedestal": 3, "c_table": 3}[style]
+        assert len(model.parts) == {"a_frame": 9, "waterfall": 4, "pedestal": 3}[style]
         lo, hi = model.bounds()
         L, W, H = cfg['LENGTH_IN'], cfg['WIDTH_IN'], cfg['HEIGHT_IN']
         if style == "pedestal":
@@ -1939,7 +1939,7 @@ def test_table_styles_parts_meet_without_overlap():
             if len(inside) > 1:
                 clash.append((pt, inside))
         assert wood > 400 and not clash, (style, len(clash), clash[:2])
-    print("  PASS [Table] A-frame, waterfall, pedestal and C-table models are the sizes entered and "
+    print("  PASS [Table] A-frame, waterfall and pedestal models are the sizes entered and "
           "no sampled point lies in two parts")
 
 
@@ -1958,7 +1958,7 @@ def _fill(model, names, box, n=3000, seed=3):
 
 def test_table_styles_joints_are_filled():
     """Each joint's volume is wood, all but the glue gaps and dogbones: the stretchers'
-    tenons in the trestles' mortises, the finger joints of the bench and the C-table, the
+    tenons in the trestles' mortises, the bench's finger joints, the
     X's half laps and the X's top edges in the top's pocket."""
     cfg, m = _style_model("a_frame")
     d = TP.a_frame_dims(cfg)
@@ -1975,12 +1975,6 @@ def test_table_styles_joints_are_filled():
     T, L, D, H = d['T'], d['L'], d['D'], d['H']
     f = _fill(m, ["BENCH_TOP", "BENCH_SIDE_LEFT"], ((-L / 2, -D / 2, H - T), (-L / 2 + T, D / 2, H)))
     assert f > 0.96, f
-    cfg, m = _style_model("c_table")
-    d = TP.c_table_dims(cfg)
-    T, Lc, Wc, Hc = d['T'], d['Lc'], d['Wc'], d['Hc']
-    for plate, z0 in (("C_TOP", Hc - T), ("C_BASE", 0.0)):
-        f = _fill(m, ["C_UPRIGHT", plate], ((-Lc / 2, Wc / 2 - T, z0), (Lc / 2, Wc / 2, z0 + T)))
-        assert f > 0.96, (plate, f)
     cfg, m = _style_model("pedestal")
     d = TP.pedestal_dims(cfg)
     T, Hp, H = d['T'], d['Hp'], d['H']
@@ -1988,7 +1982,7 @@ def test_table_styles_joints_are_filled():
     assert f > 0.98, f
     f = _fill(m, ["PEDESTAL_PANEL_A"], ((-d['waist_a'] / 2 + 0.5, -T / 2 + 0.01, H - T + 0.01), (-T, T / 2 - 0.01, Hp - 0.01)))
     assert f > 0.99, f
-    print("  PASS [Table] tenons fill the trestles' mortises, the bench's and C-table's finger joints are wood, "
+    print("  PASS [Table] tenons fill the trestles' mortises, the bench's finger joints are wood, "
           "the X's half laps meet and its top edges fill the top's pocket")
 
 
@@ -1999,9 +1993,8 @@ def test_table_styles_refuse_what_cannot_be_built():
     assert "corners would have no fingers" in table_error(style_form("waterfall", table_finger_width="10"))
     assert "too low for its back rail" in table_error(style_form("waterfall", table_height="5"))
     assert "too small for the X" in table_error(style_form("pedestal", table_length="3", table_width="3", table_corner_r="0"))
-    assert "C-table cannot be built: it is too low" in table_error(style_form("c_table", table_height="5"))
     assert "Style is 'round'" in table_error(table_form(table_style="round"))
-    cfg, w = TB.table_config_from_form(style_form("c_table", table_finger_width="0.3", table_tool="0.5"))
+    cfg, w = TB.table_config_from_form(style_form("waterfall", table_finger_width="0.3", table_tool="0.5"))
     assert any("wider than a socket" in x for x in w), w
     print("  PASS [Table] each style refuses sizes it cannot build with a sentence naming why")
 
@@ -2011,7 +2004,7 @@ def test_table_styles_draw_off_screen():
     renderer = wood_view.WoodRenderer(373, 320)
     shares = []
     try:
-        for style in ("a_frame", "waterfall", "pedestal", "c_table"):
+        for style in ("a_frame", "waterfall", "pedestal"):
             renderer.set_model(_style_model(style)[1])
             px = list(renderer.render().getdata())
             wood = sum(1 for p in px if p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120) / len(px)
