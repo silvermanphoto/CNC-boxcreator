@@ -3,6 +3,34 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — BUILD WOOD VIEW: TILT-OUT SHOE CONSOLE (sketch only, nothing built)
+
+- Joel, by voice: a console about 40 in wide, about 10 in deep, 30 to 36 in tall, with two tilt-out
+  shoe bins one above the other. First a one-time fork, then: "maybe it wouldn't be bad for this to
+  be a option within the main box creator. Let's just try it, and we can always get rid of it later".
+  It must be general: "I can imagine a situation where I want to create pivot shelf with pivoting
+  front doors again. So let's create this as an option that can be like clicked on and off".
+- Shoes: "we'd put the heels in first, and the toes could be pointing up. Because the weight of the
+  shoe is distributed better that way" (this reverses his first description, toes down). Size:
+  "we won't put our largest boots in there, but any normal size shoe ought to be in there"; drawn
+  for a 12 in long low shoe.
+- I advised the Box side over the Table module (the case is a finger-jointed box; the Hinged Lid
+  already swings a front panel). He has not answered that directly.
+- My first advice that 60 degrees fits a 10 in deep case was wrong: with the front and back panels
+  counted, a 12 in shoe needs 70 degrees there. Wizard answers, 2026-12-21: "60 degrees, 11.5 in
+  deep"; "Wooden pins (Recommended)" (a pivot pin and a stop pin in a curved slot, 3/8 in dowels,
+  in each case side); "Through holes (Recommended)" (dowel ends show on the outer sides, which stay
+  outside face up so the machine still rounds their joints); go-ahead: "Change the sketch first".
+  No code starts before his yes on a sketch.
+- Geometry of the second sketch (18 mm stock, 33 in tall, two openings 15.44 in high): ramp at
+  60 degrees shut, 25 degrees open; the front tips out 35 degrees; heel ledge 4.0 in; 12.29 in of
+  ramp from the ledge to the door; pivot 0.4 in behind the case's front edge and 1 in above the
+  bin's floor; each bin is a front, a ramp, a heel ledge and two side pieces. The shoe-fit numbers
+  are arithmetic on a drawn shoe outline, not a measured shoe.
+- The sketch's script and pictures are in the session's shared notes folder
+  (shoe-console-sketch-script.py, shoe-console-first-sketch.png, shoe-console-second-sketch.png);
+  the script builds its own model from box_model parts and changes nothing in the app.
+
 ## 2026-12-21 — BUILD WOOD VIEW: NO DOGBONES IN TABLE CREATOR (v1.70, v1.71)
 
 - Table Creator (v1.69) was built in another session and merged on GitHub as pull request 7; this
