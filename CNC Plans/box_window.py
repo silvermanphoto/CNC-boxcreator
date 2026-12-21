@@ -7,6 +7,7 @@ writing is done by box_build and box_model (the box) and by table_build and tabl
 import json
 import tkinter as tk
 from tkinter import filedialog, messagebox
+from tkinter import font as tkfont
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageTk
@@ -18,9 +19,14 @@ import table_model
 from box_build import APP_NAME, APP_VERSION
 from utils import BOTTOM_HATCH_FLANGE_IN
 
+UI_POINTS = 15                  # the size of the window's type: Joel's rule for a desktop app, never under 14
+HEADING_BLUE = "#0b6fa8"        # section headings and the Box / Table switch: 4.8 to 1 on the window's gray
+GENERATE_GREEN = "#12821a"      # the Generate button: white type on it reads at 5 to 1 (2.5 to 1 on the old #00be03)
+LEFT_COLUMN_W = 590             # the form column, wide enough for its rows at that size
+
 class PillButton(tk.Canvas):
     """Oval pill-shaped button with hover effect."""
-    def __init__(self, parent, width, height, color="#00be03", hover_color=None, fg="white", command=None, text="", font=("Lato", 14, "bold"), rim=None):
+    def __init__(self, parent, width, height, color="#00be03", hover_color=None, fg="white", command=None, text="", font=("Lato", UI_POINTS, "bold"), rim=None):
         tk.Canvas.__init__(self, parent, borderwidth=0, relief="flat", highlightthickness=0, bg=parent["bg"])
         self.command = command
         self.fg = fg
@@ -84,7 +90,7 @@ class RaisedButton(tk.Canvas):
 
     SIDE, ABOVE, BELOW = 5, 3, 7        # room around the face for its shadow
 
-    def __init__(self, parent, width, height, text, command, font=("Lato", 12, "bold")):
+    def __init__(self, parent, width, height, text, command, font=("Lato", UI_POINTS, "bold")):
         tk.Canvas.__init__(self, parent, width=width + 2 * self.SIDE, height=height + self.ABOVE + self.BELOW,
                            borderwidth=0, relief="flat", highlightthickness=0, bg=parent["bg"])
         self.face_w, self.face_h, self.text_val, self.command, self.btn_font = width, height, text, command, font
@@ -209,7 +215,12 @@ class BoxCreatorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"{APP_NAME} v{APP_VERSION}")
-        self.geometry("900x850") 
+        self.geometry("1100x900")
+        # Joel's rule for his apps: type of 15 points, never under 14, and no pale text
+        # (create-an-app skill; he named this window as breaking it on 2026-12-21). A
+        # widget given no font of its own takes Tk's default, so the default is set too.
+        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont"):
+            tkfont.nametofont(name).configure(family="Lato", size=UI_POINTS)
         self.configure(bg="#f0f0f0")
         self.resizable(True, True) # User asked for resizable: "resizable in case it is used on a different machine"
 
@@ -310,13 +321,13 @@ class BoxCreatorApp(tk.Tk):
         
         # Fonts
         FONT_TITLE = ("Lato", 24, "bold")
-        FONT_SECTION = ("Lato", 12, "bold") # Headers
-        FONT_LABEL = ("Lato", 11)
-        FONT_INPUT = ("Lato", 11)
+        FONT_SECTION = ("Lato", 16, "bold") # Headers
+        FONT_LABEL = ("Lato", UI_POINTS)
+        FONT_INPUT = ("Lato", UI_POINTS)
         FONT_WARNING = FONT_LABEL          # CNC-21: was Futura 9
-        FONT_BUTTON = ("Lato", 13, "bold")
-        FONT_VERSION = ("Lato", 12)        # CNC-21: was 9
-        FONT_HINT = ("Lato", 12)           # CNC-21: was 9
+        FONT_BUTTON = ("Lato", 16, "bold")
+        FONT_VERSION = ("Lato", UI_POINTS)        # CNC-21: was 9
+        FONT_HINT = ("Lato", UI_POINTS)           # CNC-21: was 9
 
         self.ui_colors = {
             'bg': BG_COLOR, 'text': TEXT_PRIMARY, 'hint': TEXT_HINT,
@@ -336,11 +347,11 @@ class BoxCreatorApp(tk.Tk):
 
         # The Box / Table switch: two joined halves, the chosen one filled. Drawn with
         # labels, because macOS ignores the colors of Tk's own buttons.
-        switch = tk.Frame(container, bg="#49bcf6", padx=1, pady=1)
+        switch = tk.Frame(container, bg=HEADING_BLUE, padx=1, pady=1)
         switch.pack(anchor="w", pady=(8, 0))
         self.creator_buttons = {}
         for value, text in (("box", "Box"), ("table", "Table")):
-            b = tk.Label(switch, text=text, width=9, font=("Lato", 12, "bold"), pady=3)
+            b = tk.Label(switch, text=text, width=9, font=("Lato", UI_POINTS, "bold"), pady=3)
             b.pack(side="left", padx=(0, 1) if value == "box" else 0)
             b.bind("<Button-1>", lambda e, v=value: self.choose_creator(v))
             self.creator_buttons[value] = b
@@ -354,7 +365,7 @@ class BoxCreatorApp(tk.Tk):
 
         # LEFT COLUMN (Scrollable)
         # We wrap it in a frame that has fixed width or relative width
-        left_wrapper = tk.Frame(content, bg=BG_COLOR, width=420) 
+        left_wrapper = tk.Frame(content, bg=BG_COLOR, width=LEFT_COLUMN_W)
         left_wrapper.pack(side="left", fill=tk.BOTH, expand=True, padx=(0, 20))
         left_wrapper.pack_propagate(False) # Force width respect
         
@@ -386,15 +397,20 @@ class BoxCreatorApp(tk.Tk):
         
         # Warning Label: decides whether the joints fit, so label size in the main text color
         # (CNC-21: was Futura 9pt, #8c8c8c)
-        tk.Label(dim_frame, text="Use calipers to measure exact thickness of stock, or joinery will not be tight",
-                 font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY).grid(row=4, column=0, columnspan=5, sticky="w", padx=(5,0), pady=(0, 8))
+        # It stands between two frames of rows: as a cell across the rows' own columns its
+        # width spread them apart, and the section no longer lined up with the ones below.
+        dim_frame.pack_configure(pady=(5, 0))
+        tk.Label(left_col, text="Use calipers to measure exact thickness of stock, or joinery will not be tight",
+                 font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY).pack(anchor="w", padx=(5, 0), pady=(0, 8))
+        dim_frame = tk.Frame(left_col, bg=BG_COLOR)
+        dim_frame.pack(fill=tk.X, pady=(0, 15))
 
         # Router Bit, Glue Gap
         # M2 FIX: geometry is emitted nominal (CAM applies tool compensation), so this value
         # does not change any part's shape. Labelled "(reference)" and still written to
         # config.json for CAM setup, rather than implying it drives the output. CNC-13: it
         # does set the room a rear-hatch lid needs to be cut from the window's offcut.
-        self.make_row_fixed_unit(dim_frame, 5, "Router Bit (reference)", self.vars['tool_primary'], "in")
+        self.make_row_fixed_unit(dim_frame, 5, "Router Bit", self.vars['tool_primary'], "in", span=2)
         self.make_row_with_units(dim_frame, 6, "Glue Gap", self.vars['glue_gap'], self.vars['glue_gap_unit'])
 
 
@@ -471,7 +487,7 @@ class BoxCreatorApp(tk.Tk):
         tk.Entry(out_row, textvariable=self.vars['out_folder'], font=FONT_INPUT,
                  bg=INPUT_BG, relief=tk.SOLID, bd=1, width=32).pack(side="left")
         
-        tk.Button(out_row, text="Browse", command=self.browse_folder, font=("Lato", 10),
+        tk.Button(out_row, text="Browse", command=self.browse_folder, font=("Lato", UI_POINTS),
                   bg="#e0e0e0", relief=tk.FLAT).pack(side="left", padx=5)
 
 
@@ -487,11 +503,11 @@ class BoxCreatorApp(tk.Tk):
         motor_frame = tk.Frame(left_col, bg=BG_COLOR)
         motor_frame.pack(fill=tk.X, pady=(10, 5))
         tk.Checkbutton(motor_frame, text="Enable Motor Pocket", variable=self.vars['motor_enabled'],
-                       bg=BG_COLOR, font=("Lato", 10)).pack(side="left")
+                       bg=BG_COLOR, font=("Lato", UI_POINTS)).pack(side="left")
         # M2 FIX: Motor Pocket X input. The code already read self.vars['motor_x_val'] but no
         # widget ever set it, so the pocket always fell back to the ungrounded 0.4155*width.
         # Blank leaves the auto (centered) fallback. Replaces the never-read Cable Offset field.
-        tk.Label(motor_frame, text="Motor X (mm, blank=auto):", bg=BG_COLOR, font=("Lato", 10)).pack(side="left", padx=(10,0))
+        tk.Label(motor_frame, text="Motor X (mm, blank=auto):", bg=BG_COLOR, font=("Lato", UI_POINTS)).pack(side="left", padx=(10,0))
         tk.Entry(motor_frame, textvariable=self.vars['motor_x_val'], width=6).pack(side="left")
 
         # === SECTION 5: REAR ACCESS PANEL ===
@@ -527,7 +543,7 @@ class BoxCreatorApp(tk.Tk):
         # Status Label: black since January v1.28 (the requested #ffe102 yellow was unreadable
         # on the light gray background); label size since CNC-20 (was Futura 10).
         status_lbl = tk.Label(b_hatch_frame, textvariable=self.bottom_hatch_status,
-                              font=FONT_LABEL, fg="#000000", padx=5, pady=2)
+                              font=FONT_LABEL, bg=BG_COLOR, fg="#000000", padx=5, pady=2)
         status_lbl.grid(row=4, column=0, columnspan=4, sticky="w", pady=(5,0))
         
         # Update initially
@@ -537,8 +553,8 @@ class BoxCreatorApp(tk.Tk):
         # Reset Button (Left side)
         reset_frame = tk.Frame(left_col, bg=BG_COLOR)
         reset_frame.pack(fill=tk.X, pady=(10, 0))
-        PillButton(reset_frame, width=80, height=28, color="#e498c3", text="RESET",
-                   command=self.reset_to_defaults, font=("Lato", 10)).pack(anchor="w")
+        PillButton(reset_frame, width=104, height=34, color="#e498c3", fg="#333333", text="RESET",
+                   command=self.reset_to_defaults, font=("Lato", UI_POINTS)).pack(anchor="w")
 
 
         # --- RIGHT COLUMN (3D PREVIEW) ---
@@ -546,7 +562,7 @@ class BoxCreatorApp(tk.Tk):
         right_col.pack(side="left", fill=tk.BOTH, expand=True, padx=(10,0))
 
         # The button that opens the box in a large window of its own.
-        RaisedButton(right_col, width=100, height=28, text="Enlarge",
+        RaisedButton(right_col, width=118, height=34, text="Enlarge",
                      command=self.open_wood_window).pack()
         self.wood_window = None             # the large Wood view, while it is open
 
@@ -559,7 +575,7 @@ class BoxCreatorApp(tk.Tk):
 
         # Under the picture: why the picture is not the box in the form (a mistake in
         # a field, or a feature left out). Its height is kept so nothing below moves.
-        note_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=66)
+        note_holder = tk.Frame(right_col, bg=BG_COLOR, width=373, height=84)
         note_holder.pack()
         note_holder.pack_propagate(False)
         self.preview_note = tk.StringVar(value="")
@@ -570,7 +586,7 @@ class BoxCreatorApp(tk.Tk):
         tk.Label(right_col, text="Drag to turn, scroll to zoom, double-click to reset", font=FONT_HINT, bg=BG_COLOR, fg=TEXT_HINT).pack(anchor="center", pady=(0, 8))
 
         # Generate Button
-        PillButton(right_col, width=220, height=50, color="#00be03", text="GENERATE SVGs",
+        PillButton(right_col, width=220, height=50, color=GENERATE_GREEN, text="GENERATE SVGs",
                    command=self.run_generation, font=("Lato", 15, "bold")).pack(pady=20)
 
 
@@ -619,9 +635,9 @@ class BoxCreatorApp(tk.Tk):
             self.table_rows[key] = row
         self.table_rows['table_braces'] = tk.Checkbutton(
             self.table_size_box, text="Corner Braces (hold the top on)", variable=v['table_braces'],
-            bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff")
+            bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff", anchor="w")
         self.table_style_note = tk.Label(self.table_size_box, text="", font=FONT_LABEL, bg=BG_COLOR, fg="#71726d",
-                                         wraplength=380, justify="left")
+                                         wraplength=LEFT_COLUMN_W - 40, justify="left")
 
         self.make_section_header(col, "STOCK")
         stock = tk.Frame(col, bg=BG_COLOR)
@@ -630,7 +646,7 @@ class BoxCreatorApp(tk.Tk):
         self.make_row_fixed_unit(stock, 1, "Router Bit", v['table_tool'], "in")
         self.make_row_with_units(stock, 2, "Glue Gap", v['table_glue_gap'], v['table_glue_gap_unit'])
         tk.Label(col, text="Use calipers to measure exact thickness of stock, or joinery will not be tight",
-                 font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY, wraplength=380, justify="left").pack(
+                 font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY, wraplength=LEFT_COLUMN_W - 40, justify="left").pack(
                      anchor="w", padx=(5, 0), pady=(0, 15))
 
         self.make_section_header(col, "OUTPUT")
@@ -641,13 +657,13 @@ class BoxCreatorApp(tk.Tk):
         out_row.pack(fill=tk.X)
         tk.Entry(out_row, textvariable=v['out_folder'], font=FONT_INPUT,
                  bg=INPUT_BG, relief=tk.SOLID, bd=1, width=32).pack(side="left")
-        tk.Button(out_row, text="Browse", command=self.browse_folder, font=("Lato", 10),
+        tk.Button(out_row, text="Browse", command=self.browse_folder, font=("Lato", UI_POINTS),
                   bg="#e0e0e0", relief=tk.FLAT).pack(side="left", padx=5)
 
         reset_frame = tk.Frame(col, bg=BG_COLOR)
         reset_frame.pack(fill=tk.X, pady=(10, 0))
-        PillButton(reset_frame, width=80, height=28, color="#e498c3", text="RESET",
-                   command=self.reset_to_defaults, font=("Lato", 10)).pack(anchor="w")
+        PillButton(reset_frame, width=104, height=34, color="#e498c3", fg="#333333", text="RESET",
+                   command=self.reset_to_defaults, font=("Lato", UI_POINTS)).pack(anchor="w")
         self._show_table_rows()
 
     def _show_table_rows(self):
@@ -693,13 +709,13 @@ class BoxCreatorApp(tk.Tk):
         shown.pack(fill=tk.BOTH, expand=True)
         for value, button in self.creator_buttons.items():
             on = value == self.creator()
-            button.configure(bg="#49bcf6" if on else "#ffffff", fg="#ffffff" if on else "#333333")
+            button.configure(bg=HEADING_BLUE if on else "#ffffff", fg="#ffffff" if on else "#333333")
         if redraw:
             self._schedule_wood()
 
     def make_section_header(self, parent, text):
         """Create a colored section header."""
-        lbl = tk.Label(parent, text=text, font=("Lato", 12, "bold"), bg="#f0f0f0", fg="#49bcf6")
+        lbl = tk.Label(parent, text=text, font=("Lato", 16, "bold"), bg="#f0f0f0", fg=HEADING_BLUE)
         lbl.pack(anchor="w", pady=(5, 2))
         # Optional colored underline or background? Header requested as text.
     

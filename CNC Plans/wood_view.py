@@ -776,7 +776,7 @@ class WoodWindow(tk.Toplevel):
         # Why the picture is not the box in the form, over the picture's bottom edge;
         # shown only while there is something to say.
         self.note = tk.StringVar(self, value="")
-        self._note_label = tk.Label(self, textvariable=self.note, font=("Lato", 14), bg="#f0f0f0", fg="#a01515",
+        self._note_label = tk.Label(self, textvariable=self.note, font=("Lato", 15), bg="#f0f0f0", fg="#a01515",
                                     justify="left", anchor="w", padx=14, pady=10)
         self._note_trace = self.note.trace_add('write', self._place_note)
 
