@@ -13,7 +13,7 @@ import re
 
 from box_build import Build, InputError, require_output_folder, set_mac_label
 from sheet_layout import _part, nest_and_write, verify_dimensions
-from table_parts import (generate_table_parts, table_dims, brace_problem, LEG_LAYERS,
+from table_parts import (ROUNDOVER_RADIUS, generate_table_parts, table_dims, brace_problem, LEG_LAYERS,
                          LEAST_APRON_SPAN_IN, LEAST_TENON_HEIGHT_IN, LEAST_LEG_BELOW_APRON_IN,
                          TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN, STYLES, STYLE_NAMES,
                          FOUR_LEG, A_FRAME, WATERFALL, STRETCHER_SHOULDER_IN, TRESTLE_LAYERS,
@@ -94,6 +94,17 @@ def _most(limit_in):
 
 
 def table_config_from_form(values):
+    """The table's settings from the form's values, and the warnings to show with the
+    result: (cfg, warnings). A mistake in the form raises InputError."""
+    cfg, warnings = _config_from_form(values)
+    if cfg['TOOL_D_IN'] > 2 * ROUNDOVER_RADIUS + 1e-9:
+        warnings.append(f"The {_label('table_tool')} ({cfg['TOOL_D_IN']:.4g} in) is wider than 1/4 in, so it leaves the "
+                        f"joints' corners larger than the 1/8 in roundover that seats in them. "
+                        f"Use a 1/4 in bit or smaller.")
+    return cfg, warnings
+
+
+def _config_from_form(values):
     """Turn the table form's values into (settings, warnings). A table that cannot be
     built raises InputError naming the field; a corner brace that does not fit is left
     out with a warning."""
@@ -278,7 +289,15 @@ def _a_frame_notes(cfg, d, version, sheets_report):
         "  INSIDE WINDOW  each trestle panel's window and its two mortises, through",
         "  RABBET         the cleats' counterbores, half the stock deep",
         "  HOLE           the cleats' screw holes, through",
-        "  Mortise and shoulder corners carry dogbones for the Router Bit.",
+        "  No dogbones. Every inside corner at a joint is cut at 1/8 in radius, and the edge that",
+        "  seats in it is rounded over 1/8 in: by the machine where it is a corner of an outline,",
+        "  by hand where listed below.",
+        "",
+        "ROUNDOVER BY HAND (1/8 in radius, piloted bit in a trim router), before glue-up",
+        "  1. Each stretcher's two tenons: all four long edges of each, from the shoulder to the end.",
+        "     They seat in the mortises' round corners and show where the tenons stand proud.",
+        "  2. The face of each trestle that looks toward the table's middle: the top and bottom edge",
+        "     of each mortise, where the stretcher's shoulders meet it.",
         "",
         "GLUE-UP",
         "  1. Each trestle: two panels face to face, edges flush and mortises lined up (a stretcher",
@@ -307,13 +326,13 @@ def _waterfall_notes(cfg, d, version, sheets_report):
         "  RABBET        each side's rail pocket, half the stock deep",
         *(["  ROUNDOVER     the top's joints: Contour, No Offset, 0.125 in deep, with a 1/8 in radius",
            "                roundover bit that has no pilot"] if waterfall_roundover_problem(d) is None else []),
-        "  No dogbones. Every joint corner is cut at 1/8 in radius and the edges that seat in",
-        "  those corners are rounded over 1/8 in.",
+        "  No dogbones. Every joint corner is cut at 1/8 in radius, and the edges that seat in",
+        "  those corners are rounded over 1/8 in: see below.",
         "",
         "FACE UP ON THE MACHINE",
         "  Sides: inner face up (the rail pocket is on it). Top: its show face up.",
         "",
-        "ROUNDOVER BY HAND (1/8 in radius, piloted bit in a trim router)",
+        "ROUNDOVER BY HAND (1/8 in radius, piloted bit in a trim router), before glue-up",
         "  1. Each side's outer face, round each socket: down one finger, across the foot, up the next.",
         "  2. Top and sides: the three edges under each finger (its two long edges and its end's",
         "     edge, on the inside face). Leave the edge at the bench's corner square.",
@@ -338,10 +357,18 @@ def _pedestal_notes(cfg, d, version, sheets_report):
         "TOOLPATHS (the master layout's data-names)",
         "  OUTSIDE CUTS  every outline, through the stock, with tabs",
         "  RABBET        the top's cross-shaped pocket, half the stock deep",
-        "  Slot and pocket corners carry dogbones for the Router Bit.",
+        "  No dogbones. Every inside corner at a joint is cut at 1/8 in radius, and the edge that",
+        "  seats in it is rounded over 1/8 in: by the machine where it is a corner of an outline,",
+        "  by hand where listed below.",
         "",
         "FACE UP ON THE MACHINE",
         "  Top: underside up (the pocket is on it). Panels: either face.",
+        "",
+        "ROUNDOVER BY HAND (1/8 in radius, piloted bit in a trim router), before glue-up",
+        "  1. Each panel's slot: the edge across the slot's end, on both faces. The two slot ends",
+        "     meet in the middle of the X, each in the other's round corners.",
+        f"  2. Each panel's two side edges, on both faces, for the top {d['T'] / 2 + 0.125:.2f} in: they sit in",
+        "     the round corners of the pocket under the top.",
         "",
         "GLUE-UP",
         "  1. Slide panel B's slot down over panel A's until their feet stand level: the X.",
@@ -375,12 +402,21 @@ def _four_leg_notes(cfg, d, version, sheets_report):
         "  OUTSIDE CUTS  every outline, through the stock, with tabs",
         "  RABBET        the aprons' brace pockets and the braces' counterbores, half the stock deep",
         "  HOLE          the braces' screw holes, through",
-        "  Mortise and shoulder corners carry dogbones for the Router Bit, so square parts seat fully.",
+        "  No dogbones. Every inside corner at a joint is cut at 1/8 in radius, and the edge that",
+        "  seats in it is rounded over 1/8 in: by the machine where it is a corner of an outline,",
+        "  by hand where listed below.",
         "",
         "FACE UP ON THE MACHINE",
         "  Aprons: inner face up (the brace pockets are on it).",
         "  Braces: underside up (the counterbores are on it). A brace is the same either way round.",
         "  Leg layers and top: either face; put the best face of the outer layers and the top up.",
+        "",
+        "ROUNDOVER BY HAND (1/8 in radius, piloted bit in a trim router), before glue-up",
+        "  1. Each short apron's two tenons: the two lower long edges of each. They seat in the round",
+        "     corners of the slot in the leg's inner layer.",
+        "  2. Each leg's inner layer: the edge across the bottom of its slot, on the face the short",
+        "     apron's shoulder meets (the face toward the table's middle).",
+        "  The long aprons need none: the machine rounds their tenons' corners and the leg's to match.",
         "",
         "GLUE-UP",
         "  1. Each leg: outer, middle, inner layer, edges and top ends flush. The middle layer's notch",

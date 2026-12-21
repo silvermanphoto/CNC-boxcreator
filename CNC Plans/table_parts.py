@@ -22,10 +22,13 @@ The table, as Joel chose it on 2026-12-21 ("Four legs with aprons"):
     area to the short tenons and holds the top on without screws showing.
   - The top is one sheet of the stock with rounded corners, overhanging the legs.
 
-Every inside corner where two parts meet has a dogbone, so the round bit leaves no
-radius for the mating part's square corner to ride on. The dogbone's radius is the
-Router Bit's. The waterfall bench's finger joints are the exception: they are the
-box's joint, cut and rounded over as Joel's rule for it says (see WATERFALL BENCH).
+No joint has a dogbone (Joel, 2026-12-21: the 1/8 in roundover is how he avoids them).
+Every inside corner where two parts meet is cut at `seat_radius`, ROUNDOVER_RADIUS
+unless the Router Bit is larger, and the edge that seats in it is rounded to match: by
+the machine where that edge is a corner of the mating part's own outline (a long
+apron's tenon in the leg's notch), by hand with the roundover bit where it is an edge
+between a part's face and its cut edge (a tenon passing through a slot or mortise).
+The waterfall bench's finger joints are the box's joint (see WATERFALL BENCH).
 
 The table stands on the floor at z = 0, centered on x = 0 (along its length) and y = 0
 (across its width, front at -y).
@@ -80,6 +83,7 @@ def table_dims(cfg):
          'A': cfg['APRON_H_IN'], 's': TENON_SHOULDER_IN,
          'gap': cfg['GLUE_GAP_IN'], 'r': cfg['TOOL_D_IN'] / 2.0,
          'R': cfg['CORNER_R_IN']}
+    d['seat'] = seat_radius(d['r'])
     d['tl_long'] = 2 * T - TENON_END_CLEAR_IN    # into the middle layer's notch
     d['tl_short'] = T - TENON_END_CLEAR_IN       # through the inner layer
     d['span_long'] = d['Lf'] - 2 * S             # shoulder to shoulder
@@ -103,6 +107,12 @@ def table_dims(cfg):
     return d
 
 
+def seat_radius(bit_radius):
+    """The radius an inside corner at a joint is cut to: the hand roundover's, so the
+    rounded edge of the mating part fills it, or the bit's own where that is larger."""
+    return max(bit_radius, ROUNDOVER_RADIUS)
+
+
 def brace_problem(cfg):
     """Why corner braces cannot be fitted, or None."""
     d = table_dims(dict(cfg, BRACES=True))
@@ -113,7 +123,7 @@ def brace_problem(cfg):
 
 
 # ==============================================================================
-# OUTLINES WITH DOGBONES AND ROUNDED CORNERS
+# OUTLINES WITH ROUNDED CORNERS
 # ==============================================================================
 
 def _unit(dx, dy):
@@ -122,9 +132,10 @@ def _unit(dx, dy):
 
 
 class Outline:
-    """A closed outline built from corners, each plain, rounded (a convex corner turned
-    by an arc of a radius) or a dogbone (an inside corner cut past by a circle of the
-    bit's radius). Gives the SVG path, with true arcs, and a sampled ring for the model."""
+    """A closed outline built from corners, each plain or rounded (turned by an arc of a
+    radius tangent to both edges, whichever way the corner turns; the radius is cut down
+    where an edge is too short for it). Gives the SVG path, with true arcs, and a
+    sampled ring for the model."""
 
     def __init__(self):
         self.corners = []       # (x, y, kind, radius)
@@ -147,38 +158,20 @@ class Outline:
             if kind is None or rad <= 0:
                 out.append(('L', (px, py)))
                 continue
-            if kind == 'dogbone':
-                # Centered r/sqrt2 from the corner, into the wood: the circle meets the two
-                # edges 0.366 r either side of the corner, and the bit, running round it,
-                # clears the corner point itself.
-                nx, ny = _unit(ux - vx, uy - vy)
-                dist = rad / math.sqrt(2)
-                cx, cy = px + nx * dist, py + ny * dist
-                t = rad * (math.sqrt(3) - 1) / 2
-                start = (px - ux * t, py - uy * t)
-                end = (px + vx * t, py + vy * t)
-                long_way = True
-            else:   # 'round': a fillet tangent to both edges
-                cross = ux * vy - uy * vx
-                turn = math.acos(max(-1.0, min(1.0, ux * vx + uy * vy)))
-                t = rad * math.tan(turn / 2)
-                start = (px - ux * t, py - uy * t)
-                end = (px + vx * t, py + vy * t)
-                side = 1 if cross > 0 else -1
-                cx, cy = start[0] - uy * rad * side, start[1] + ux * rad * side
-                long_way = False
+            # A fillet tangent to both edges, taking at most half of each.
+            cross = ux * vy - uy * vx
+            turn = math.acos(max(-1.0, min(1.0, ux * vx + uy * vy)))
+            t = min(rad * math.tan(turn / 2), math.hypot(px - ax_, py - ay_) / 2, math.hypot(bx_ - px, by_ - py) / 2)
+            rad = t / math.tan(turn / 2)
+            start = (px - ux * t, py - uy * t)
+            end = (px + vx * t, py + vy * t)
+            side = 1 if cross > 0 else -1
+            cx, cy = start[0] - uy * rad * side, start[1] + ux * rad * side
             a0 = math.atan2(start[1] - cy, start[0] - cx)
             a1 = math.atan2(end[1] - cy, end[0] - cx)
             ccw = (a1 - a0) % (2 * math.pi)          # turning the way atan2 increases
-            if kind == 'dogbone':
-                # The long way round, never through the corner point.
-                ap = math.atan2(py - cy, px - cx)
-                through = (ap - a0) % (2 * math.pi) < ccw    # the positive way passes the corner
-                sweep_pos = not through
-                span = ccw if sweep_pos else 2 * math.pi - ccw
-            else:
-                sweep_pos = ccw <= math.pi
-                span = ccw if sweep_pos else 2 * math.pi - ccw
+            sweep_pos = ccw <= math.pi
+            span = ccw if sweep_pos else 2 * math.pi - ccw
             steps = max(2, int(math.ceil(ARC_STEPS * span / (math.pi / 2))))
             pts = []
             for k in range(1, steps):
@@ -234,27 +227,31 @@ def leg_outer_outline(d):
 
 def leg_middle_outline(d):
     """The middle layer: the leg's top at y = 0, the long apron's notch at its top right
-    (x from T to S), which faces the table's middle."""
-    T, S, Hl, m, r = d['T'], d['S'], d['Hl'], d['mortise_h'], d['r']
-    return (Outline().add(0, 0).add(T, 0).add(T, m, 'dogbone', r).add(S, m)
+    (x from T to S), which faces the table's middle. The notch's inside corner takes the
+    rounded corner of the tenon's end; its outside corner is rounded to sit in the
+    apron's shoulder corner."""
+    T, S, Hl, m, r = d['T'], d['S'], d['Hl'], d['mortise_h'], d['seat']
+    return (Outline().add(0, 0).add(T, 0).add(T, m, 'round', r).add(S, m, 'round', r)
             .add(S, Hl).add(0, Hl))
 
 
 def leg_inner_outline(d):
     """The inner layer: the short apron's slot through its middle third, from the top."""
-    T, S, Hl, m, r, g = d['T'], d['S'], d['Hl'], d['mortise_h'], d['r'], d['gap']
+    T, S, Hl, m, r, g = d['T'], d['S'], d['Hl'], d['mortise_h'], d['seat'], d['gap']
     a, b = T - g / 2, 2 * T + g / 2
-    return (Outline().add(0, 0).add(a, 0).add(a, m, 'dogbone', r).add(b, m, 'dogbone', r)
+    return (Outline().add(0, 0).add(a, 0).add(a, m, 'round', r).add(b, m, 'round', r)
             .add(b, 0).add(S, 0).add(S, Hl).add(0, Hl))
 
 
-def apron_outline(d, length, tenon):
+def apron_outline(d, length, tenon, round_ends=False):
     """An apron with a tenon at each end, its top edge at y = 0. The tenons run up to
-    the top edge; a shoulder is left under each."""
-    A, s, r = d['A'], d['s'], d['r']
-    return (Outline().add(0, 0).add(length, 0).add(length, A - s)
-            .add(length - tenon, A - s, 'dogbone', r).add(length - tenon, A)
-            .add(tenon, A).add(tenon, A - s, 'dogbone', r).add(0, A - s))
+    the top edge; a shoulder is left under each. `round_ends` (the long aprons) rounds
+    each tenon's lower end corner, which seats in the corner of the leg's notch."""
+    A, s, r = d['A'], d['s'], d['seat']
+    end = 'round' if round_ends else None
+    return (Outline().add(0, 0).add(length, 0).add(length, A - s, end, r)
+            .add(length - tenon, A - s, 'round', r).add(length - tenon, A)
+            .add(tenon, A).add(tenon, A - s, 'round', r).add(0, A - s, end, r))
 
 
 def apron_pockets(d, length, tenon):
@@ -347,7 +344,7 @@ def _four_leg_parts(cfg, version):
         pockets = [create_path(f"M {f(x0 + m)} {f(m - POCKET_OVERRUN_IN)} H {f(x1 + m)} V {f(depth + m)} "
                                f"H {f(x0 + m)} Z", COLOR_POCKETS)
                    for x0, x1, depth in apron_pockets(d, length, tenon)]
-        add(stem, length, d['A'], 2, apron_outline(d, length, tenon).svg_d(m, m),
+        add(stem, length, d['A'], 2, apron_outline(d, length, tenon, stem == "LONG_APRON").svg_d(m, m),
             [("POCKETS", pockets)] if pockets else [])
     if d['braces']:
         outline = brace_outline(d)
@@ -393,6 +390,7 @@ def a_frame_dims(cfg):
     A = cfg['APRON_H_IN']
     d = {'T': T, 'L': L, 'W': W, 'H': H, 'o': o, 'A': A, 'gap': g, 'r': cfg['TOOL_D_IN'] / 2.0,
          'R': cfg['CORNER_R_IN']}
+    d['seat'] = seat_radius(d['r'])
     d['Lf'] = L - 2 * o                       # trestles' outer faces apart
     d['F'] = W - 2 * o                        # each trestle's spread at the floor
     d['Hp'] = H - cfg['STOCK_IN']             # a trestle's height, under the top
@@ -434,7 +432,7 @@ def a_frame_problem(d):
 def a_frame_panel(d):
     """The trestle panel's outline and its inside cuts (the window, the two mortises),
     as Outlines in SVG coordinates."""
-    Hp, F, r = d['Hp'], d['F'], d['r']
+    Hp, F, r = d['Hp'], d['F'], d['seat']
     Y = lambda v: Hp - v          # noqa: E731
     lw = TRESTLE_LEG_IN
     sb = d['spr_bottom']
@@ -452,18 +450,19 @@ def a_frame_panel(d):
                     .add(F - u_cb, Y(cb), 'round', wr).add(u_cb, Y(cb), 'round', wr))
     half = (d['T'] + d['gap']) / 2
     for lo, hi in ((d['low_mt_bot'], d['low_mt_top']), (d['cap_mt_bot'], d['cap_mt_top'])):
-        cuts.append(Outline().add(F / 2 - half, Y(lo), 'dogbone', r).add(F / 2 + half, Y(lo), 'dogbone', r)
-                    .add(F / 2 + half, Y(hi), 'dogbone', r).add(F / 2 - half, Y(hi), 'dogbone', r))
+        cuts.append(Outline().add(F / 2 - half, Y(lo), 'round', r).add(F / 2 + half, Y(lo), 'round', r)
+                    .add(F / 2 + half, Y(hi), 'round', r).add(F / 2 - half, Y(hi), 'round', r))
     return outline, cuts
 
 
 def stretcher_outline(d):
     """A stretcher, top edge at y = 0, a through tenon at each end with a shoulder above
-    and below it."""
-    Ls, t, A, s, r = d['stretcher_len'], d['tenon_len'], d['A'], STRETCHER_SHOULDER_IN, d['r']
-    return (Outline().add(t, 0).add(Ls - t, 0).add(Ls - t, s, 'dogbone', r).add(Ls, s).add(Ls, A - s)
-            .add(Ls - t, A - s, 'dogbone', r).add(Ls - t, A).add(t, A).add(t, A - s, 'dogbone', r)
-            .add(0, A - s).add(0, s).add(t, s, 'dogbone', r))
+    and below it. Each tenon's four long edges are rounded over by hand to seat in the
+    mortise's round corners."""
+    Ls, t, A, s, r = d['stretcher_len'], d['tenon_len'], d['A'], STRETCHER_SHOULDER_IN, d['seat']
+    return (Outline().add(t, 0).add(Ls - t, 0).add(Ls - t, s, 'round', r).add(Ls, s).add(Ls, A - s)
+            .add(Ls - t, A - s, 'round', r).add(Ls - t, A).add(t, A).add(t, A - s, 'round', r)
+            .add(0, A - s).add(0, s).add(t, s, 'round', r))
 
 
 def cleat_holes(d):
@@ -642,6 +641,7 @@ def pedestal_dims(cfg):
     T, g = cfg['STOCK_IN'], cfg['GLUE_GAP_IN']
     L, W, H = cfg['LENGTH_IN'], cfg['WIDTH_IN'], cfg['HEIGHT_IN']
     d = {'T': T, 'L': L, 'W': W, 'H': H, 'gap': g, 'r': cfg['TOOL_D_IN'] / 2.0, 'R': cfg['CORNER_R_IN']}
+    d['seat'] = seat_radius(d['r'])
     d['Hp'] = H - T / 2                            # a panel, its top half a stock into the top's pocket
     d['spread'] = max(PEDESTAL_SPREAD_OF_TOP * max(L, W), PEDESTAL_SPREAD_OF_HEIGHT * H)
     d['waist_a'] = L - 2 * PEDESTAL_WAIST_IN
@@ -658,8 +658,11 @@ def pedestal_problem(d):
     return None
 
 
-def pedestal_panel(d, slot_from_top, waist):
-    S, Hp, r, g, T = d['spread'], d['Hp'], d['r'], d['gap'], d['T']
+def pedestal_panel(d, slot_from_top, waist, seats=True):
+    """A panel of the X. The slot's two end corners are cut at the seat radius; the
+    other panel's slot end, its edges rounded over by hand, sits in them. `seats` false
+    leaves them square (the model, where they are hidden in the crossing)."""
+    S, Hp, r, g, T = d['spread'], d['Hp'], d['seat'] if seats else 0.0, d['gap'], d['T']
     Y = lambda v: Hp - v          # noqa: E731
     f, ah = PEDESTAL_FOOT_IN, d['arch_h']
     half = (T + g) / 2
@@ -668,26 +671,27 @@ def pedestal_panel(d, slot_from_top, waist):
     o = Outline().add(0, Y(0)).add(f, Y(0)).add(f, Y(ah), 'round', ar)
     if not slot_from_top:
         top = Hp / 2 + g / 2
-        o.add(c - half, Y(ah)).add(c - half, Y(top), 'dogbone', r).add(c + half, Y(top), 'dogbone', r).add(c + half, Y(ah))
+        o.add(c - half, Y(ah)).add(c - half, Y(top), 'round', r).add(c + half, Y(top), 'round', r).add(c + half, Y(ah))
     o.add(S - f, Y(ah), 'round', ar).add(S - f, Y(0)).add(S, Y(0)).add(c + waist / 2, Y(Hp))
     if slot_from_top:
         bot = Hp / 2 - g / 2
-        o.add(c + half, Y(Hp)).add(c + half, Y(bot), 'dogbone', r).add(c - half, Y(bot), 'dogbone', r).add(c - half, Y(Hp))
+        o.add(c + half, Y(Hp)).add(c + half, Y(bot), 'round', r).add(c - half, Y(bot), 'round', r).add(c - half, Y(Hp))
     return o.add(c - waist / 2, Y(Hp))
 
 
 def pedestal_pocket(d):
     """The cross-shaped pocket in the top's underside, centered on the top, in the
     top's drawing: arms as long as each panel's waist and a stock wide, with the Glue
-    Gap round them; dogbones where a panel's square end sits."""
-    L, W, T, g, r = d['L'], d['W'], d['T'], d['gap'], d['r']
+    Gap round them. Its corners are left to the bit; the top of each panel's side edges
+    is rounded over by hand to sit in them."""
+    L, W, T, g = d['L'], d['W'], d['T'], d['gap']
     cx, cy = L / 2, W / 2
     a, b, h = (d['waist_a'] + g) / 2, (d['waist_b'] + g) / 2, (T + g) / 2
     o = Outline()
-    for x, y, bone in ((cx - a, cy - h, 1), (cx - h, cy - h, 0), (cx - h, cy - b, 1), (cx + h, cy - b, 1),
-                       (cx + h, cy - h, 0), (cx + a, cy - h, 1), (cx + a, cy + h, 1), (cx + h, cy + h, 0),
-                       (cx + h, cy + b, 1), (cx - h, cy + b, 1), (cx - h, cy + h, 0), (cx - a, cy + h, 1)):
-        o.add(x, y, 'dogbone' if bone else None, r)
+    for x, y in ((cx - a, cy - h), (cx - h, cy - h), (cx - h, cy - b), (cx + h, cy - b),
+                 (cx + h, cy - h), (cx + a, cy - h), (cx + a, cy + h), (cx + h, cy + h),
+                 (cx + h, cy + b), (cx - h, cy + b), (cx - h, cy + h), (cx - a, cy + h)):
+        o.add(x, y)
     return o
 
 

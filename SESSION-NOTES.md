@@ -3,7 +3,7 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
-## 2026-12-21 — BUILD WOOD VIEW: NO DOGBONES ON THE BENCH (v1.70)
+## 2026-12-21 — BUILD WOOD VIEW: NO DOGBONES IN TABLE CREATOR (v1.70, v1.71)
 
 - Table Creator (v1.69) was built in another session and merged on GitHub as pull request 7; this
   Mac's copy was still at v1.68 until it was fast-forwarded this day. That session gave every
@@ -18,9 +18,14 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   edges are rounded 1/8 in by hand instead.
 - Starting bench (44 x 14 x 18 in, 18 mm stock, 15 cells): pocket probe 20,000 points, 75 in the
   side (the pocket's round floor corners), 19,638 in the rail, none in both.
-- Open: the four-leg, A-frame and pedestal styles still have dogbones at mortises, slots and
-  pockets. Replacing them means 1/8 in corners plus a hand roundover on each tenon's or slot's
-  mating edges; asked of Joel, not built.
+- Asked by wizard whether to take the dogbones out of the four-leg, A-frame and pedestal styles
+  too, Joel answered "Yes, all three (Recommended)". v1.71 did it. The rule used: a seat's inside
+  corner is cut at 1/8 in; where the edge that sits in it is a corner of the mating part's own
+  outline the machine rounds that too (no hand work: the long aprons), and where it is an edge
+  between a face and a cut edge it is a hand roundover (short apron tenons, stretcher tenons, slot
+  and mortise rims under a shoulder, the pedestal's slot ends and panel tops). Calls made without
+  asking: which edges are hand work, as listed in each style's assembly notes; a warning for a
+  Router Bit over 1/4 in; three seats hidden inside joints drawn square in the Wood view.
 
 ## 2026-12-21 — BUILD WOOD VIEW: THE ROUNDOVER IN THE CUT FILES (v1.68)
 

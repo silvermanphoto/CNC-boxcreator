@@ -133,7 +133,7 @@ def run_test():
     test_hinged_lid_stands_open_in_the_model()
     print("--- Table Creator ---")
     test_table_builds_and_its_layout_passes()
-    test_table_joints_have_dogbones()
+    test_table_joints_have_no_dogbones()
     test_table_parts_meet_without_overlap()
     test_table_form_mistakes_are_refused()
     test_table_generate_writes_a_table_folder()
@@ -1725,42 +1725,46 @@ def test_table_builds_and_its_layout_passes():
     print(f"  PASS [Table] the starting table builds {len(outlines)} parts with one outline each; {b.report}")
 
 
-def test_table_joints_have_dogbones():
-    """Every inside corner where a part seats is cut past by a circle of the bit's
-    radius: the corner point lies inside that circle, the circle lies in the waste, and
-    the path's arc is the same circle in the SVG and in the model's ring."""
-    from box_model import point_in_ring
-    for bit in (0.125, 0.25):
-        cfg, _ = TB.table_config_from_form(table_form(table_tool=str(bit)))
-        d = TP.table_dims(cfg)
-        r = bit / 2
-        checked = 0
-        for outline in (TP.leg_middle_outline(d), TP.leg_inner_outline(d),
-                        TP.apron_outline(d, d['long_len'], d['tl_long']),
-                        TP.apron_outline(d, d['short_len'], d['tl_short'])):
-            ring = outline.ring()
-            for x, y, kind, rad in outline.corners:
-                if kind != 'dogbone':
-                    continue
-                checked += 1
-                assert abs(rad - r) < 1e-12
-                # The bit, run round the dogbone's circle, sweeps a circle of radius r about
-                # its center, which must reach the corner point.
-                pieces = [p for p in outline._pieces() if p[0] == 'A' and abs(p[3][0] - x) < r and abs(p[3][1] - y) < r]
-                assert pieces, f"no arc at corner ({x:.3f}, {y:.3f})"
-                cx, cy = pieces[0][3]
-                assert math.hypot(cx - x, cy - y) < r - 1e-9, "the bit does not reach the corner point"
-                # No wood within the circle.
-                for k in range(36):
-                    a = 2 * math.pi * k / 36
-                    for f in (0.2, 0.6, 0.95):
-                        assert not point_in_ring(cx + f * r * math.cos(a), cy + f * r * math.sin(a), ring), \
-                            f"wood left inside the dogbone at ({x:.3f}, {y:.3f})"
-        assert checked == 7, checked
-        svg = TB.build_table(cfg, "T").files["LEG_INNER_LAYER_PERIMETER.vT.svg"]
-        assert svg.count(f"A {r:.4f} {r:.4f} 0 1 ") == 2, svg
-    print("  PASS [Table] the 7 seating corners of the leg layers and aprons carry dogbones the bit clears, "
-          "with a 1/8 and a 1/4 in bit")
+def test_table_joints_have_no_dogbones():
+    """No table style cuts a dogbone (Joel, 2026-12-21). Every inside corner where a
+    part seats is an arc of the seat radius, 1/8 in unless the bit is larger; a corner of
+    another outline that seats in one is rounded the same; and the tenons that pass
+    through a slot or mortise are drawn with their seating edges rounded over."""
+    import box_model
+    R = TP.ROUNDOVER_RADIUS
+    arc = re.compile(r'A (\S+) (\S+) 0 (\d) (\d) ')
+    seats = {"four_leg": {"LEG_MIDDLE_LAYER_PERIMETER": 2, "LEG_INNER_LAYER_PERIMETER": 2,
+                          "LONG_APRON_PERIMETER": 4, "SHORT_APRON_PERIMETER": 2},
+             "a_frame": {"TRESTLE_PANEL_WINDOW": 8, "STRETCHER_PERIMETER": 4},
+             "pedestal": {"PEDESTAL_PANEL_A_PERIMETER": 2, "PEDESTAL_PANEL_B_PERIMETER": 2, "TABLE_TOP_POCKETS": 0},
+             "waterfall": {"BENCH_SIDE_LEFT_POCKETS": 0}}
+    for bit in (0.125, 0.25, 0.5):
+        seat = max(bit / 2, R)
+        for style, expected in seats.items():
+            cfg, warnings = TB.table_config_from_form(style_form(style, table_tool=str(bit)))
+            assert any("1/8 in roundover" in w for w in warnings) == (bit > 0.25), (style, bit, warnings)
+            files = TB.build_table(cfg, "T").files
+            for name, text in files.items():
+                if name.endswith(".svg"):
+                    assert not any(large == "1" for _, _, large, _ in arc.findall(text)), (style, bit, name)
+            if style == "waterfall" and bit > 0.25:
+                continue
+            for stem, count in expected.items():
+                found = [float(a) for a, _, _, _ in arc.findall(files[f"{stem}.vT.svg"])]
+                assert sum(abs(a - seat) < 1e-4 for a in found) == count, (style, bit, stem, found)
+            assert "No dogbones" in files["TABLE_ASSEMBLY_NOTES.vT.txt"], (style, bit)
+            assert "carry dogbones" not in files["TABLE_ASSEMBLY_NOTES.vT.txt"], (style, bit)
+    # In the model the tenons Joel rounds by hand are solids of their own, with round edges.
+    cfg, m = _style_model("a_frame")
+    for name in ("STRETCHER_LOW", "STRETCHER_HIGH"):
+        tenons = [s_ for s_ in m.part(name).solids if s_.axes is box_model.ACROSS]
+        assert len(tenons) == 2 and all(len(s_.rings[0]) > 12 for s_ in tenons), name
+    cfg = TB.table_config_from_form(table_form())[0]
+    m = TM.build_table_model(cfg)
+    assert sum(s_.axes is box_model.ACROSS for s_ in m.part("SHORT_APRON_LEFT").solids) == 2
+    assert not any(s_.axes is box_model.ACROSS for s_ in m.part("LONG_APRON_FRONT").solids)
+    print("  PASS [Table] no style cuts a dogbone: seating corners are 1/8 in arcs (the bit's radius with a 1/2 in bit, "
+          "with a warning), and through tenons are drawn rounded over")
 
 
 def test_table_parts_meet_without_overlap():
