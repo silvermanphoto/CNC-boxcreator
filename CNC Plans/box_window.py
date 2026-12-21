@@ -1,7 +1,8 @@
-"""The window: the form, the live 3D preview (a flat-panel Sketch or the plywood Wood
-view), the Generate button and the result dialog. All geometry and file writing is done
-by box_build and box_model; this file only collects the form's values and shows what
-came back."""
+"""The window: the form, the live 3D preview (the plywood Wood view), the Generate
+button and the result dialog. A Box / Table switch at the top chooses which of the two
+creators the form, the preview and the Generate button serve. All geometry and file
+writing is done by box_build and box_model (the box) and by table_build and table_model
+(the table); this file only collects the form's values and shows what came back."""
 
 import json
 import tkinter as tk
@@ -12,6 +13,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 import box_build
 import box_model
+import table_build
+import table_model
 from box_build import APP_NAME, APP_VERSION
 from utils import BOTTOM_HATCH_FLANGE_IN
 
@@ -194,11 +197,13 @@ class ScrollableFrame(tk.Frame):
         self.canvas.pack(side="left", fill="both", expand=True)
         self.scrollbar.pack(side="right", fill="y")
         
-        # Bind Mousewheel (Mac Support)
-        self.bind_all("<MouseWheel>", self._on_mousewheel)
+        # Bind Mousewheel (Mac Support). Added to, not replacing, the other form's binding:
+        # the box's and the table's forms each scroll only while shown.
+        self.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
 
     def _on_mousewheel(self, event):
-        self.canvas.yview_scroll(int(-1*(event.delta)), "units")
+        if self.winfo_ismapped():
+            self.canvas.yview_scroll(int(-1*(event.delta)), "units")
 
 class BoxCreatorApp(tk.Tk):
     def __init__(self):
@@ -222,8 +227,10 @@ class BoxCreatorApp(tk.Tk):
         # One Tk variable per form field, from the engine's list of fields and starting
         # values, plus the output folder. These are what the settings file remembers.
         self.vars = {'out_folder': tk.StringVar(value=default_out)}
-        for key, start in box_build.FORM_DEFAULTS.items():
+        for key, start in {**box_build.FORM_DEFAULTS, **table_build.TABLE_FORM_DEFAULTS}.items():
             self.vars[key] = tk.BooleanVar(value=start) if isinstance(start, bool) else tk.StringVar(value=start)
+        # Which creator the window serves: "box" or "table". Remembered with the form.
+        self.vars['creator'] = tk.StringVar(value="box")
         # The line under the bottom access panel's fields saying where the opening lands.
         self.bottom_hatch_status = tk.StringVar(value="")
 
@@ -237,6 +244,7 @@ class BoxCreatorApp(tk.Tk):
             'lid_gap': 'lid_gap_unit',
             'bottom_hatch_w': 'bottom_hatch_w_unit', 'bottom_hatch_h': 'bottom_hatch_h_unit'
         }
+        self.unit_map.update({key[:-5]: key for key in table_build.TABLE_FORM_DEFAULTS if key.endswith('_unit')})
         # The unit each field was last shown in, so a click on in/mm knows what to
         # convert from. Synced once the saved settings have loaded.
         self.last_units = {}
@@ -326,8 +334,19 @@ class BoxCreatorApp(tk.Tk):
         tk.Label(container, text=APP_NAME,
                  font=FONT_TITLE, bg=BG_COLOR, fg=TEXT_PRIMARY).pack(anchor="w")
 
+        # The Box / Table switch: two joined halves, the chosen one filled. Drawn with
+        # labels, because macOS ignores the colors of Tk's own buttons.
+        switch = tk.Frame(container, bg="#49bcf6", padx=1, pady=1)
+        switch.pack(anchor="w", pady=(8, 0))
+        self.creator_buttons = {}
+        for value, text in (("box", "Box"), ("table", "Table")):
+            b = tk.Label(switch, text=text, width=9, font=("Lato", 12, "bold"), pady=3, cursor="hand2")
+            b.pack(side="left", padx=(0, 1) if value == "box" else 0)
+            b.bind("<Button-1>", lambda e, v=value: self.choose_creator(v))
+            self.creator_buttons[value] = b
+
         # Divider
-        tk.Frame(container, height=1, bg="#dddddd").pack(fill=tk.X, pady=(5, 15))
+        tk.Frame(container, height=1, bg="#dddddd").pack(fill=tk.X, pady=(10, 15))
 
         # Main Layout: Left Control Panel | Right Preview Panel
         content = tk.Frame(container, bg=BG_COLOR)
@@ -341,6 +360,10 @@ class BoxCreatorApp(tk.Tk):
         
         self.left_scroll = ScrollableFrame(left_wrapper, bg=BG_COLOR)
         self.left_scroll.pack(fill=tk.BOTH, expand=True)
+        # The table's form, shown in the box's place when Table is chosen.
+        self.table_scroll = ScrollableFrame(left_wrapper, bg=BG_COLOR)
+        self._setup_table_form(self.table_scroll.scrollable_frame, BG_COLOR, TEXT_PRIMARY, FONT_LABEL,
+                               FONT_WARNING, FONT_INPUT, INPUT_BG)
         
         left_col = self.left_scroll.scrollable_frame # All widgets go here
         
@@ -538,10 +561,127 @@ class BoxCreatorApp(tk.Tk):
 
 
         tk.Label(container, text=f"v{APP_VERSION}", font=FONT_VERSION, bg=BG_COLOR, fg=TEXT_HINT).place(relx=1.0, rely=1.0, anchor="se")
+        self.show_creator(redraw=False)
 
         # Live Updates
         self._setup_live_preview_updates()
 
+
+    # What each table style is, under its sizes.
+    TABLE_STYLE_NOTES = {
+        "four_leg": "Each leg is three layers of the stock, glued. The aprons are tenoned into mortises "
+                    "cut in the layers; corner braces hold the top.",
+        "a_frame": "Two splayed trestles, each two panels glued, joined by two stretchers with through "
+                   "tenons. The top is loose: cleats under it keep it in place.",
+        "waterfall": "Top and sides finger jointed at the two corners, with a back rail under the top. "
+                     "Width is the bench's depth; Apron Height is the rail's.",
+        "pedestal": "A small sofa-side table: two slotted panels cross into an X under a 6 to 12 in top, "
+                    "their feet spreading wider than the top. A Corner Radius of half the top makes it round.",
+    }
+
+    def _setup_table_form(self, col, BG_COLOR, TEXT_PRIMARY, FONT_LABEL, FONT_WARNING, FONT_INPUT, INPUT_BG):
+        """Table Creator's form: a style, its sizes (only those it reads are shown), the
+        stock and the output folder."""
+        v = self.vars
+        self.make_section_header(col, "STYLE")
+        styles = tk.Frame(col, bg=BG_COLOR)
+        styles.pack(fill=tk.X, pady=(2, 12))
+        for key in table_build.STYLE_FIELDS:
+            tk.Radiobutton(styles, text=table_build.STYLE_NAMES[key], variable=v['table_style'], value=key,
+                           bg=BG_COLOR, fg=TEXT_PRIMARY, activebackground=BG_COLOR, font=FONT_LABEL,
+                           selectcolor="#ffffff", takefocus=0, command=self._table_style_changed).pack(
+                               anchor="w", padx=(5, 0))
+        self._table_style_shown = v['table_style'].get()
+
+        self.make_section_header(col, "SIZES")
+        self.table_size_box = tk.Frame(col, bg=BG_COLOR)
+        self.table_size_box.pack(fill=tk.X, pady=(5, 15))
+        self.table_rows = {}
+        for key, label in (('table_length', "Length"), ('table_width', "Width"), ('table_height', "Height"),
+                           ('table_overhang', "Top Overhang"), ('table_corner_r', "Corner Radius"),
+                           ('table_apron_h', "Apron Height"), ('table_finger_width', "Finger Width")):
+            row = tk.Frame(self.table_size_box, bg=BG_COLOR)
+            self.make_row_with_units(row, 0, label, v[key], v[key + '_unit'])
+            self.table_rows[key] = row
+        self.table_rows['table_braces'] = tk.Checkbutton(
+            self.table_size_box, text="Corner Braces (hold the top on)", variable=v['table_braces'],
+            bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff")
+        self.table_style_note = tk.Label(self.table_size_box, text="", font=FONT_LABEL, bg=BG_COLOR, fg="#71726d",
+                                         wraplength=380, justify="left")
+
+        self.make_section_header(col, "STOCK")
+        stock = tk.Frame(col, bg=BG_COLOR)
+        stock.pack(fill=tk.X, pady=(5, 0))
+        self.make_row_with_units(stock, 0, "Stock Thickness", v['table_stock'], v['table_stock_unit'])
+        self.make_row_fixed_unit(stock, 1, "Router Bit", v['table_tool'], "in")
+        self.make_row_with_units(stock, 2, "Glue Gap", v['table_glue_gap'], v['table_glue_gap_unit'])
+        tk.Label(col, text="Use calipers to measure exact thickness of stock, or joinery will not be tight",
+                 font=FONT_WARNING, bg=BG_COLOR, fg=TEXT_PRIMARY, wraplength=380, justify="left").pack(
+                     anchor="w", padx=(5, 0), pady=(0, 15))
+
+        self.make_section_header(col, "OUTPUT")
+        out_frame = tk.Frame(col, bg=BG_COLOR)
+        out_frame.pack(fill=tk.X, pady=(5, 10))
+        tk.Label(out_frame, text="Output Folder", font=FONT_LABEL, bg=BG_COLOR, fg=TEXT_PRIMARY).pack(anchor="w")
+        out_row = tk.Frame(out_frame, bg=BG_COLOR)
+        out_row.pack(fill=tk.X)
+        tk.Entry(out_row, textvariable=v['out_folder'], font=FONT_INPUT,
+                 bg=INPUT_BG, relief=tk.SOLID, bd=1, width=32).pack(side="left")
+        tk.Button(out_row, text="Browse", command=self.browse_folder, font=("Lato", 10),
+                  bg="#e0e0e0", relief=tk.FLAT).pack(side="left", padx=5)
+
+        reset_frame = tk.Frame(col, bg=BG_COLOR)
+        reset_frame.pack(fill=tk.X, pady=(10, 0))
+        PillButton(reset_frame, width=80, height=28, color="#e498c3", text="RESET",
+                   command=self.reset_to_defaults, font=("Lato", 10)).pack(anchor="w")
+        self._show_table_rows()
+
+    def _show_table_rows(self):
+        """Show the size fields the chosen style reads, in the form's order, and its note."""
+        style = self.vars['table_style'].get()
+        wanted = table_build.STYLE_FIELDS.get(style, table_build.STYLE_FIELDS["four_leg"])
+        for widget in (*self.table_rows.values(), self.table_style_note):
+            widget.pack_forget()
+        for key, widget in self.table_rows.items():
+            if key in wanted:
+                widget.pack(anchor="w", fill=tk.X, pady=(4, 0) if key == 'table_braces' else 0)
+        self.table_style_note.configure(text=self.TABLE_STYLE_NOTES.get(style, ""))
+        self.table_style_note.pack(anchor="w", padx=(5, 0), pady=(6, 0))
+
+    def _table_style_changed(self):
+        """A new table style: its fields, its note and, while the sizes are still the last
+        style's starting ones, its own starting sizes."""
+        old, new = self._table_style_shown, self.vars['table_style'].get()
+        self._table_style_shown = new
+        starts_old = table_build.STYLE_STARTS.get(old, {})
+        untouched = all(self.vars[k].get().strip() == val and self.vars[k + '_unit'].get() == "in"
+                        for k, val in starts_old.items())
+        if untouched:
+            for k, val in table_build.STYLE_STARTS.get(new, {}).items():
+                self.vars[k].set(val)
+        self._show_table_rows()
+        self._schedule_wood()
+
+    def choose_creator(self, value):
+        """A click on the Box / Table switch."""
+        if self.vars['creator'].get() != value:
+            self.vars['creator'].set(value)
+            self.show_creator()
+
+    def creator(self):
+        return "table" if self.vars['creator'].get() == "table" else "box"
+
+    def show_creator(self, redraw=True):
+        """Show the chosen creator's form, and draw its piece in the preview."""
+        table = self.creator() == "table"
+        shown, hidden = (self.table_scroll, self.left_scroll) if table else (self.left_scroll, self.table_scroll)
+        hidden.pack_forget()
+        shown.pack(fill=tk.BOTH, expand=True)
+        for value, button in self.creator_buttons.items():
+            on = value == self.creator()
+            button.configure(bg="#49bcf6" if on else "#ffffff", fg="#ffffff" if on else "#333333")
+        if redraw:
+            self._schedule_wood()
 
     def make_section_header(self, parent, text):
         """Create a colored section header."""
@@ -626,7 +766,7 @@ class BoxCreatorApp(tk.Tk):
     def _setup_live_preview_updates(self):
         """Bind variable changes to update the 3D preview."""
         # The picture is built from every field, so it follows them all.
-        for key in box_build.FORM_DEFAULTS:
+        for key in (*box_build.FORM_DEFAULTS, *table_build.TABLE_FORM_DEFAULTS):
             self.vars[key].trace_add('write', self._schedule_wood)
         # The graphics card takes most of a second to start, once: let the window appear first.
         self.after(20, self._start_wood_view)
@@ -699,8 +839,12 @@ class BoxCreatorApp(tk.Tk):
             return
         try:
             values = {key: var.get() for key, var in self.vars.items()}
-            config, warnings = box_build.config_from_form(values)
-            model = box_model.build_model(config)
+            if self.creator() == "table":
+                config, warnings = table_build.table_config_from_form(values)
+                model = table_model.build_table_model(config)
+            else:
+                config, warnings = box_build.config_from_form(values)
+                model = box_model.build_model(config)
             for view in views:
                 view.show(model)
             # Say why a feature that is switched on is missing from the picture. The other
@@ -711,7 +855,7 @@ class BoxCreatorApp(tk.Tk):
         except Exception as e:
             import traceback
             traceback.print_exc()
-            note = f"The Wood view could not draw this box: {e}"
+            note = f"The Wood view could not draw this {self.creator()}: {e}"
         if small is not None:
             self.preview_note.set(note)
         if large is not None:
@@ -780,12 +924,15 @@ class BoxCreatorApp(tk.Tk):
         if self.settings_file.exists():
             self.load_settings()
         else:
-            for key, start in box_build.FORM_DEFAULTS.items():
+            for key, start in {**box_build.FORM_DEFAULTS, **table_build.TABLE_FORM_DEFAULTS}.items():
                 self.vars[key].set(start)
 
         # CNC-09: the unit tracker must match the radios after a reload, or the next unit
         # click converts from the pre-reset unit (or not at all: 0.4 mm became 0.4 in).
         self._sync_last_units()
+        self.show_creator()
+        self._table_style_shown = self.vars['table_style'].get()
+        self._show_table_rows()
 
     def run_generation(self):
         """The Generate button: hand the form to the engine and show what it reports."""
@@ -795,10 +942,17 @@ class BoxCreatorApp(tk.Tk):
             if not raw_out:
                 raise box_build.InputError("Choose an Output Folder with Browse.")
 
-            config, warnings = box_build.config_from_form(values)
+            table = self.creator() == "table"
+            if table:
+                config, warnings = table_build.table_config_from_form(values)
+            else:
+                config, warnings = box_build.config_from_form(values)
             out_path = box_build.require_output_folder(raw_out)
             self.save_settings()   # remembered once the form has been read without error
-            version, out_dir, build = box_build.generate(config, warnings, out_path)
+            if table:
+                version, out_dir, build = table_build.generate_table(config, warnings, out_path)
+            else:
+                version, out_dir, build = box_build.generate(config, warnings, out_path)
 
             warn_block = ""
             if build.warnings:

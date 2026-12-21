@@ -6,7 +6,7 @@ flowchart TB
 
     subgraph ui["THE WINDOW (needs Tk, Pillow and wgpu)"]
         start["cnc_generator.py<br/>start here"]
-        window["box_window.py<br/>form, preview,<br/>Generate button, result dialog"]
+        window["box_window.py<br/>Box / Table switch, form, preview,<br/>Generate button, result dialog"]
         wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal, in the preview<br/>and in its own large window;<br/>drag to turn it"]
     end
 
@@ -16,9 +16,13 @@ flowchart TB
         layout["sheet_layout.py<br/>nest the parts on 48 in sheets,<br/>master layout, layout check"]
         blender["blender_generator.py<br/>3D preview scripts for Blender<br/>(unchanged)"]
         model["box_model.py<br/>the assembled box in 3D:<br/>each part one stock thick,<br/>inside corners rounded to the bit"]
+        tbuild["table_build.py<br/>Table Creator: form values become<br/>settings, build every file,<br/>write the output folder"]
+        tparts["table_parts.py<br/>four styles: four legs with aprons,<br/>A-frame trestles, waterfall bench,<br/>cross-lap pedestal; dogbones"]
+        tmodel["table_model.py<br/>the assembled table in 3D,<br/>from box_model's parts"]
     end
 
     out[("Box SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, Blender scripts")]
+    tout[("Table SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, assembly notes")]
     cc(["Carbide Create,<br/>then the router"])
 
     joel --> start --> window
@@ -35,12 +39,19 @@ flowchart TB
     tests -- "test boxes" --> model
     build --> out
     out -- "master layout SVG" --> cc
+    window -- "table form values" --> tbuild
+    tbuild -- "settings" --> tparts
+    tparts -- "parts to nest" --> layout
+    tparts -- "outlines" --> tmodel
+    tmodel -- "3D parts" --> wood
+    tbuild --> tout
+    tout -- "master layout SVG" --> cc
 
     classDef uiC fill:#fde9d9,stroke:#b5562b,color:#1a1a1a;
     classDef engC fill:#e3eef7,stroke:#2f6690,color:#1a1a1a;
     classDef dataC fill:#eef3df,stroke:#6b7f2a,color:#1a1a1a;
     classDef outside fill:#ffffff,stroke:#555555,color:#1a1a1a;
     class start,window,wood uiC;
-    class build,parts,layout,blender,model engC;
-    class out dataC;
+    class build,parts,layout,blender,model,tbuild,tparts,tmodel engC;
+    class out,tout dataC;
     class joel,cc,cli,tests outside;
