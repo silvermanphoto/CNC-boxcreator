@@ -34,6 +34,11 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   big for a sheet); swing sampled on his console and four other sizes, no two parts share a point; a
   real Generate from a scratch copy (16 parts, layout check passed, 36 files); Wood view looked at
   from three angles; form columns and the switch's pointer in a hidden copy of the app.
+- Blender, later the same day: `Sketches/shoe-console-as-built-v173.blend` is the v1.73 console (headless
+  build; stills and a six-view picture beside it). Joel by voice: "Open a new instance of Blender so
+  that the Hyperview Blender instance is not affected." It was opened in a third Blender (process
+  68380). The second (process 60534, the first sketch) was left open because its autosave (18:12) is
+  newer than its file (17:23), so it holds unsaved changes. The first is his Hyperview viewer.
 - Calls made without asking: the slot shrinks on a narrow bin (at most half the front's width, half
   as high as wide) and gives way to the v1.72 notch where it would come within 0.1 in of the ramp;
   the side piece falls back to the v1.72 wedge where the raised shape has a dent or leaves the
