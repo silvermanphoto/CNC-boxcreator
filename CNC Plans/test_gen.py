@@ -141,6 +141,7 @@ def run_test():
     test_table_styles_build_and_pass_the_layout_check()
     test_table_styles_parts_meet_without_overlap()
     test_table_styles_joints_are_filled()
+    test_bench_joints_are_rounded_with_no_dogbones()
     test_table_styles_refuse_what_cannot_be_built()
     test_table_styles_draw_off_screen()
 
@@ -1984,6 +1985,70 @@ def test_table_styles_joints_are_filled():
     assert f > 0.99, f
     print("  PASS [Table] tenons fill the trestles' mortises, the bench's finger joints are wood, "
           "the X's half laps meet and its top edges fill the top's pocket")
+
+
+def test_bench_joints_are_rounded_with_no_dogbones():
+    """The waterfall bench's corners are the box's joint, by Joel's rule: no dogbones,
+    every joint corner cut at 1/8 in, ROUNDOVER loops round the top's sockets, and in the
+    model every seam rounded over with the corner edge square and wood where a dogbone
+    would have been."""
+    R = TP.ROUNDOVER_RADIUS
+    for label, changes in (("starting bench", {}), ("15 mm stock, no glue gap",
+                                                    dict(table_stock="15", table_glue_gap="0", table_finger_width="0.75"))):
+        cfg, warnings = TB.table_config_from_form(style_form("waterfall", **changes))
+        assert not warnings, (label, warnings)
+        d = TP.waterfall_dims(cfg)
+        cells, T = d['cells'], d['T']
+        b = TB.build_table(cfg, "S")
+        assert b.passed, (label, b.report)
+        arc = re.compile(r'A (\S+) (\S+) 0 (\d) (\d) ')
+        for stem, ends in (("BENCH_TOP", 2), ("BENCH_SIDE_LEFT", 1), ("BENCH_SIDE_RIGHT", 1)):
+            svg = b.files[f"{stem}_PERIMETER.vS.svg"]
+            path = re.search(r'<path d="([^"]+)"', svg).group(1)
+            arcs = arc.findall(path)
+            assert path.count("M ") == 1 and path.rstrip().endswith("Z"), (label, stem)
+            # Foot corners of each socket and both corners of each finger's end; none is a dogbone's long arc.
+            assert len(arcs) == ends * 2 * (cells - 1), (label, stem, len(arcs))
+            assert all(abs(float(a) - R) < 1e-9 and large == "0" for a, _, large, _ in arcs), (label, stem)
+        loops = re.findall(r'<path d="([^"]+)"', b.files["BENCH_TOP_ROUNDOVER.vS.svg"])
+        assert len(loops) == cells - 1 and all(loop.rstrip().endswith("Z") for loop in loops), (label, len(loops))
+        assert not any("ROUNDOVER" in k for k in b.files if k.startswith("BENCH_SIDE")), label    # cut inner face up
+        master = b.files[b.master_key]
+        assert list(part_boxes(master, "_ROUNDOVER")) == ["BENCH_TOP_ROUNDOVER"], (label, part_boxes(master, "_ROUNDOVER"))
+        for stem in ("BENCH_SIDE_LEFT", "BENCH_SIDE_RIGHT"):
+            pocket = re.search(r'<path d="([^"]+)"', b.files[f"{stem}_POCKETS.vS.svg"]).group(1)
+            assert "A " not in pocket, (label, stem)
+        notes = b.files["TABLE_ASSEMBLY_NOTES.vS.txt"]
+        assert "No dogbones" in notes and "ROUNDOVER BY HAND" in notes and "carry dogbones" not in notes, label
+
+        m = TM.build_table_model(cfg)
+        top, side = m.part("BENCH_TOP"), m.part("BENCH_SIDE_LEFT")
+        assert len(top.lofts) == cells + 1 and len(side.lofts) == (cells - 1) // 2, (label, len(top.lofts), len(side.lofts))
+        L, D, H, c, g = d['L'], d['D'], d['H'], d['cell'], d['gap']
+        # Where a dogbone would have cut past each socket's foot corner there is wood: in
+        # the top beside each of its sockets, in the side beside each of its own.
+        bone = 0.7 * d['r']
+        for i in range(1, cells):
+            y = -D / 2 + i * c
+            for part, x, z, even in ((top, -L / 2 + T + bone, H - T / 2, False), (side, -L / 2 + T / 4, H - T - bone, True)):     # clear of the rail pocket in the inner half
+                # The wood beside the socket: the finger's side of this cell boundary.
+                finger_side = y + (0.04 + g) * (1 if (i % 2 == 0) != even else -1)
+                assert part.contains(x, finger_side, z), (label, part.name, i)
+        # The corner edge is square along every finger: wood 0.004 in inside it, clear of the seams.
+        for i in range(cells):
+            y = -D / 2 + (i + 0.5) * c
+            part = top if i % 2 == 0 else side
+            assert part.contains(-L / 2 + 0.004, y, H - 0.004), (label, part.name, i)
+        # The seam is a valley: nothing 0.02 in below the top face on a seam line away from the corner edge.
+        for i in range(1, cells):
+            y = -D / 2 + i * c
+            assert not top.contains(-L / 2 + T / 2, y, H - 0.02) and not side.contains(-L / 2 + 0.02, y, H - T / 2), (label, i)
+    cfg, warnings = TB.table_config_from_form(style_form("waterfall", table_stock="5"))
+    assert any("joint roundover is left out" in w for w in warnings), warnings
+    b = TB.build_table(cfg, "S")
+    assert b.passed and not any("ROUNDOVER" in k for k in b.files), sorted(b.files)
+    print("  PASS [Table] the bench's corners have no dogbones: joint corners at 1/8 in, a ROUNDOVER loop "
+          "round each of the top's sockets, seams rounded and the corner edge square in the model")
 
 
 def test_table_styles_refuse_what_cannot_be_built():

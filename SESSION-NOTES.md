@@ -3,6 +3,25 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — BUILD WOOD VIEW: NO DOGBONES ON THE BENCH (v1.70)
+
+- Table Creator (v1.69) was built in another session and merged on GitHub as pull request 7; this
+  Mac's copy was still at v1.68 until it was fast-forwarded this day. That session gave every
+  inside corner of every table style a dogbone, the waterfall bench's finger joints included.
+- Joel, on a Wood view picture of the bench: "Oh no, why does it model do bones in when I
+  specifically use the 1/8 inch pilotless roundover in order to avoid dogbones?" The roundover is
+  how he avoids dogbones; a finger joint in this app never gets one.
+- v1.70: the bench's corners use the box's joint in the cut files and the model (details in
+  CLAUDE.md Current state). Calls made without asking, told to Joel: the sides stay inner face up
+  (their rail pocket is in that face), so the machine's ROUNDOVER loops are on the top only and the
+  sides' outer face is hand work; the rail pocket lost its dogbones and the back rail's four long
+  edges are rounded 1/8 in by hand instead.
+- Starting bench (44 x 14 x 18 in, 18 mm stock, 15 cells): pocket probe 20,000 points, 75 in the
+  side (the pocket's round floor corners), 19,638 in the rail, none in both.
+- Open: the four-leg, A-frame and pedestal styles still have dogbones at mortises, slots and
+  pockets. Replacing them means 1/8 in corners plus a hand roundover on each tenon's or slot's
+  mating edges; asked of Joel, not built.
+
 ## 2026-12-21 — BUILD WOOD VIEW: THE ROUNDOVER IN THE CUT FILES (v1.68)
 
 ### What was found before building

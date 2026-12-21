@@ -8,13 +8,18 @@ its length along x and its front at -y.
 As in the box's model, an inside corner the cut files leave square is rounded to the
 bit's radius here: a pocket's floor corners and the small corners where a dogbone meets
 its edges. Pockets are half the stock deep, as Carbide Create is set to cut them.
+
+The waterfall bench's corners are the box's joint and are built by the box's own
+`_rail`: no dogbones, every seam rounded over by ROUNDOVER_RADIUS on both parts, the
+corner edge square. Its back rail's four long edges are rounded over the same.
 """
 
-from box_model import Part, Model, Solid, sliced, clean_ring, rect_ring, circle_ring, ply_count
+from box_model import (Part, Model, Solid, sliced, clean_ring, rect_ring, circle_ring, ply_count,
+                       _rail, _finger_section, ACROSS, ROUNDOVER_RADIUS)
 from table_parts import (PEDESTAL, pedestal_dims, pedestal_panel, pedestal_pocket,
                          FOUR_LEG, A_FRAME, WATERFALL, TRESTLE_LAYERS, CLEAT_W_IN, RAIL_BACK_INSET_IN,
                          a_frame_dims, a_frame_panel, stretcher_outline, cleat_holes,
-                         waterfall_dims, waterfall_top_outline, waterfall_side_outline, waterfall_side_pocket,
+                         waterfall_dims, waterfall_top_points, waterfall_side_points, waterfall_side_pocket,
                          rect_outline, table_dims, top_outline, leg_outer_outline, leg_middle_outline,
                          leg_inner_outline, apron_outline, apron_pockets, brace_outline, brace_holes,
                          BRACE_HOLE_DIA_IN, BRACE_COUNTERBORE_DIA_IN)
@@ -118,23 +123,21 @@ def _waterfall_model(cfg):
     T, L, D, H, A, r = d['T'], d['L'], d['D'], d['H'], d['A'], d['r']
     parts = []
     down = _neg(Z)
-    top = _place("BENCH_TOP", T, 0, (-L / 2, D / 2, H), X, _neg(Y), down)
-    ring, _ = _flat(top, waterfall_top_outline(d))
-    sliced(top, ring, [], r)
+    # Each jointed part's z = 0 is its inside face, as a box rail's is.
+    top = Part("BENCH_TOP", T, 0, (-L / 2, -D / 2, H - T), X, Y, Z)
+    _rail(top, waterfall_top_points(d), T, L - T, [], r, clear_sockets=d['gap'] > 0)
     parts.append(top)
-    side = waterfall_side_outline(d)
-    for name, corner, ex, inward, from_back in (
-            ("BENCH_SIDE_LEFT", (-L / 2, D / 2, H), _neg(Y), X, True),
-            ("BENCH_SIDE_RIGHT", (L / 2, -D / 2, H), Y, _neg(X), False)):
-        part = _place(name, T, 1, corner, ex, down, inward)
-        x0, x1, y0, y1 = waterfall_side_pocket(d, from_back)
-        z = _face_z(part, True)
-        ring, cuts = _flat(part, side, half_cuts=[(rect_ring(x0, y0, x1 - x0, y1 - y0), *z)])
-        sliced(part, ring, cuts, r)
+    side = waterfall_side_points(d)
+    for name, origin, ey, outward, from_back in (
+            ("BENCH_SIDE_LEFT", (-L / 2 + T, D / 2, H), _neg(Y), _neg(X), True),
+            ("BENCH_SIDE_RIGHT", (L / 2 - T, -D / 2, H), Y, X, False)):
+        part = Part(name, T, 0, origin, down, ey, outward)
+        _rail(part, side, T, H, [], r, under=[(*waterfall_side_pocket(d, from_back), T / 2)])
         parts.append(part)
     rail = _place("BACK_RAIL", T, 0, (-L / 2 + T / 2, D / 2 - RAIL_BACK_INSET_IN - T, H - T), X, down, Y)
-    ring, _ = _flat(rail, rect_outline(d['rail_len'], A))
-    sliced(rail, ring, [], r)
+    rail.nominal = clean_ring(rect_outline(d['rail_len'], A).ring())
+    e = min(ROUNDOVER_RADIUS, T / 2, A / 2)
+    rail.solids.append(Solid([_finger_section(0.0, A, T, e, e, e, e)], 0.0, d['rail_len'], ACROSS))
     parts.append(rail)
     return Model(parts, T, ply_count(cfg['STOCK_MM']), L, H, D)
 

@@ -490,7 +490,7 @@ def _panel_plug(part, plug, window, radius, z0, z1):
         part.solids.append(Solid([rect_ring(px, py, pw, ph), hole], z0, z1))
 
 
-def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
+def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False, under=()):
     """A rail: its body between x = lo and x = hi, plus every finger beyond them.
 
     The outline's inside corners are rounded where a finger meets the body. Each finger
@@ -503,7 +503,12 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
     As cut, the rounded corner at a finger's root and the rounded corner of the socket
     that finger sits in both reach into the glue gap beside the finger, and meet there.
     `clear_sockets` (the top and bottom rails) stops this rail's root corners one radius
-    short of its inside face, which leaves that spot to the side rail."""
+    short of its inside face, which leaves that spot to the side rail.
+
+    `under` lists pockets in the inside face as (x0, y0, x1, y1, depth), all of one
+    depth. Unlike a cut in `cuts`, one may run out through an end of the body, under
+    the rounded strip there, and the strip keeps its roundover (the bench's sides,
+    whose rail pocket starts at the foot of the sockets)."""
     T = part.thickness
     ring = clean_ring(outline)
     part.nominal = ring
@@ -575,7 +580,30 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
     body = [((lo + back[lo]) if abs(p[0] - lo) < _EPS else (hi - back[hi]) if abs(p[0] - hi) < _EPS else p[0], p[1])
             for p in body]
 
-    sliced(part, clean_ring(body), cuts, radius)
+    body = clean_ring(body)
+    bx0, bx1 = min(p[0] for p in body), max(p[0] for p in body)
+    under_cuts, low_end, high_end = [], [], []
+    for ux0, uy0, ux1, uy1, depth in under:
+        if ux0 > bx0 + _EPS and ux1 < bx1 - _EPS:
+            under_cuts.append((rect_ring(ux0, uy0, ux1 - ux0, uy1 - uy0, hole=True), 0.0, depth, True))
+        elif ux0 <= bx0 + _EPS:
+            low_end.append((uy0, uy1, ux1))
+        else:
+            high_end.append((uy0, uy1, ux0))
+    if low_end or high_end:
+        # Below the pockets' depth the body has a notch where each runs out through an end.
+        notched = [(bx0, y_min), (bx1, y_min)]
+        for uy0, uy1, ux0 in sorted(high_end):
+            notched += [(bx1, uy0), (ux0, uy0), (ux0, uy1), (bx1, uy1)]
+        notched += [(bx1, y_max), (bx0, y_max)]
+        for uy0, uy1, ux1 in sorted(low_end, reverse=True):
+            notched += [(bx0, uy1), (ux1, uy1), (ux1, uy0), (bx0, uy0)]
+        depth = under[0][4]
+        sliced(part, None, cuts + under_cuts, radius,
+               steps=[(clean_ring(notched), 0.0, depth), (body, depth, T)])
+    else:
+        sliced(part, body, cuts + under_cuts, radius)
+    strip = []          # the pieces the rounded strip at each end is rebuilt from
     foot_at = {}        # the roundover across the foot of the gap beside each finger root
     for edge in (lo, hi):
         row = sorted((y0, y1, face) for _, _, y0, y1, e, _, face in shaped if e == edge)
@@ -615,7 +643,7 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
                                    [shape(tip_r * (1.0 - math.cos(a))) for a in turns], tip_r, shape))
         if back[edge] > 0:      # the finger's rounded face edges run back to where the body now ends
             a, b = (edge, edge + back[edge]) if edge == lo else (edge - back[edge], edge)
-            part.solids.append(Solid([_finger_section(y0, y1, T, 0.0, 0.0, face[0], face[1])], a, b, ACROSS))
+            strip.append(Solid([_finger_section(y0, y1, T, 0.0, 0.0, face[0], face[1])], a, b, ACROSS))
     for edge in (lo, hi):
         deep = back[edge]
         if deep <= 0:
@@ -630,13 +658,61 @@ def _rail(part, outline, lo, hi, cuts, radius, clear_sockets=False):
                 continue
             f = max(fa, fb)
             foot = _foot_section(a, b, edge, T, f)
-            part.solids.append(Solid([foot], ya, yb, ALONG))
+            strip.append(Solid([foot], ya, yb, ALONG))
             # Past each end of the gap the foot's curve runs on under the finger's own,
             # so the two meet in a miter at the socket's corner.
             if fa > _EPS:
-                part.solids.append(Solid([foot], ya - fa, ya, ALONG, overlaid=True))
+                strip.append(Solid([foot], ya - fa, ya, ALONG, overlaid=True))
             if fb > _EPS:
-                part.solids.append(Solid([foot], yb, yb + fb, ALONG, overlaid=True))
+                strip.append(Solid([foot], yb, yb + fb, ALONG, overlaid=True))
+    part.solids.extend(_less_pockets(strip, under))
+
+
+def _clip(ring, axis, bound, keep_above):
+    """The part of a convex ring where its coordinate `axis` is at least `bound`
+    (`keep_above`) or at most `bound`; empty when nothing is left."""
+    out = []
+    for i, p in enumerate(ring):
+        q = ring[(i + 1) % len(ring)]
+        dp, dq = p[axis] - bound, q[axis] - bound
+        if not keep_above:
+            dp, dq = -dp, -dq
+        if dp >= 0:
+            out.append(p)
+        if (dp > 0 > dq) or (dp < 0 < dq):
+            t = dp / (dp - dq)
+            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    out = clean_ring(out) if len(out) >= 3 else []
+    return out if len(out) >= 3 and abs(ring_area(out)) > 1e-9 else []
+
+
+def _less_pockets(solids, under):
+    """A rail's strip pieces with each pocket in the inside face taken out of them. A
+    pocket that reaches a piece is taken to cross it from end to end along the rail."""
+    for ux0, uy0, ux1, uy1, depth in under:
+        out = []
+        for s in solids:
+            ring = s.rings[0]
+            if s.axes is ACROSS:                # section (y, z), pushed along x
+                xa, xb, ya, yb = s.c0, s.c1, min(p[0] for p in ring), max(p[0] for p in ring)
+            else:                               # ALONG: profile (z, x), pushed along y
+                xa, xb, ya, yb = min(p[1] for p in ring), max(p[1] for p in ring), s.c0, s.c1
+            if ux1 <= xa + _EPS or ux0 >= xb - _EPS or uy1 <= ya + _EPS or uy0 >= yb - _EPS:
+                out.append(s)
+                continue
+            if s.axes is ACROSS:
+                middle = _clip(_clip(_clip(ring, 0, uy0, True), 0, uy1, False), 1, depth, True)
+                for piece in (_clip(ring, 0, uy0, False), middle, _clip(ring, 0, uy1, True)):
+                    if piece:
+                        out.append(Solid([piece], s.c0, s.c1, ACROSS, overlaid=s.overlaid))
+            else:
+                above = _clip(ring, 0, depth, True)
+                for c0, c1, piece in ((s.c0, min(s.c1, uy0), ring), (max(s.c0, uy0), min(s.c1, uy1), above),
+                                      (max(s.c0, uy1), s.c1, ring)):
+                    if c1 - c0 > _EPS and piece:
+                        out.append(Solid([piece], c0, c1, ALONG, overlaid=s.overlaid))
+        solids = out
+    return solids
 
 
 def _corner_sweep(part, corner, u, v, rr, f, T):

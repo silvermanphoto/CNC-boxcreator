@@ -24,7 +24,8 @@ The table, as Joel chose it on 2026-12-21 ("Four legs with aprons"):
 
 Every inside corner where two parts meet has a dogbone, so the round bit leaves no
 radius for the mating part's square corner to ride on. The dogbone's radius is the
-Router Bit's.
+Router Bit's. The waterfall bench's finger joints are the exception: they are the
+box's joint, cut and rounded over as Joel's rule for it says (see WATERFALL BENCH).
 
 The table stands on the floor at z = 0, centered on x = 0 (along its length) and y = 0
 (across its width, front at -y).
@@ -33,7 +34,8 @@ The table stands on the floor at z = 0, centered on x = 0 (along its length) and
 import math
 
 from box_parts import (f, create_svg_header, create_svg_footer, create_path, create_circle,
-                       COLOR_PERIMETER, COLOR_HOLES, COLOR_POCKETS, COLOR_WINDOW)
+                       COLOR_PERIMETER, COLOR_HOLES, COLOR_POCKETS, COLOR_WINDOW, COLOR_ROUNDOVER,
+                       ROUNDOVER_RADIUS, joint_cut_paths)
 from utils import MARGIN_INCHES
 
 # The styles Table Creator builds. Joel chose the first on 2026-12-21 and approved the
@@ -491,9 +493,20 @@ def _a_frame_parts(cfg, version):
 # ==============================================================================
 # The top and two sides of one stock, finger jointed at the two top corners like an
 # open box on its side, with a back rail under the top housed in a pocket in each
-# side's inner face. Length x, depth (the form's Width) y, height z. The top is drawn
-# with x along it and y from the back; a side with x from the back (left side) or the
-# front (right side), y down from its top edge. Socket corners carry dogbones.
+# side's inner face. Length x, depth (the form's Width) y, height z.
+#
+# The corners are the box's joint and follow Joel's rule for it (2026-12-20): no
+# dogbones. Every joint corner is cut at ROUNDOVER_RADIUS, both parts are rounded over
+# by that radius along every seam that runs from the corner edge, and the corner edge
+# itself stays square. The top is cut show face up, so its file carries the ROUNDOVER
+# loops a roundover bit with no pilot follows, as a box rail's does. The sides are cut
+# inner face up, because the rail pocket is in that face, so their outer face is rounded
+# over by hand. The rail pocket has no dogbones either: the rail's four long edges are
+# rounded over by hand and seat in the pocket's round corners.
+#
+# The top is drawn with x along its length and y across the depth. A side is drawn as a
+# box rail is, its fingers at the left: x down from its top edge, y across the depth
+# from the back (left side) or the front (right side).
 
 RAIL_BACK_INSET_IN = 1.0        # the back rail's outer face, in from the back edge
 
@@ -522,61 +535,59 @@ def _finger_spans(d, keep_even):
     return spans
 
 
-def _finger_edge(d, keep_even, at_tip, at_root, along):
-    """The points of one finger-jointed edge, from depth 0 to depth D: `along(t, h)`
-    places a point at depth t and height h (at_tip for a finger, at_root for a socket).
-    Socket corners get dogbones."""
+def _finger_edge(d, keep_even, at_tip, at_root):
+    """One finger-jointed edge from depth 0 to depth D, as (height, depth) points:
+    `at_tip` along each finger the part keeps, `at_root` along each socket. Square
+    corners: the cut outline's rounding is joint_cut_paths' work."""
     pts = []
-    spans = _finger_spans(d, keep_even)
-    D, r = d['D'], d['r']
     t = 0.0
-    edges = []
-    for a, b in spans:
+    for a, b in _finger_spans(d, keep_even):
         if a > t + 1e-9:
-            edges.append(('socket', t, a))
-        edges.append(('finger', a, b))
+            pts += [(at_root, t), (at_root, a)]
+        pts += [(at_tip, a), (at_tip, b)]
         t = b
-    if t < D - 1e-9:
-        edges.append(('socket', t, D))
-    for kind, a, b in edges:
-        h = at_tip if kind == 'finger' else at_root
-        bone = 'dogbone' if kind == 'socket' else None
-        first = bone if a > 1e-9 else None
-        last = bone if b < D - 1e-9 else None
-        pts.append((along(a, h), first))
-        pts.append((along(b, h), last))
+    if t < d['D'] - 1e-9:
+        pts += [(at_root, t), (at_root, d['D'])]
     return pts
 
 
-def waterfall_top_outline(d):
-    """The top: fingers on the even cells at both ends."""
-    L, T, D, r = d['L'], d['T'], d['D'], d['r']
-    o = Outline()
-    for (x, y), kind in _finger_edge(d, True, 0.0, T, lambda t, h: (h, t)):          # left end, back to front
-        o.add(x, y, kind, r)
-    for (x, y), kind in reversed(_finger_edge(d, True, L, L - T, lambda t, h: (h, t))):   # right end, front to back
-        o.add(x, y, kind, r)
-    return o
+def waterfall_top_points(d):
+    """The top's nominal outline: fingers on the even cells at both ends."""
+    L, T = d['L'], d['T']
+    return _finger_edge(d, True, 0.0, T) + _finger_edge(d, True, L, L - T)[::-1]
 
 
-def waterfall_side_outline(d):
-    """A side: fingers on the odd cells along its top edge (y = 0), its foot at y = H."""
-    H, T, D, r = d['H'], d['T'], d['D'], d['r']
-    o = Outline()
-    for (x, y), kind in _finger_edge(d, False, 0.0, T, lambda t, h: (t, h)):
-        o.add(x, y, kind, r)
-    return o.add(D, H).add(0.0, H)
+def waterfall_side_points(d):
+    """A side's nominal outline, drawn as a box rail is: fingers on the odd cells at
+    its top edge (x = 0), its foot at x = H."""
+    return _finger_edge(d, False, 0.0, d['T']) + [(d['H'], d['D']), (d['H'], 0.0)]
+
+
+def _path_d(points, dx=0.0, dy=0.0):
+    return " ".join(f"{'L' if i else 'M'} {f(x + dx)} {f(y + dy)}" for i, (x, y) in enumerate(points)) + " Z"
 
 
 def waterfall_side_pocket(d, from_back):
-    """The back rail's housing in a side's inner face: (x0, x1, y0, y1) in the side's
-    drawing, with the Glue Gap round the rail."""
+    """The back rail's housing in a side's inner face: (x0, y0, x1, y1) in the side's
+    drawing, from the foot of the sockets down, with the Glue Gap round the rail."""
     T, g, A, D = d['T'], d['gap'], d['A'], d['D']
-    x0 = RAIL_BACK_INSET_IN - g / 2
-    x1 = RAIL_BACK_INSET_IN + T + g / 2
+    y0 = RAIL_BACK_INSET_IN - g / 2
+    y1 = RAIL_BACK_INSET_IN + T + g / 2
     if not from_back:
-        x0, x1 = D - x1, D - x0
-    return x0, x1, T, T + A + g
+        y0, y1 = D - y1, D - y0
+    return T, y0, T + A + g, y1
+
+
+def waterfall_roundover_problem(d):
+    """Why the machine cannot cut the joint roundover on the bench's top, as one
+    sentence; None when it can. The same limits as the box's joint_roundover_problem."""
+    need = 2 * ROUNDOVER_RADIUS
+    if d['T'] < need - 1e-9:
+        return f"the stock is {d['T']:.3f} in thick and the roundover needs {need:g} in"
+    finger = d['cell'] - d['gap']
+    if finger < need - 1e-9:
+        return f"each finger is {finger:.3f} in wide and the roundover bit needs {need:g} in"
+    return None
 
 
 def waterfall_problem(d):
@@ -594,16 +605,17 @@ def waterfall_problem(d):
 def _waterfall_parts(cfg, version):
     d = waterfall_dims(cfg)
     m = MARGIN_INCHES
+    T = d['T']
     out = _Collector(version)
-    out.add("BENCH_TOP", d['L'], d['D'], 1, waterfall_top_outline(d).svg_d(m, m))
-    side = waterfall_side_outline(d)
+    top_d, loops = joint_cut_paths(_path_d(waterfall_top_points(d), m, m), T,
+                                   waterfall_roundover_problem(d) is None)
+    out.add("BENCH_TOP", d['L'], d['D'], 1, top_d,
+            [("ROUNDOVER", [create_path(loop, COLOR_ROUNDOVER) for loop in loops])] if loops else [])
+    side_d, _ = joint_cut_paths(_path_d(waterfall_side_points(d), m, m), T, False)
     for stem, from_back in (("BENCH_SIDE_LEFT", True), ("BENCH_SIDE_RIGHT", False)):
-        x0, x1, y0, y1 = waterfall_side_pocket(d, from_back)
-        r = d['r']
-        pocket = (Outline().add(x0, y0, 'dogbone', r).add(x1, y0, 'dogbone', r)
-                  .add(x1, y1, 'dogbone', r).add(x0, y1, 'dogbone', r))
-        out.add(stem, d['D'], d['H'], 1, side.svg_d(m, m),
-                [("POCKETS", [create_path(pocket.svg_d(m, m), COLOR_POCKETS)])])
+        x0, y0, x1, y1 = waterfall_side_pocket(d, from_back)
+        pocket = f"M {f(x0 + m)} {f(y0 + m)} H {f(x1 + m)} V {f(y1 + m)} H {f(x0 + m)} Z"
+        out.add(stem, d['H'], d['D'], 1, side_d, [("POCKETS", [create_path(pocket, COLOR_POCKETS)])])
     out.add("BACK_RAIL", d['rail_len'], d['A'], 1, rect_outline(d['rail_len'], d['A']).svg_d(m, m))
     return out.files, out.parts, d
 

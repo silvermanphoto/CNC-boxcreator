@@ -18,7 +18,7 @@ from table_parts import (generate_table_parts, table_dims, brace_problem, LEG_LA
                          TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN, STYLES, STYLE_NAMES,
                          FOUR_LEG, A_FRAME, WATERFALL, STRETCHER_SHOULDER_IN, TRESTLE_LAYERS,
                          TRESTLE_TENON_PROUD_IN, a_frame_dims, a_frame_problem, waterfall_dims,
-                         waterfall_problem, RAIL_BACK_INSET_IN, PEDESTAL, pedestal_dims,
+                         waterfall_problem, waterfall_roundover_problem, RAIL_BACK_INSET_IN, PEDESTAL, pedestal_dims,
                          pedestal_problem)
 
 # The table form's fields: name -> starting value, as box_build.FORM_DEFAULTS. Every
@@ -242,6 +242,10 @@ def _waterfall_checks(cfg, warnings):
     if problem:
         raise InputError(f"The bench cannot be built: {problem}.")
     _finger_checks(cfg, warnings, d)
+    problem = waterfall_roundover_problem(d)
+    if problem:
+        warnings.append(f"The joint roundover is left out of the top's cut file: {problem}. "
+                        f"The joints are cut square, to be rounded by hand.")
     return cfg, warnings
 
 
@@ -292,7 +296,8 @@ def _waterfall_notes(cfg, d, version, sheets_report):
     lines = _head(cfg, d, version, "WATERFALL BENCH") + [
         "CUT LIST",
         f"  1  BENCH_TOP          {d['L']:.3f} x {d['D']:.3f} in, fingers at both ends",
-        f"  1  BENCH_SIDE_LEFT    {d['D']:.3f} x {d['H']:.3f} in, fingers along the top, rail pocket near the back",
+        f"  1  BENCH_SIDE_LEFT    {d['H']:.3f} x {d['D']:.3f} in, drawn on its side: fingers at the left, "
+        f"rail pocket below them",
         f"  1  BENCH_SIDE_RIGHT   the same, its rail pocket mirrored",
         f"  1  BACK_RAIL          {d['rail_len']:.3f} x {d['A']:.3f} in",
         f"  The corners have {d['cells']} fingers of {d['cell']:.3f} in across the depth.",
@@ -300,10 +305,19 @@ def _waterfall_notes(cfg, d, version, sheets_report):
         "TOOLPATHS (the master layout's data-names)",
         "  OUTSIDE CUTS  every outline, through the stock, with tabs",
         "  RABBET        each side's rail pocket, half the stock deep",
-        "  Socket corners carry dogbones for the Router Bit.",
+        *(["  ROUNDOVER     the top's joints: Contour, No Offset, 0.125 in deep, with a 1/8 in radius",
+           "                roundover bit that has no pilot"] if waterfall_roundover_problem(d) is None else []),
+        "  No dogbones. Every joint corner is cut at 1/8 in radius and the edges that seat in",
+        "  those corners are rounded over 1/8 in.",
         "",
         "FACE UP ON THE MACHINE",
         "  Sides: inner face up (the rail pocket is on it). Top: its show face up.",
+        "",
+        "ROUNDOVER BY HAND (1/8 in radius, piloted bit in a trim router)",
+        "  1. Each side's outer face, round each socket: down one finger, across the foot, up the next.",
+        "  2. Top and sides: the three edges under each finger (its two long edges and its end's",
+        "     edge, on the inside face). Leave the edge at the bench's corner square.",
+        "  3. The back rail's four long edges, so its ends seat in the pockets' round corners.",
         "",
         "GLUE-UP",
         "  1. The back rail into both sides' pockets, then the top's fingers into the sides' sockets.",
