@@ -427,12 +427,16 @@ class BoxCreatorApp(tk.Tk):
         open_frame.pack(fill=tk.X, pady=(5, 15))
         tk.Checkbutton(open_frame, text="Leave Out the Front Panel (open tray)", variable=self.vars['open_front_enabled'],
                        bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0,5))
+        tk.Checkbutton(open_frame, text="Leave Out the Top Rail (open top)", variable=self.vars['open_top_enabled'],
+                       bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=1, column=0, columnspan=4, sticky="w", pady=(0,5))
 
-        # The window and the hinged lid belong to the front panel: an open box greys them
-        # out. Shrink Lid Fit (row 3) stays, as it sets the back panel's step too.
-        self.front_panel_widgets = [w for w in win_frame.grid_slaves() if int(w.grid_info()['row']) < 3]
-        self.front_panel_widgets += lid_frame.winfo_children() + side_row.winfo_children()
-        self.vars['open_front_enabled'].trace_add('write', self._sync_front_panel_fields)
+        # The window and the hinged lid belong to the front panel: an open front greys
+        # them out. Shrink Lid Fit (row 3) stays, as it sets the back panel's step too. A
+        # hinged lid also needs a top rail to close against, so an open top greys it out.
+        self.window_widgets = [w for w in win_frame.grid_slaves() if int(w.grid_info()['row']) < 3]
+        self.hinged_lid_widgets = lid_frame.winfo_children() + side_row.winfo_children()
+        for key in ('open_front_enabled', 'open_top_enabled'):
+            self.vars[key].trace_add('write', self._sync_front_panel_fields)
         self._sync_front_panel_fields()
 
 
@@ -560,13 +564,16 @@ class BoxCreatorApp(tk.Tk):
 
 
     def _sync_front_panel_fields(self, *args):
-        """Grey out the window's and the hinged lid's fields while the box has no front panel."""
-        state = tk.DISABLED if self.vars['open_front_enabled'].get() else tk.NORMAL
-        for widget in self.front_panel_widgets:
-            try:
-                widget.configure(state=state)
-            except tk.TclError:
-                pass   # a widget with no state, such as a frame
+        """Grey out the fields an open box does not read: the window's while it has no
+        front panel, the hinged lid's while it has no front panel or no top rail."""
+        no_front = self.vars['open_front_enabled'].get()
+        no_top = self.vars['open_top_enabled'].get()
+        for widgets, off in ((self.window_widgets, no_front), (self.hinged_lid_widgets, no_front or no_top)):
+            for widget in widgets:
+                try:
+                    widget.configure(state=tk.DISABLED if off else tk.NORMAL)
+                except tk.TclError:
+                    pass   # a widget with no state, such as a frame
 
     def make_section_header(self, parent, text):
         """Create a colored section header."""

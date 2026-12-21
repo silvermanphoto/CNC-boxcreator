@@ -134,6 +134,8 @@ def run_test():
     print("--- Open box ---")
     test_open_front_cut()
     test_open_front_in_the_model()
+    test_open_top_cut()
+    test_open_top_in_the_model()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -1721,6 +1723,118 @@ def test_open_front_in_the_model():
     assert abs(lo - (-D / 2)) < 1e-6, f"the box's front is at {lo}, expected the rails' front edges at {-D / 2}"
     assert not any(p.contains(0.0, y, 0.0) for p in open_.parts for y in (-D / 2 - T / 4, -D / 2 + 0.01)), "wood in front of the box"
     print("  PASS [Open] in the model the box is the closed box less its front panel, open at the rails' front edges")
+
+
+def test_open_top_cut():
+    """Switched off, no file changes. Switched on, the top rail's files and its TOP part
+    are gone; the side rails end straight at the top, with no sockets and no roundover
+    loops there; the front and back panels' rims are one closed U open at the top, their
+    plugs flush with the top edge; the bottom rail is cut as before; the layout check
+    passes; and the Blender scripts take the top rail away. The hinged lid is not read."""
+    from sheet_layout import path_points
+    import box_parts as P
+    base = dict(width="24", height="16", depth="4", window_w="20", window_h="12", hatch_raise="0.5")
+    off_cfg, off_warnings = C.config_from_form(form(**base))
+    assert off_cfg['OPEN_TOP'] is False
+    off = C.build_all(off_cfg, "TEST", off_warnings)
+    older = {k: v for k, v in form(**base).items() if k not in ('open_front_enabled', 'open_top_enabled')}
+    assert C.build_all(C.config_from_form(older)[0], "TEST").files == off.files, "a settings file without the switch changed a file"
+
+    on_cfg, warnings = C.config_from_form(form(open_top_enabled=True, hinged_lid_enabled=True, lid_gap="0", **base))
+    assert on_cfg['OPEN_TOP'] and not on_cfg['HINGED_LID'] and not warnings, warnings
+    on = C.build_all(on_cfg, "TEST", warnings)
+    assert on.passed, on.report
+    assert not any("TOP_RAIL" in name for name in on.files), [n for n in on.files if "TOP_RAIL" in n]
+    master = on.files[on.master_key]
+    assert 'id="TOP"' not in master and 'id="LEFT"' in master and 'id="BOTTOM"' in master
+    for name, text in off.files.items():
+        if name.startswith(("BOTTOM_RAIL", "CLEAT", "BACK_PANEL_PERIMETER", "BACK_PANEL_HOLES", "BACK_PANEL_HATCH",
+                            "FRONT_BEZEL_PERIMETER", "FRONT_BEZEL_WINDOW", "HATCH_LID")):
+            assert on.files[name] == text, f"{name} changed"
+
+    T = on_cfg['STOCK_THICKNESS'] / 25.4
+    H = on_cfg['TOTAL_HEIGHT'] / 25.4
+    cells, _ = P.compute_finger_layout(on_cfg['BOX_DEPTH'], on_cfg['TARGET_FINGER_WIDTH'])
+    for rail in ("LEFT_RAIL", "RIGHT_RAIL"):
+        cut_d, = re.findall(r'<path d="([^"]*)"', on.files[f"{rail}_PERIMETER.vTEST.svg"])
+        pts = path_points(cut_d)
+        top_x = max(p[0] for p in pts)
+        assert abs(top_x - min(p[0] for p in pts) - H) < 1e-3, f"{rail} is not the box's full height"
+        assert len([p for p in pts if p[0] > top_x - T - 1e-4]) == 2, f"{rail}: the top end is not one straight edge"
+        loops = re.findall(r'<path d="([^"]*)"', on.files[f"{rail}_ROUNDOVER.vTEST.svg"])
+        assert len(loops) == (cells + 1) // 2, f"{rail}: {len(loops)} roundover loops, expected the bottom end's {(cells + 1) // 2}"
+        assert all(max(p[0] for p in path_points(d)) < top_x - H / 2 for d in loops), f"{rail}: a roundover loop at the top"
+        assert on.files[f"{rail}_PERIMETER.vTEST.svg"] != off.files[f"{rail}_PERIMETER.vTEST.svg"]
+
+    for panel, rim in (("BACK_PANEL", on_cfg['BACK_RIM_WIDTH_IN']), ("FRONT_BEZEL", on_cfg['FRONT_RIM_WIDTH_IN'])):
+        svg = on.files[f"{panel}_RABBETS.vTEST.svg"]
+        assert "<rect" not in svg, f"{panel}: the rim should be one path"
+        u, = re.findall(r'<path d="([^"]*)"', svg)
+        assert u.count("M ") == 1 and u.rstrip().endswith("Z"), f"{panel}: the rim is not one closed path"
+        pts = path_points(u)
+        x0, y0 = min(p[0] for p in pts), min(p[1] for p in pts)
+        x1, y1 = max(p[0] for p in pts), max(p[1] for p in pts)
+        inner = sorted({round(p[0] - x0, 4) for p in pts})
+        assert inner == [0.0, round(rim, 4), round(x1 - x0 - rim, 4), round(x1 - x0, 4)], f"{panel}: rim edges at {inner}"
+        assert sorted({round(p[1] - y0, 4) for p in pts}) == [0.0, round(y1 - y0 - rim, 4), round(y1 - y0, 4)], \
+            f"{panel}: the plug does not run to the top edge"
+        assert len(re.findall(rf'id="{panel.split("_")[0]}_RABBET" data-name="RABBET"', master)) == 1, f"{panel}: no RABBET path"
+
+    for script in ("OPEN_ME_IN_BLENDER.vTEST.py", "OPEN_ME_IN_TRIVISION_vTEST.py"):
+        assert "parts.pop('TOP')" in on.files[script] and "parts.pop('TOP')" not in off.files[script], script
+        compile(on.files[script], script, "exec")
+
+    # With the front left out as well, the box is a bin open at the top and the front.
+    both_cfg, warnings = C.config_from_form(form(open_top_enabled=True, open_front_enabled=True, **base))
+    both = C.build_all(both_cfg, "TEST", warnings)
+    assert both.passed and not warnings, (both.report, warnings)
+    assert not any(n.startswith(("TOP_RAIL", "FRONT_BEZEL")) for n in both.files)
+
+    # The rear access panel may come closer to an open top edge: only the solid-wood margin counts there.
+    L = P.rear_hatch_layout_in(on_cfg)
+    room = H - (L['shelf_bottom'] + L['shelf_h'])
+    for raise_in, ok in ((room - P.REAR_HATCH_EDGE_CLEAR_IN - 0.01, True), (room - P.REAR_HATCH_EDGE_CLEAR_IN + 0.01, False)):
+        raised = dict(base, hatch_raise=f"{0.5 + raise_in:.4f}", cleats_enabled=False)
+        cfg, warnings = C.config_from_form(form(open_top_enabled=True, **raised))
+        told = [w for w in warnings if "open top edge" in w]
+        assert cfg['HATCH_ENABLED'] == ok and bool(told) != ok, (raise_in, warnings)
+        if ok:   # with a top rail, the rim along the top edge needs that room as well
+            cfg, warnings = C.config_from_form(form(**raised))
+            assert not cfg['HATCH_ENABLED'] and any("edge rebate at the top" in w for w in warnings), warnings
+    print("  PASS [Open] open top: no top rail, the side rails end straight with no sockets or loops there, both "
+          "panels' rims are one U with the plug flush to the top, the rest is cut as before")
+
+
+def test_open_top_in_the_model():
+    """The Wood view's model of an open-topped box has no top rail; the side rails run
+    solid to the top; the back and front panels' plugs reach the top edge; and no two
+    parts share any wood near the top."""
+    base = dict(width="24", height="16", depth="4", window_w="20", window_h="12", motor_enabled=False)
+    cfg, _ = C.config_from_form(form(open_top_enabled=True, **base))
+    model = C.build_model(cfg)
+    names = [p.name for p in model.parts]
+    assert "TOP_RAIL" not in names and "LEFT_RAIL" in names and "FRONT_BEZEL" in names, names
+    W, H, D, T = (cfg[k] / 25.4 for k in ('TOTAL_WIDTH', 'TOTAL_HEIGHT', 'BOX_DEPTH', 'STOCK_THICKNESS'))
+    assert abs(max(p.bounds()[1][2] for p in model.parts) - H / 2) < 1e-6
+    z = H / 2 - 0.02
+    for y in (-D / 2 + 0.05, 0.0, D / 2 - 0.05):        # across the depth, the side rails' tops are wood
+        for name, x in (("LEFT_RAIL", -W / 2 + T / 2), ("RIGHT_RAIL", W / 2 - T / 2)):
+            assert model.part(name).contains(x, y, z), f"{name} has no wood at its top, depth {y:.2f}"
+    assert model.part("BACK_PANEL").contains(0.0, D / 2 - T / 4, z), "the back panel's plug does not reach the top"
+    assert model.part("FRONT_BEZEL").contains(0.0, -D / 2 + T / 4, z), "the front panel's plug does not reach the top"
+    assert not any(p.contains(0.0, 0.0, z) for p in model.parts), "wood across the open top"
+    clash, n = [], 0
+    for i in range(41):
+        for j in range(17):
+            for k in range(5):
+                pt = (-W / 2 + W * (i + 0.5) / 41, -D / 2 - T / 2 + (D + T) * (j + 0.5) / 17, H / 2 - T * 1.5 * (k + 0.5) / 5)
+                inside = [p.name for p in model.parts if p.contains(*pt)]
+                n += bool(inside)
+                if len(inside) > 1:
+                    clash.append(inside)
+    assert n > 300 and not clash, f"parts share wood near the top: {clash[:5]}"
+    print("  PASS [Open] open top in the model: no top rail, side rails solid to the top, both plugs reach the top "
+          "edge, and no two parts overlap there")
 
 
 if __name__ == "__main__":

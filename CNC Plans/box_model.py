@@ -848,6 +848,8 @@ def _build(cfg):
             ("BOTTOM_RAIL", True, True, (-W / 2.0 + T, -D / 2.0, -H / 2.0 + T), (1, 0, 0), (0, 0, -1)),
             ("LEFT_RAIL", False, False, (-W / 2.0 + T, -D / 2.0, -H / 2.0), (0, 0, 1), (-1, 0, 0)),
             ("RIGHT_RAIL", False, False, (W / 2.0 - T, -D / 2.0, -H / 2.0), (0, 0, 1), (1, 0, 0))):
+        if name == "TOP_RAIL" and cfg.get('OPEN_TOP'):
+            continue   # an open-topped box has no top rail
         files, path_d = generate_rail_parts(name, horizontal, motor, V)
         m = MARGIN_INCHES   # the rail's body starts here in its file; fingers reach past it
         outline = _shift(path_points(path_d), m, m)
@@ -869,7 +871,8 @@ def _build(cfg):
             # corners run the stock's full thickness and the box's inside corner is whole.
             _rail(rail, outline, 0.0, W - 2 * T, cuts, radius, clear_sockets=cfg['FIT_TOLERANCE'] > 0)
         else:
-            _rail(rail, outline, T, H - T, cuts, radius)
+            # An open top's side rails run plain to their top end: their body reaches it.
+            _rail(rail, outline, T, H if cfg.get('OPEN_TOP') else H - T, cuts, radius)
         parts.append(rail)
 
         lid_svg = _file(files, name + "_HATCH_LID")

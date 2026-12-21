@@ -547,6 +547,23 @@ def generate_combined_visualization(version, paths):
     
     return "\n".join(lines)
 
+def panel_rim(ax, ay, width_in, height_in, rim_width):
+    """A front or back panel's stepped rim: the shapes of its RABBETS file and the plug
+    left standing inside it, as (elements, (x, y, w, h)). The rim is pocketed to half the
+    stock so the plug drops inside the rails. An open-topped box has no top rail for the
+    rim to sit on, so there the plug runs out to the panel's top edge and the rim is one
+    closed U-shaped path; otherwise it is the two rectangles it has always been."""
+    top = 0.0 if CONFIG.get('OPEN_TOP') else rim_width
+    plug = (ax + rim_width, ay + top, width_in - 2 * rim_width, height_in - rim_width - top)
+    if top == rim_width:
+        return [create_rect(ax, ay, width_in, height_in, COLOR_RABBETS), create_rect(*plug, COLOR_RABBETS)], plug
+    px, py, pw, ph = plug
+    u = (f"M {f(ax)} {f(ay)} L {f(ax)} {f(ay + height_in)} L {f(ax + width_in)} {f(ay + height_in)} "
+         f"L {f(ax + width_in)} {f(ay)} L {f(px + pw)} {f(ay)} L {f(px + pw)} {f(py + ph)} "
+         f"L {f(px)} {f(py + ph)} L {f(px)} {f(ay)} Z")
+    return [create_path(u, COLOR_RABBETS)], plug
+
+
 def generate_front_bezel_parts(version):
     """Generate FRONT_BEZEL SVGs (PERIMETER, WINDOW, RABBETS)."""
     # Outer Dimensions = Total Box Width/Height (covers outer extent)
@@ -564,9 +581,6 @@ def generate_front_bezel_parts(version):
 
     # Check for validity
     if rim_width < 0: rim_width = 0
-    
-    inner_w = width_in - (2 * rim_width)
-    inner_h = height_in - (2 * rim_width)
     
     canvas_w = width_in + (2 * MARGIN_INCHES)
     canvas_h = height_in + (2 * MARGIN_INCHES)
@@ -618,13 +632,9 @@ def generate_front_bezel_parts(version):
     rabbets_elements = []
     rabbets_elements.append(create_svg_header(canvas_w, canvas_h, f"FRONT_BEZEL_RABBETS"))
     
-    # 1. Outer Rect (Perimeter)
-    rabbets_elements.append(create_rect(ax, ay, width_in, height_in, COLOR_RABBETS))
-    
-    # 2. Inner Rect (Plug)
-    rab_x = ax + rim_width
-    rab_y = ay + rim_width
-    rabbets_elements.append(create_rect(rab_x, rab_y, inner_w, inner_h, COLOR_RABBETS))
+    # The outer rectangle (perimeter) and the inner one (plug); one U at an open top.
+    rim_elements, (rab_x, rab_y, inner_w, inner_h) = panel_rim(ax, ay, width_in, height_in, rim_width)
+    rabbets_elements.extend(rim_elements)
     
     rabbets_elements.append(create_svg_footer())
     files[f"FRONT_BEZEL_RABBETS.v{version}.svg"] = "\n".join(rabbets_elements)
@@ -772,8 +782,13 @@ def validate_rear_hatch(cfg):
     height_in = convert_to_inches(cfg['TOTAL_HEIGHT'])
     rim = back_rim_width_in(cfg)
     need = rim + REAR_HATCH_EDGE_CLEAR_IN
+    # An open-topped box's back panel has no rim along its top edge (panel_rim).
+    top_rim = 0.0 if cfg.get('OPEN_TOP') else rim
 
-    def near(dist, where):
+    def near(dist, where, rim=rim):
+        if rim <= 0:
+            return (f'its lip comes within {dist:.3f}" of the back panel\'s open top edge; it needs '
+                    f'{REAR_HATCH_EDGE_CLEAR_IN}" of solid wood there')
         gap = dist - rim
         if gap < 0:
             return (f'its lip runs {-gap:.3f}" into the back panel\'s {rim:.3f}" edge rebate at the {where}, '
@@ -791,8 +806,9 @@ def validate_rear_hatch(cfg):
         problems.append(near(L['shelf_bottom'], 'bottom') +
                         f'. Set Raise Panel to at least {math.ceil(round(min_raise * 1000, 6)) / 1000:.3f}".')
     top = height_in - (L['shelf_bottom'] + L['shelf_h'])
-    if top < need - 1e-9:
-        problems.append(near(top, 'top') + f'. Lower Raise Panel by {need - top:.3f}" or reduce Height %.')
+    need_top = top_rim + REAR_HATCH_EDGE_CLEAR_IN
+    if top < need_top - 1e-9:
+        problems.append(near(top, 'top', top_rim) + f'. Lower Raise Panel by {need_top - top:.3f}" or reduce Height %.')
     if cfg.get('CLEATS_ENABLED', True):
         row = height_in * 2.0 / 3.0            # the cleat screw holes, from the bottom edge
         reach = BACK_PANEL_CLEAT_HOLE_R_IN + REAR_HATCH_EDGE_CLEAR_IN
@@ -817,7 +833,10 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
     else:
         rail_w_in = convert_to_inches(CONFIG['TOTAL_HEIGHT'])
         rail_h_in = convert_to_inches(CONFIG['BOX_DEPTH'])
-        finger_config = {'top': None, 'right': 'sockets', 'bottom': None, 'left': 'sockets'}
+        # The right end is the box's top. An open-topped box has no top rail, so there
+        # the side rails end straight, with no sockets.
+        finger_config = {'top': None, 'right': None if CONFIG.get('OPEN_TOP') else 'sockets',
+                         'bottom': None, 'left': 'sockets'}
         
         feature_start_x = 0
         feature_width = rail_w_in
@@ -1047,8 +1066,6 @@ def generate_back_panel_parts(version):
     
     # Back Panel Rabbet (Perimeter Plug) logic; shared with the rear-hatch check (CNC-10).
     rim_width = back_rim_width_in(CONFIG)
-    inner_w = width_in - (2 * rim_width)
-    inner_h = height_in - (2 * rim_width)
     
     canvas_w = width_in + (2 * MARGIN_INCHES)
     canvas_h = height_in + (2 * MARGIN_INCHES)
@@ -1068,12 +1085,9 @@ def generate_back_panel_parts(version):
     # RABBETS (Stepped Plug for Main Panel)
     rabbets_elements = []
     rabbets_elements.append(create_svg_header(canvas_w, canvas_h, f"BACK_PANEL_RABBETS"))
-    # Outer
-    rabbets_elements.append(create_rect(ax, ay, width_in, height_in, COLOR_RABBETS))
-    # Inner
-    rab_x = ax + rim_width
-    rab_y = ay + rim_width
-    rabbets_elements.append(create_rect(rab_x, rab_y, inner_w, inner_h, COLOR_RABBETS))
+    # Outer and inner (plug) rectangles; one U at an open top.
+    rim_elements, (rab_x, rab_y, inner_w, inner_h) = panel_rim(ax, ay, width_in, height_in, rim_width)
+    rabbets_elements.extend(rim_elements)
     rabbets_elements.append(create_svg_footer())
     files[f"BACK_PANEL_RABBETS.v{version}.svg"] = "\n".join(rabbets_elements)
     
