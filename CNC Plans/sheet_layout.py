@@ -232,7 +232,8 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     # by the overhang so the leftmost finger tip sits at the cell's edge.
     overhang = stock_thk
     w_topbot = (total_w - (2 * stock_thk)) + (2 * overhang)
-    parts_to_pack.append(_part("TOP", f_top, w_topbot, box_d, x_shift=overhang))
+    if f_top:   # an open-topped box has no top rail
+        parts_to_pack.append(_part("TOP", f_top, w_topbot, box_d, x_shift=overhang))
     parts_to_pack.append(_part("BOTTOM", f_bot_cut, w_topbot, box_d, x_shift=overhang))
     parts_to_pack.append(_part("LEFT", f_left, total_h, box_d))
     parts_to_pack.append(_part("RIGHT", f_right, total_h, box_d))

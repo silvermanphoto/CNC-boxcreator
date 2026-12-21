@@ -29,7 +29,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.69"
+APP_VERSION = "1.70"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -60,6 +60,7 @@ FORM_DEFAULTS = {
     'lid_gap': "0.0625", 'lid_gap_unit': "in",    # clearance each side of a hinged lid's plug
     'hinge_side': "top",                          # the front panel's edge that carries the hinge
     'open_front_enabled': False,                  # no front panel: an open tray, drawer or shelf
+    'open_top_enabled': False,                    # no top rail: an open-topped bin or cubby
 }
 
 # What each field is called in the window, for messages about it.
@@ -189,9 +190,14 @@ def config_from_form(values):
     # shelf. The rails' front edges are already straight, so no other part changes; the
     # window and the hinged lid belong to the front panel and are not read.
     cfg['OPEN_FRONT'] = bool(values.get('open_front_enabled', False))
+    # An open top: the top rail is left out, so the box is an open-topped bin or cubby.
+    # The side rails end straight at the top, and the front and back panels' plugs run
+    # out to their top edges, as there is no rail there for a rim to sit on. A hinged lid
+    # needs a rail on every side to close against, so it is not read.
+    cfg['OPEN_TOP'] = bool(values.get('open_top_enabled', False))
     # A hinged lid: the front panel is left unglued, and its plug is cut smaller by the
     # Lid Gap on every side so it swings in and out of the rails freely.
-    cfg['HINGED_LID'] = bool(values['hinged_lid_enabled']) and not cfg['OPEN_FRONT']
+    cfg['HINGED_LID'] = bool(values['hinged_lid_enabled']) and not cfg['OPEN_FRONT'] and not cfg['OPEN_TOP']
     lid_gap_in = 0.0
     if cfg['HINGED_LID']:
         lid_gap_in = convert_to_inches(_to_mm(values, 'lid_gap', 'lid_gap_unit'))
@@ -353,15 +359,19 @@ def config_from_form(values):
             # The bezel's full-thickness plug is the panel less the rim on each side. A
             # window wider than the plug cuts the plug away and leaves a half-stock frame.
             plug_w = total_w_in - (2 * front_rim_in)
-            plug_h = total_h_in - (2 * front_rim_in)
-            for side, size, plug in (("width", w_in, plug_w), ("height", h_in, plug_h)):
-                left = (plug - size) / 2.0
+            # An open top's plug runs to the panel's top edge; the window stays centered on
+            # the panel, so the bottom rim leaves the least plug beside it.
+            plug_h = total_h_in - (1 if cfg['OPEN_TOP'] else 2) * front_rim_in
+            for side, size, plug, left in (("width", w_in, plug_w, (plug_w - w_in) / 2.0),
+                                            ("height", h_in, plug_h, (total_h_in - h_in) / 2.0 - front_rim_in
+                                             if cfg['OPEN_TOP'] else (plug_h - h_in) / 2.0)):
+                where = "below it" if side == "height" and cfg['OPEN_TOP'] else "on each side"
                 if left <= 0:
                     warnings.append(f"Window {side} {size:.3f}\" is as large as the bezel's full-thickness plug "
                                     f"({plug:.3f}\") or larger: only the half-thickness rim is left beside the window.")
                 elif left <= 0.25 + 1e-9:
                     warnings.append(f"Window {side} {size:.3f}\" leaves {left:.3f}\" of full-thickness plug "
-                                    f"on each side (the plug is {plug:.3f}\").")
+                                    f"{where} (the plug is {plug:.3f}\").")
             cfg['WINDOW_WIDTH_IN'] = w_in
             cfg['WINDOW_HEIGHT_IN'] = h_in
     else:
@@ -423,6 +433,10 @@ def build_all(config, version, warnings=()):
     files.update(f_front)
 
     f_top, rail_paths['TOP'] = generate_rail_parts("TOP_RAIL", True, False, version)
+    if CONFIG.get('OPEN_TOP'):
+        # An open top has no top rail. Its outline is still handed to the Blender scripts,
+        # which place the side rails by it and then take it away.
+        f_top = {}
     files.update(f_top)
     f_bot, rail_paths['BOTTOM'] = generate_rail_parts("BOTTOM_RAIL", True, True, version)
     files.update(f_bot)
@@ -448,7 +462,8 @@ def build_all(config, version, warnings=()):
     files.update(master)
     master_key = f"MASTER_LAYOUT_COMBINED_v{version}.svg"
 
-    files[f"VISUALIZATION_COMBINED_RAILS.v{version}.svg"] = generate_combined_visualization(version, rail_paths)
+    drawn_rails = {k: v for k, v in rail_paths.items() if not (k == 'TOP' and CONFIG.get('OPEN_TOP'))}
+    files[f"VISUALIZATION_COMBINED_RAILS.v{version}.svg"] = generate_combined_visualization(version, drawn_rails)
     files[f"OPEN_ME_IN_BLENDER.v{version}.py"] = blender_generator.generate_blender_script(
         version, CONFIG, rail_paths, geom_front, geom_back)
     files[f"OPEN_ME_IN_TRIVISION_v{version}.py"] = blender_generator.generate_trivision_script(
