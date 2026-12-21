@@ -3,6 +3,38 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — ADD SHADOW BOX FRAME MODE (v1.69)
+
+Started by Joel from a project setup card that proposed it; he gave no design answers, so every
+choice below is mine and is listed in the pull request for his review.
+
+### Decisions (mine)
+
+- A switch with three sizes, not a new box type: Frame Width (window margin), Glass Thickness
+  (the rabbet's depth), Rabbet Width (how far the glazing laps past the window). The brief's
+  "rebate depth" became the Glass Thickness, since a rabbet is pocketed as deep as its glazing.
+- The rabbet is cut from the inside face, the face the front panel is already cut from, so no
+  flip. Glazing goes in from inside the box and sits flush with the plug's face.
+- The window comes from the Frame Width and the Window section's sizes are ignored while the
+  switch is on. The back panel, cleats, motor pocket and access panels are left as the form has
+  them: a "solid back" is the rear access panel switched off.
+- A frame or glazing that cannot be built is an InputError (the switch asks for exactly that
+  panel), not a feature quietly left out.
+- Glazing is listed 1/32 in smaller than the rabbet each side. The bit leaves the rabbet's corners
+  round (half its diameter): square-cornered glass needs its corners eased, or a smaller bit.
+
+### Checks in a Linux container (no Mac, no graphics card)
+
+- Mode off: every file of four boxes (starting box, a large window, hinged lid, bottom panel)
+  and each config.json compared by hash with main: identical.
+- test_gen: every test passes except three timing limits (model under 50 ms, large frame under
+  40 ms, photograph frame), which fail the same way on main here (software drawing, slow CPU).
+  Joel's Mac must still print ALL ACCEPTANCE TESTS PASSED.
+
+### Open
+
+- Not opened in Carbide Create, not cut, not seen by Joel in the app.
+
 ## 2026-12-21 — BUILD WOOD VIEW: THE ROUNDOVER IN THE CUT FILES (v1.68)
 
 ### What was found before building
