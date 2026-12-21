@@ -813,32 +813,34 @@ def _build(cfg):
     parts = []
 
     # --- Front bezel: its outer half covers the rails' front edges, its plug drops inside.
-    files, geom = generate_front_bezel_parts(V)
-    outline = path_points(geom['perimeter_d'])
-    ox, oy = _origin_of(outline)
-    bezel = Part("FRONT_BEZEL", T, 0 if W >= H else 1,
-                 (-W / 2.0, -D / 2.0 - half, H / 2.0), (1, 0, 0), (0, 0, -1), (0, 1, 0))
-    bezel.nominal = clean_ring(_shift(outline, ox, oy))
-    window = None
-    if geom['window_d']:
-        wpts = _shift(path_points(geom['window_d']), ox, oy)
-        wx, wy = _origin_of(wpts)
-        window = (wx, wy, max(p[0] for p in wpts) - wx, max(p[1] for p in wpts) - wy)
-    cuts = [(rect_ring(*window, hole=True), 0.0, half, True)] if window else []
-    sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
-    rx, ry, rw, rh = geom['rabbet_inner_rect']
-    _panel_plug(bezel, (rx - ox, ry - oy, rw, rh), window, radius, half, T)
-    if cfg.get('HINGED_LID'):
-        # A hinged lid is shown ajar, turned about the edge of its outer face that carries the hinge.
-        front = -D / 2.0 - half
-        pivot, axis, turn = {
-            'top': ((0.0, front, H / 2.0), (1, 0, 0), -1),
-            'bottom': ((0.0, front, -H / 2.0), (1, 0, 0), 1),
-            'left': ((-W / 2.0, front, 0.0), (0, 0, 1), -1),
-            'right': ((W / 2.0, front, 0.0), (0, 0, 1), 1),
-        }[cfg.get('HINGE_SIDE', 'top')]
-        _swing(bezel, pivot, axis, turn * LID_OPEN_DEGREES)
-    parts.append(bezel)
+    # An open box has no front panel.
+    if not cfg.get('OPEN_FRONT'):
+        files, geom = generate_front_bezel_parts(V)
+        outline = path_points(geom['perimeter_d'])
+        ox, oy = _origin_of(outline)
+        bezel = Part("FRONT_BEZEL", T, 0 if W >= H else 1,
+                     (-W / 2.0, -D / 2.0 - half, H / 2.0), (1, 0, 0), (0, 0, -1), (0, 1, 0))
+        bezel.nominal = clean_ring(_shift(outline, ox, oy))
+        window = None
+        if geom['window_d']:
+            wpts = _shift(path_points(geom['window_d']), ox, oy)
+            wx, wy = _origin_of(wpts)
+            window = (wx, wy, max(p[0] for p in wpts) - wx, max(p[1] for p in wpts) - wy)
+        cuts = [(rect_ring(*window, hole=True), 0.0, half, True)] if window else []
+        sliced(bezel, None, cuts, radius, steps=[(bezel.nominal, 0.0, half)])
+        rx, ry, rw, rh = geom['rabbet_inner_rect']
+        _panel_plug(bezel, (rx - ox, ry - oy, rw, rh), window, radius, half, T)
+        if cfg.get('HINGED_LID'):
+            # A hinged lid is shown ajar, turned about the edge of its outer face that carries the hinge.
+            front = -D / 2.0 - half
+            pivot, axis, turn = {
+                'top': ((0.0, front, H / 2.0), (1, 0, 0), -1),
+                'bottom': ((0.0, front, -H / 2.0), (1, 0, 0), 1),
+                'left': ((-W / 2.0, front, 0.0), (0, 0, 1), -1),
+                'right': ((W / 2.0, front, 0.0), (0, 0, 1), 1),
+            }[cfg.get('HINGE_SIDE', 'top')]
+            _swing(bezel, pivot, axis, turn * LID_OPEN_DEGREES)
+        parts.append(bezel)
 
     # --- Rails. Each one's inside face is its z = 0.
     for name, horizontal, motor, origin, ex, ez in (

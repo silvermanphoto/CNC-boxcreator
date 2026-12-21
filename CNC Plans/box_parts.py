@@ -688,10 +688,14 @@ def validate_bottom_hatch(cfg):
     problems = []
     shelf_w = bh_w + 2 * BOTTOM_HATCH_FLANGE_IN
     shelf_h = BOTTOM_HATCH_HEIGHT_IN + 2 * BOTTOM_HATCH_FLANGE_IN
+    # An open box has no front panel, but the opening stays centered in the rail's depth,
+    # so it keeps the same margin at the open front as at the back panel.
+    where = ("between the back panel and an equal margin at the open front" if cfg.get('OPEN_FRONT')
+             else "between the front and back panels")
     if shelf_h > clear + 1e-9:
         problems.append(f'it needs {shelf_h:.3f}" of the bottom rail\'s depth (the {BOTTOM_HATCH_HEIGHT_IN}" '
                         f'opening plus a {BOTTOM_HATCH_FLANGE_IN}" lip on each side), but only {clear:.3f}" '
-                        f'is clear between the front and back panels.')
+                        f'is clear {where}.')
     center_x = rail_w * cfg.get('BOTTOM_HATCH_X_PCT', 50.0) / 100.0
     left, right = center_x - shelf_w / 2.0, center_x + shelf_w / 2.0
     if left < -1e-9 or right > rail_w + 1e-9:

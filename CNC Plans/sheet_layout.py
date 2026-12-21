@@ -223,8 +223,9 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     f_bot_cut = {k: v for k, v in f_bot.items() if "BOTTOM_RAIL_HATCH_LID" not in k}
     bottom_lid_files = {k: v for k, v in f_bot.items() if "BOTTOM_RAIL_HATCH_LID" in k}
 
-    parts_to_pack = [_part("FRONT", f_front, total_w, total_h),
-                     _part("BACK", f_back_cut, total_w, total_h)]
+    # An open box has no front panel: f_front is empty.
+    parts_to_pack = [_part("FRONT", f_front, total_w, total_h)] if f_front else []
+    parts_to_pack.append(_part("BACK", f_back_cut, total_w, total_h))
 
     # The top and bottom rails carry corner fingers one stock thickness beyond the body
     # at each end. They are packed on the true width, and the drawing is shifted right
@@ -247,7 +248,7 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     hatch_data = geom_back.get('hatch')
     if hatch_data:
         lid_w, lid_h = hatch_data['lid_w'], hatch_data['lid_h']
-        if hatch_lid_nests(lid_w, lid_h, CONFIG):
+        if f_front and hatch_lid_nests(lid_w, lid_h, CONFIG):
             parts_to_pack[0]['nested_hatch'] = hatch_data
         else:
             hatch_files = {f"BACK_PANEL_HATCH_LID.v{version}.svg": hatch_data['svg_content']}
