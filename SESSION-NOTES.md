@@ -27,9 +27,18 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   ramp from the ledge to the door; pivot 0.4 in behind the case's front edge and 1 in above the
   bin's floor; each bin is a front, a ramp, a heel ledge and two side pieces. The shoe-fit numbers
   are arithmetic on a drawn shoe outline, not a measured shoe.
-- The sketch's script and pictures are in the session's shared notes folder
-  (shoe-console-sketch-script.py, shoe-console-first-sketch.png, shoe-console-second-sketch.png);
-  the script builds its own model from box_model parts and changes nothing in the app.
+- Asked what else to change, Joel answered "show me a sketch in blender first". Built
+  `Sketches/shoe-console-sketch.blend` (the `Sketches` folder is kept out of git): the sketch's
+  parts as triangles from box_model, birch material with the face tile and striped edges, 3/8 in
+  dowel pins, eight stand-in shoes per bin, each bin parented to an empty at its pivot and keyed to
+  open and shut over frames 1 to 150, four cameras. Built and rendered headless in Blender 5.3.1.
+- His Blender was open on the Hyperview wood viewer. Asked whether to load the console in that
+  window, he answered: "Open a new instance of Blender so that the Hyperview Blender instance is
+  not affected." Done with `open -n`, on his instruction for this once; the one-Blender rule stands.
+  The Blender connector still reaches the Hyperview instance, not the new one.
+- The three scripts and the pictures are in the session's shared notes folder: shoe_console.py
+  (six views and cutaway), shoe_export.py (parts to triangles), shoe_blender.py (the .blend and its
+  stills). They build their own model from box_model parts and change nothing in the app.
 
 ## 2026-12-21 — BUILD WOOD VIEW: NO DOGBONES IN TABLE CREATOR (v1.70, v1.71)
 
