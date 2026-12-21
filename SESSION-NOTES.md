@@ -3,6 +3,50 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — BUILD WOOD VIEW: TILT-OUT BINS BUILT (v1.72)
+
+- Joel's go-ahead, to "Should I build the tilt-out bins into Box Creator as that model shows, as an
+  option that is off to start?": "Yes, build it (Recommended)". He never answered Box side or Table
+  module directly; the question named Box Creator and it is on the Box side.
+- What differs from the sketch he approved, and why (none of it asked; all named to him in the report):
+  - Joints. The sketch had butt joints and the front set between full-thickness side pieces. Built:
+    the front, ramp and ledge are housed half the stock deep in one pocket in each side piece's inner
+    face, so the machine locates every joint. The pocket runs out past the outline (0.25 in) wherever a
+    board ends, so no board seats in an inside corner: no roundover, no dogbone. A strip of each side
+    piece half the stock wide shows beside the front.
+  - Pivot. The sketch had it 0.4 in behind the front edge and 1.125 in up, which left 0.21 in of wood in
+    front of the hole. It must sit behind the front's housing: stock + Glue Gap + hole radius + 1/8 in
+    = 1.056 in back on his console. From there the front's bottom corner dips as the bin opens, so the
+    pivot is raised a sixteenth at a time until the corner clears the floor by 0.03 in: 3.688 in up,
+    with 3/16 in under the bin (1/8 in above the front).
+  - Stop slot: largest radius about the pivot with 3/8 in of wood round the slot, found by search:
+    3.5 in radius, starting 200 degrees from the front. Pin 3/8 in, hole and slot 1/32 in wider.
+  - A finger notch 4.5 x 0.75 in in each front's top edge; nothing else opens a bin.
+  - Shelf: two through tenons each end, mortise corners at 1/8 in; hand roundover on the tenons' long
+    edges and the mortises' end rims (the same hand step as the A-frame table's stretchers).
+- Numbers for his console (40 x 33 in, Depth 11.146 in so 11.5 in overall, 18 mm, Glue Gap 0.0197 in):
+  openings 15.437 in; front 37.674 x 15.125 in; ramp 37.674 x 11.623 in; ledge 4 in; 12.14 in of ramp
+  from the ledge to the front; 36.97 in between the side pieces; eight dowels 1.52 in long; 16 parts
+  on two 48 x 96 in sheets. Balance: the empty bin's weight is 1.91 in behind the pivot shut and
+  0.15 in behind it open, so it shuts by itself; it would stay open past 38 degrees. A load on the
+  ramp sits farther back, so a loaded bin always wants to shut.
+- Which way up, worked out from the model's frames and held by a test: case sides outside face up,
+  the right one as drawn (front edge at the top of its drawing), the left one mirrored front to back;
+  bin side pieces inner face up, the left one the right one mirrored.
+- Checked: 70 tests; 400 random boxes with bins (no crash; every refusal one sentence); no two parts
+  share a sampled point at 0 to 35 degrees in 5 degree steps on his console and at four other sizes; a
+  real Generate into a scratch folder; the form section in a hidden copy of the app (it asks for
+  348 points of width, the column is 358); the Wood view and a Blender render looked at.
+- Not checked: Carbide Create, a cut, a measured shoe, the form on Joel's screen. Considered and dropped:
+  the sketch's pivot 0.4 in from the front edge (0.21 in of wood in front of the hole, and no joint the
+  machine locates); finger-jointing the front to the side pieces (changes the look he approved);
+  separate overlapping pocket paths (Carbide Create may read them as islands; one outline instead).
+- `Sketches/shoe-console-as-built.blend` is the built console (headless build, not opened in any
+  window). `Sketches/shoe-console-sketch.blend`, the earlier sketch, is still open in the second
+  Blender this session started on his instruction; the first Blender is his Hyperview wood viewer.
+  Scripts in the shared notes folder: tilt_export.py (parts for Blender), tilt_view.py (a Wood view
+  picture from any angle), tilt_files_view.py (the cut files drawn), tilt_clash.py (the swing sampled).
+
 ## 2026-12-21 — BUILD WOOD VIEW: TILT-OUT SHOE CONSOLE (sketch only, nothing built)
 
 - Joel, by voice: a console about 40 in wide, about 10 in deep, 30 to 36 in tall, with two tilt-out

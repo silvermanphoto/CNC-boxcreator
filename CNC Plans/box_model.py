@@ -887,6 +887,12 @@ def _build(cfg):
     half = T / 2.0
     pocket = T * POCKET_DEPTH_FRACTION
     parts = []
+    # Tilt-out bins take the front panel's place and add holes and mortises to the two sides.
+    tilt = None
+    if cfg.get('TILT_BINS'):
+        import tilt_model
+        from tilt_parts import tilt_dims
+        tilt = tilt_dims(cfg)
 
     # --- Front bezel: its outer half covers the rails' front edges, its plug drops inside.
     files, geom = generate_front_bezel_parts(V)
@@ -914,7 +920,8 @@ def _build(cfg):
             'right': ((W / 2.0, front, 0.0), (0, 0, 1), 1),
         }[cfg.get('HINGE_SIDE', 'top')]
         _swing(bezel, pivot, axis, turn * LID_OPEN_DEGREES)
-    parts.append(bezel)
+    if tilt is None:
+        parts.append(bezel)
 
     # --- Rails. Each one's inside face is its z = 0.
     for name, horizontal, motor, origin, ex, ez in (
@@ -943,6 +950,8 @@ def _build(cfg):
             # corners run the stock's full thickness and the box's inside corner is whole.
             _rail(rail, outline, 0.0, W - 2 * T, cuts, radius, clear_sockets=cfg['FIT_TOLERANCE'] > 0)
         else:
+            if tilt is not None:
+                cuts += tilt_model.rail_cuts(tilt)
             _rail(rail, outline, T, H - T, cuts, radius)
         parts.append(rail)
 
@@ -1002,6 +1011,9 @@ def _build(cfg):
                             (-cw / 2.0, y_panel, z_low), (1, 0, 0), (0, 0, 1), (0, 1, 0)))
         parts.append(_cleat("CLEAT_WALL", T, files, "CLEAT_WALL", radius,
                             (-cw / 2.0, y_panel + T, z_low + T), (1, 0, 0), (0, 0, -1), (0, -1, 0)))
+
+    if tilt is not None:
+        parts += tilt_model.bin_parts(tilt, radius)
 
     return Model(parts, T, ply_count(cfg['STOCK_THICKNESS']), W, H, D)
 

@@ -206,11 +206,13 @@ def _part(name, files, w_in, h_in, x_shift=0):
     return {'id': name, 'files': files, 'w': w_in, 'h': h_in, 'x_shift': x_shift}
 
 
-def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right, geom_back, cleat_data, problems=None):
+def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right, geom_back, cleat_data,
+                                   problems=None, extra_parts=()):
     """The master layout: every part nested on its sheets, as one flat SVG. Each part is
     a group holding one path per toolpath, named and colored for it; there is no text.
     Layout faults (a part past a sheet edge, a part too big for any sheet) are appended
-    to `problems` when a list is given."""
+    to `problems` when a list is given. `f_front` is None for a box with no front panel
+    (tilt-out bins); `extra_parts` are further parts to nest, made by _part."""
     total_w = convert_to_inches(CONFIG['TOTAL_WIDTH'])
     total_h = convert_to_inches(CONFIG['TOTAL_HEIGHT'])
     box_d = convert_to_inches(CONFIG['BOX_DEPTH'])
@@ -223,8 +225,8 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     f_bot_cut = {k: v for k, v in f_bot.items() if "BOTTOM_RAIL_HATCH_LID" not in k}
     bottom_lid_files = {k: v for k, v in f_bot.items() if "BOTTOM_RAIL_HATCH_LID" in k}
 
-    parts_to_pack = [_part("FRONT", f_front, total_w, total_h),
-                     _part("BACK", f_back_cut, total_w, total_h)]
+    parts_to_pack = [_part("FRONT", f_front, total_w, total_h)] if f_front else []
+    parts_to_pack.append(_part("BACK", f_back_cut, total_w, total_h))
 
     # The top and bottom rails carry corner fingers one stock thickness beyond the body
     # at each end. They are packed on the true width, and the drawing is shifted right
@@ -247,7 +249,7 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     hatch_data = geom_back.get('hatch')
     if hatch_data:
         lid_w, lid_h = hatch_data['lid_w'], hatch_data['lid_h']
-        if hatch_lid_nests(lid_w, lid_h, CONFIG):
+        if f_front and hatch_lid_nests(lid_w, lid_h, CONFIG):
             parts_to_pack[0]['nested_hatch'] = hatch_data
         else:
             hatch_files = {f"BACK_PANEL_HATCH_LID.v{version}.svg": hatch_data['svg_content']}
@@ -256,6 +258,7 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     if bottom_lid_files:
         lid_w_in, lid_h_in = bottom_hatch_lid_size_in()
         parts_to_pack.append(_part("BOTTOM_HATCH_LID", bottom_lid_files, lid_w_in, lid_h_in))
+    parts_to_pack.extend(extra_parts)
 
     svg_contents = cleat_data.get('svg_contents', {}) if cleat_data else {}
     svg = nest_and_write(parts_to_pack, f"MASTER_LAYOUT_COMBINED_v{version}", svg_contents, problems)

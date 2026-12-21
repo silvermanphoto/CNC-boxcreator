@@ -14,14 +14,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import blender_generator
-from utils import convert_to_inches
+from utils import MARGIN_INCHES, convert_to_inches
 from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_roundover_problem,
                        compute_finger_layout,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
                        generate_combined_visualization, hatch_lid_nests,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
-from sheet_layout import generate_master_carbide_layout, verify_dimensions
+from sheet_layout import _part, generate_master_carbide_layout, verify_dimensions
+import tilt_parts
 
 # The app's name, shown in the window's title and heading and written into the generated
 # Blender scripts.
@@ -29,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.71"
+APP_VERSION = "1.72"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -59,6 +60,11 @@ FORM_DEFAULTS = {
     'hinged_lid_enabled': False,                  # the front panel swings on a hinge in place of being glued in
     'lid_gap': "0.0625", 'lid_gap_unit': "in",    # clearance each side of a hinged lid's plug
     'hinge_side': "top",                          # the front panel's edge that carries the hinge
+    'tilt_bins_enabled': False,                   # tilt-out bins take the front panel's place (tilt_parts)
+    'tilt_bins_count': "2",                       # bins, one above the other
+    'tilt_ramp_angle': "60",                      # degrees from level, with the bin shut
+    'tilt_open_angle': "35",                      # degrees the front tips out
+    'tilt_ledge': "4.0", 'tilt_ledge_unit': "in",   # the board across the ramp's low end
 }
 
 # What each field is called in the window, for messages about it.
@@ -74,6 +80,8 @@ FIELD_LABELS = {
     'bottom_hatch_w': "the bottom access panel's Width",
     'bottom_hatch_x_pct': "the bottom access panel's X Position %",
     'lid_gap': "Lid Gap",
+    'tilt_bins_count': "Bins", 'tilt_ramp_angle': "Ramp Angle", 'tilt_open_angle': "Opens",
+    'tilt_ledge': "Ledge",
 }
 
 
@@ -187,6 +195,11 @@ def config_from_form(values):
     # A hinged lid: the front panel is left unglued, and its plug is cut smaller by the
     # Lid Gap on every side so it swings in and out of the rails freely.
     cfg['HINGED_LID'] = bool(values['hinged_lid_enabled'])
+    # Tilt-out bins take the front panel's place, so the panel's own options are left out.
+    cfg['TILT_BINS'] = bool(values.get('tilt_bins_enabled', False))
+    if cfg['TILT_BINS'] and cfg['HINGED_LID']:
+        warnings.append("Hinged lid left out: with tilt-out bins the box has no front panel.")
+        cfg['HINGED_LID'] = False
     lid_gap_in = 0.0
     if cfg['HINGED_LID']:
         lid_gap_in = convert_to_inches(_to_mm(values, 'lid_gap', 'lid_gap_unit'))
@@ -327,6 +340,10 @@ def config_from_form(values):
 
     # Front window
     cfg['WINDOW_ENABLED'] = values['window_enabled']
+    if cfg['TILT_BINS'] and cfg['WINDOW_ENABLED']:
+        if _number(values, 'window_w') > 0 and _number(values, 'window_h') > 0:
+            warnings.append("Window left out: with tilt-out bins the box has no front panel.")
+        cfg['WINDOW_ENABLED'] = False
     if cfg['WINDOW_ENABLED']:
         w_in = _to_mm(values, 'window_w', 'window_w_unit') / 25.4
         h_in = _to_mm(values, 'window_h', 'window_h_unit') / 25.4
@@ -393,7 +410,35 @@ def config_from_form(values):
         warnings.append("Rear access panel left out: " + problem)
         cfg['HATCH_ENABLED'] = False
 
+    if cfg['TILT_BINS']:
+        _tilt_bins_from_form(values, cfg, warnings)
+
     return cfg, warnings
+
+
+def _tilt_bins_from_form(values, cfg, warnings):
+    """The tilt-out bins' fields into the settings, with their checks."""
+    for name in ('tilt_bins_count', 'tilt_ramp_angle', 'tilt_open_angle', 'tilt_ledge'):
+        if not str(values[name]).strip():
+            raise InputError(f"{_label(name)} is blank. Enter a number.")
+    count = _number(values, 'tilt_bins_count')
+    if count != int(count) or not 1 <= count <= tilt_parts.MOST_BINS:
+        raise InputError(f"{_label('tilt_bins_count')} must be a whole number from 1 to {tilt_parts.MOST_BINS}.")
+    cfg['TILT_COUNT'] = int(count)
+    for name, key, (least, most) in (('tilt_ramp_angle', 'TILT_RAMP_DEG', tilt_parts.RAMP_DEGREES),
+                                     ('tilt_open_angle', 'TILT_OPEN_DEG', tilt_parts.OPEN_DEGREES)):
+        cfg[key] = _number(values, name)
+        if not least <= cfg[key] <= most:
+            raise InputError(f"{_label(name)} ({cfg[key]:g} degrees) must be from {least:g} to {most:g} degrees.")
+    cfg['TILT_LEDGE_IN'] = convert_to_inches(_to_mm(values, 'tilt_ledge', 'tilt_ledge_unit'))
+    least_ledge = convert_to_inches(cfg['STOCK_THICKNESS']) + 0.5
+    if cfg['TILT_LEDGE_IN'] < least_ledge - 1e-9:
+        raise InputError(f"{_label('tilt_ledge')} ({cfg['TILT_LEDGE_IN']:.3f} in) must be at least "
+                         f"{math.ceil(round(least_ledge * 1000, 6)) / 1000:.3f} in, the Stock Thickness plus 0.5 in.")
+    dims = tilt_parts.tilt_dims(cfg)
+    if dims['problem']:
+        raise InputError(dims['problem'])
+    warnings.extend(dims['warnings'])
 
 
 # ==============================================================================
@@ -411,8 +456,12 @@ def build_all(config, version, warnings=()):
     files = {}
     rail_paths = {}
 
+    tilt = bool(config.get('TILT_BINS'))
     f_front, geom_front = generate_front_bezel_parts(version)
-    files.update(f_front)
+    if tilt:
+        f_front = None      # the bins take the front panel's place
+    else:
+        files.update(f_front)
 
     f_top, rail_paths['TOP'] = generate_rail_parts("TOP_RAIL", True, False, version)
     files.update(f_top)
@@ -434,17 +483,39 @@ def build_all(config, version, warnings=()):
     f_cleats, cleat_data = generate_french_cleats(version)
     files.update(f_cleats)
 
+    extra_parts = []
+    if tilt:
+        # The bins' own parts, and the pin holes and shelf mortises they add to the case sides.
+        pages = {}
+        for rail, own in (("LEFT_RAIL", f_left), ("RIGHT_RAIL", f_right)):
+            size = re.search(r'width="([\d.]+)in"\s+height="([\d.]+)in"', own[f"{rail}_PERIMETER.v{version}.svg"])
+            pages[rail] = (float(size.group(1)) - 2 * MARGIN_INCHES, float(size.group(2)) - 2 * MARGIN_INCHES)
+        tilt_files, tilt_list, rail_files, tilt_dims = tilt_parts.generate_tilt_parts(CONFIG, version, pages)
+        files.update(tilt_files)
+        for own, more in ((f_left, rail_files["LEFT_RAIL"]), (f_right, rail_files["RIGHT_RAIL"])):
+            own.update(more)
+            files.update(more)
+        for p in tilt_list:
+            for i in range(p['count']):
+                name = p['id'] if p['count'] == 1 else f"{p['id']}_{i + 1}"
+                extra_parts.append(_part(name, p['files'], p['w'], p['h']))
+        files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = tilt_parts.assembly_notes(CONFIG, tilt_dims, version)
+        warnings.append("The two Blender scripts are left out: they draw the box with a front panel.")
+
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
     master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
-                                            geom_back, cleat_data, problems=layout_problems)
+                                            geom_back, cleat_data, problems=layout_problems,
+                                            extra_parts=extra_parts)
     files.update(master)
     master_key = f"MASTER_LAYOUT_COMBINED_v{version}.svg"
 
     files[f"VISUALIZATION_COMBINED_RAILS.v{version}.svg"] = generate_combined_visualization(version, rail_paths)
-    files[f"OPEN_ME_IN_BLENDER.v{version}.py"] = blender_generator.generate_blender_script(
-        version, CONFIG, rail_paths, geom_front, geom_back)
-    files[f"OPEN_ME_IN_TRIVISION_v{version}.py"] = blender_generator.generate_trivision_script(
-        version, CONFIG, rail_paths, geom_front, geom_back)
+    if not tilt:
+        # The Blender scripts draw the box with its front panel, so they are left out with bins.
+        files[f"OPEN_ME_IN_BLENDER.v{version}.py"] = blender_generator.generate_blender_script(
+            version, CONFIG, rail_paths, geom_front, geom_back)
+        files[f"OPEN_ME_IN_TRIVISION_v{version}.py"] = blender_generator.generate_trivision_script(
+            version, CONFIG, rail_paths, geom_front, geom_back)
 
     passed, report = verify_dimensions(files.get(master_key), CONFIG, extra_problems=layout_problems)
     return Build(files, master_key, warnings, layout_problems, passed, report)
@@ -501,7 +572,7 @@ def write_output(out_dir, build, config):
         with open(full_path, 'w', encoding='utf-8') as fh:
             fh.write(content)
         # A green Finder label on the two files to open first.
-        if "OPEN_ME_IN_BLENDER" in fname or "MASTER_LAYOUT_COMBINED" in fname:
+        if "OPEN_ME_IN_BLENDER" in fname or "MASTER_LAYOUT_COMBINED" in fname or "TILT_BINS_ASSEMBLY_NOTES" in fname:
             set_mac_label(str(full_path.absolute()), 6)
     with open(out_dir / "config.json", "w", encoding='utf-8') as fh:
         json.dump(config, fh, indent=4)

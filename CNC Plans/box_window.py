@@ -241,7 +241,7 @@ class BoxCreatorApp(tk.Tk):
             'finger_width': 'finger_width_unit',
             'lid_fit_adjustment': 'lid_fit_unit', 'window_w': 'window_w_unit',
             'window_h': 'window_h_unit', 'hatch_raise': 'hatch_raise_unit',
-            'lid_gap': 'lid_gap_unit',
+            'lid_gap': 'lid_gap_unit', 'tilt_ledge': 'tilt_ledge_unit',
             'bottom_hatch_w': 'bottom_hatch_w_unit', 'bottom_hatch_h': 'bottom_hatch_h_unit'
         }
         self.unit_map.update({key[:-5]: key for key in table_build.TABLE_FORM_DEFAULTS if key.endswith('_unit')})
@@ -441,6 +441,20 @@ class BoxCreatorApp(tk.Tk):
         for side in box_build.HINGE_SIDES:
             tk.Radiobutton(side_row, text=side.capitalize(), variable=self.vars['hinge_side'], value=side,
                            bg=BG_COLOR, activebackground=BG_COLOR, font=FONT_LABEL, takefocus=0).pack(side="left")
+
+        # === SECTION: TILT-OUT BINS ===
+        # Bins that tip out of the box's front, in place of the front panel (tilt_parts).
+        self.make_section_header(left_col, "TILT-OUT BINS")
+
+        tilt_frame = tk.Frame(left_col, bg=BG_COLOR)
+        tilt_frame.pack(fill=tk.X, pady=(5, 15))
+
+        tk.Checkbutton(tilt_frame, text="Tilt-Out Bins in Place of the Front Panel", variable=self.vars['tilt_bins_enabled'],
+                       bg=BG_COLOR, fg=TEXT_PRIMARY, font=FONT_LABEL, selectcolor="#ffffff").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0,5))
+        self.make_row_fixed_unit(tilt_frame, 1, "Bins", self.vars['tilt_bins_count'], "one above the other")
+        self.make_row_fixed_unit(tilt_frame, 2, "Ramp Angle", self.vars['tilt_ramp_angle'], "degrees, shut")
+        self.make_row_fixed_unit(tilt_frame, 3, "Opens", self.vars['tilt_open_angle'], "degrees")
+        self.make_row_with_units(tilt_frame, 4, "Ledge", self.vars['tilt_ledge'], self.vars['tilt_ledge_unit'])
 
 
         # === SECTION 4: OUTPUT ===

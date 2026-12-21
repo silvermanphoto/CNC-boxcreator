@@ -17,11 +17,13 @@ flowchart TB
         blender["blender_generator.py<br/>3D preview scripts for Blender<br/>(unchanged)"]
         model["box_model.py<br/>the assembled box in 3D:<br/>each part one stock thick,<br/>inside corners rounded to the bit"]
         tbuild["table_build.py<br/>Table Creator: form values become<br/>settings, build every file,<br/>write the output folder"]
-        tparts["table_parts.py<br/>four styles: four legs with aprons,<br/>A-frame trestles, waterfall bench,<br/>cross-lap pedestal; dogbones"]
+        tparts["table_parts.py<br/>four styles: four legs with aprons,<br/>A-frame trestles, waterfall bench,<br/>cross-lap pedestal; seats cut at 1/8 in"]
         tmodel["table_model.py<br/>the assembled table in 3D,<br/>from box_model's parts"]
+        tilt["tilt_parts.py<br/>tilt-out bins, an option of the box:<br/>sizes, pivot and stop pins, fit checks,<br/>part files, shop notes"]
+        tiltmodel["tilt_model.py<br/>the bins in 3D,<br/>from box_model's parts"]
     end
 
-    out[("Box SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, Blender scripts")]
+    out[("Box SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, Blender scripts<br/>(with bins: shop notes instead)")]
     tout[("Table SVGs vN folder<br/>part SVGs, master layout,<br/>config.json, assembly notes")]
     cc(["Carbide Create,<br/>then the router"])
 
@@ -37,6 +39,10 @@ flowchart TB
     model -- "3D parts" --> wood
     window -- "shows" --> wood
     tests -- "test boxes" --> model
+    build -- "settings, bins on" --> tilt
+    tilt -- "parts to nest,<br/>holes for the case sides" --> build
+    tilt -- "sizes and outlines" --> tiltmodel
+    tiltmodel -- "bin parts" --> model
     build --> out
     out -- "master layout SVG" --> cc
     window -- "table form values" --> tbuild
@@ -52,6 +58,6 @@ flowchart TB
     classDef dataC fill:#eef3df,stroke:#6b7f2a,color:#1a1a1a;
     classDef outside fill:#ffffff,stroke:#555555,color:#1a1a1a;
     class start,window,wood uiC;
-    class build,parts,layout,blender,model,tbuild,tparts,tmodel engC;
+    class build,parts,layout,blender,model,tbuild,tparts,tmodel,tilt,tiltmodel engC;
     class out,tout dataC;
     class joel,cc,cli,tests outside;

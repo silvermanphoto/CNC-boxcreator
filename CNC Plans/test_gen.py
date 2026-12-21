@@ -144,6 +144,10 @@ def run_test():
     test_bench_joints_are_rounded_with_no_dogbones()
     test_table_styles_refuse_what_cannot_be_built()
     test_table_styles_draw_off_screen()
+    test_tilt_bins_off_change_nothing_and_on_build()
+    test_tilt_bins_cut_files_mirror_and_have_no_dogbones()
+    test_tilt_bins_swing_without_touching()
+    test_tilt_bins_refuse_what_cannot_be_built()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -2082,6 +2086,233 @@ def test_table_styles_draw_off_screen():
     finally:
         renderer.release()
     print(f"  PASS [Table] every style is drawn off screen ({', '.join(shares)} wood)")
+
+
+# ==============================================================================
+# TILT-OUT BINS
+# ==============================================================================
+import tilt_parts as TILT
+import tilt_model as TILT_MODEL
+
+# Joel's console: 40 in wide, 33 in high, 11.5 in front to back in 18 mm stock.
+CONSOLE = dict(width="40", height="33", depth=str(11.5 - 9 / 25.4), stock_thk="18", finger_width="25",
+               window_enabled=False, cleats_enabled=False, motor_enabled=False, hatch_enabled=False)
+
+
+def console_form(**changes):
+    return form(**dict(CONSOLE, tilt_bins_enabled=True, **changes))
+
+
+def test_tilt_bins_off_change_nothing_and_on_build():
+    """Switched off (the starting value), the bins' fields change no file. Switched on,
+    the front panel and the Blender scripts are left out, the bins' parts and the case
+    sides' pin holes and shelf mortises are in the files and the master layout under
+    their toolpath names, and the layout check passes."""
+    assert C.FORM_DEFAULTS['tilt_bins_enabled'] is False
+    off_cfg, _ = C.config_from_form(form(**CONSOLE))
+    assert off_cfg['TILT_BINS'] is False
+    off = C.build_all(off_cfg, "TEST")
+    idle_cfg, _ = C.config_from_form(form(tilt_bins_count="x", tilt_ramp_angle="5", tilt_ledge="", **CONSOLE))
+    assert C.build_all(idle_cfg, "TEST").files == off.files, "a bin field changed a file with the bins switched off"
+
+    cfg, warnings = C.config_from_form(console_form())
+    assert cfg['TILT_BINS'] and not warnings, warnings
+    on = C.build_all(cfg, "TEST", warnings)
+    assert on.passed and list(on.warnings) == ["The two Blender scripts are left out: they draw the box with a front panel."], (on.report, on.warnings)
+    assert not [n for n in on.files if n.startswith("FRONT_BEZEL") or n.startswith("OPEN_ME")], "front panel or Blender files"
+    for stem in ("BIN_SHELF_PERIMETER", "BIN_FRONT_PERIMETER", "BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER",
+                 "BIN_SIDE_LEFT_PERIMETER", "BIN_SIDE_LEFT_POCKETS", "BIN_SIDE_LEFT_HOLES", "BIN_SIDE_LEFT_SLOT_WINDOW",
+                 "BIN_SIDE_RIGHT_PERIMETER", "BIN_SIDE_RIGHT_POCKETS", "BIN_SIDE_RIGHT_HOLES", "BIN_SIDE_RIGHT_SLOT_WINDOW",
+                 "LEFT_RAIL_PIN_HOLES_THROUGH", "LEFT_RAIL_SHELF_MORTISE_WINDOW",
+                 "RIGHT_RAIL_PIN_HOLES_THROUGH", "RIGHT_RAIL_SHELF_MORTISE_WINDOW"):
+        assert f"{stem}.vTEST.svg" in on.files, stem
+    # Everything but the front panel, the side rails' additions and the master is as it was.
+    for name, text in off.files.items():
+        if name in on.files and name != off.master_key:
+            assert on.files[name] == text, f"{name} changed when the bins were switched on"
+    ids = set(re.findall(r'id="([^"]+)"', on.files[on.master_key]))
+    want = {"BACK", "TOP", "BOTTOM", "LEFT", "RIGHT", "BIN_SHELF"}
+    for stem in ("BIN_FRONT", "BIN_RAMP", "BIN_LEDGE", "BIN_SIDE_LEFT", "BIN_SIDE_RIGHT"):
+        want |= {f"{stem}_1", f"{stem}_2"}
+    groups = {i for i in ids if not i.endswith(("_OUTSIDE_CUTS", "_HOLE", "_RABBET", "_INSIDE_WINDOW", "_ROUNDOVER"))}
+    assert groups == want, sorted(groups ^ want)
+    for path in ("LEFT_HOLE", "LEFT_INSIDE_WINDOW", "LEFT_ROUNDOVER", "RIGHT_HOLE", "RIGHT_INSIDE_WINDOW",
+                 "BIN_SIDE_LEFT_1_RABBET", "BIN_SIDE_LEFT_1_HOLE", "BIN_SIDE_LEFT_1_INSIDE_WINDOW"):
+        assert path in ids, path
+    notes = on.files["TILT_BINS_ASSEMBLY_NOTES.vTEST.txt"]
+    assert "No dogbones" in notes and "inner face up" in notes and "outside face up" in notes
+    d = TILT.tilt_dims(cfg)
+    assert abs(d['overall_depth'] - 11.5) < 1e-6 and abs(d['oh'] - (33 - 3 * d['T']) / 2) < 1e-9
+    assert d['sole'] > 12.0, f"only {d['sole']:.2f} in of ramp for a shoe"
+    # The front panel's own options are left out, each with its reason.
+    _, w = C.config_from_form(console_form(window_enabled=True, window_w="10", window_h="6", hinged_lid_enabled=True))
+    assert any(x.startswith("Window left out") for x in w) and any(x.startswith("Hinged lid left out") for x in w), w
+    # One bin has no shelf, and so no mortises; three bins have two.
+    one_cfg, w1 = C.config_from_form(console_form(tilt_bins_count="1", height="18"))
+    one = C.build_all(one_cfg, "TEST", w1)
+    assert one.passed and not [n for n in one.files if "SHELF" in n], [n for n in one.files if "SHELF" in n]
+    three_cfg, w3 = C.config_from_form(console_form(tilt_bins_count="3", height="50"))
+    three = C.build_all(three_cfg, "TEST", w3)
+    assert three.passed and three.files["LEFT_RAIL_SHELF_MORTISE_WINDOW.vTEST.svg"].count("<path") == 4
+    assert {'BIN_SHELF_1', 'BIN_SHELF_2', 'BIN_FRONT_3'} <= set(re.findall(r'id="([^"]+)"', three.files[three.master_key]))
+    print(f"  PASS [Bins] off changes no file; on, the console builds with no front panel, {len(want)} parts in the master "
+          f"layout, pin holes and shelf mortises in both case sides, and {d['sole']:.2f} in of ramp for a shoe")
+
+
+def _pairs(path_d):
+    """The x, y pairs of a path made of M and L only."""
+    nums = [float(x) for x in re.findall(r'-?\d+\.\d+', path_d)]
+    return list(zip(nums[0::2], nums[1::2]))
+
+
+def test_tilt_bins_cut_files_mirror_and_have_no_dogbones():
+    """The left side piece and case side are the right ones mirrored, so each is drawn
+    with the face up that its notes name; the pin holes and the slot are the sizes of a
+    3/8 in dowel; a shelf's seats are 1/8 in arcs; and no file cuts a dogbone."""
+    from utils import MARGIN_INCHES as m
+    cfg, w = C.config_from_form(console_form())
+    files = C.build_all(cfg, "T", w).files
+    d = TILT.tilt_dims(cfg)
+    T, g, R = d['T'], d['g'], TP.ROUNDOVER_RADIUS
+    arc = re.compile(r'A (\S+) (\S+) 0 (\d) (\d) ')
+    path = lambda name: re.findall(r'<path d="([^"]*)"', files[f"{name}.vT.svg"])
+    circles = lambda name: [tuple(float(v) for v in c) for c in
+                            re.findall(r'<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"', files[f"{name}.vT.svg"])]
+    bins = [n for n in files if n.endswith(".svg") and ("BIN_" in n or "PIN_HOLES" in n or "MORTISE" in n)]
+    assert len(bins) == 16 and not any(large == "1" for n in bins for _, _, large, _ in arc.findall(files[n])), "a dogbone"
+
+    # Side pieces: inner face up, the left one the right one mirrored.
+    width = d['front'] - min(p[0] for p in d['side'])
+    for kind in ("PERIMETER", "POCKETS"):
+        (left,), (right,) = path(f"BIN_SIDE_LEFT_{kind}"), path(f"BIN_SIDE_RIGHT_{kind}")
+        assert "A" not in left and len(_pairs(left)) == len(_pairs(right)) == (5 if kind == "PERIMETER" else 10)
+        for (lx, ly), (rx, ry) in zip(_pairs(left), _pairs(right)):
+            assert abs(lx + rx - width - 2 * m) < 2e-4 and abs(ly - ry) < 2e-4, (kind, lx, rx, ly, ry)
+            # The pocket runs out past the outline, and stays inside the 0.5 in the nest keeps between parts.
+            assert -0.45 < rx - m < width + 0.45 and -0.45 < ry - m < d['v_top'] - d['foot'] + 0.45, (kind, rx, ry)
+    # The right side piece's front edge is at the right of its drawing, and its pivot hole near it.
+    (lx, ly, lr), = circles("BIN_SIDE_LEFT_HOLES")
+    (rx, ry, rr), = circles("BIN_SIDE_RIGHT_HOLES")
+    assert abs(rx - m - (width - d['reach'])) < 2e-4 and abs(lx - m - d['reach']) < 2e-4 and abs(ly - ry) < 2e-4
+    assert abs(rr - (0.375 + 1 / 32) / 2) < 1e-4 and abs(lr - rr) < 1e-9
+    assert d['reach'] - rr - T - g >= 0.125 - 1e-6, "less than 1/8 in of wood between the front's rabbet and the pivot hole"
+    slot_radii = sorted(float(a) for a, _, _, _ in arc.findall(path("BIN_SIDE_RIGHT_SLOT_WINDOW")[0]))
+    half = (0.375 + 1 / 32) / 2
+    assert all(abs(a - b) < 1e-4 for a, b in zip(slot_radii, [half, half, d['slot_r'] - half, d['slot_r'] + half])), slot_radii
+
+    # Case sides: outside face up. The right one's front edge is at the top of its drawing, the left one's at the bottom.
+    left, right = circles("LEFT_RAIL_PIN_HOLES_THROUGH"), circles("RIGHT_RAIL_PIN_HOLES_THROUGH")
+    assert len(left) == len(right) == 4 and all(abs(c[2] - 0.1875) < 1e-9 for c in left + right)
+    for (lx, ly, _), (rx, ry, _) in zip(left, right):
+        assert abs(lx - rx) < 1e-9 and abs(ly + ry - d['D'] - 2 * m) < 2e-4, (lx, rx, ly, ry)
+    px, py, _ = right[0]
+    assert abs(px - m - (T + d['P'][1])) < 2e-4 and abs(py - m - d['reach']) < 2e-4, (px, py)
+    for rail in ("LEFT_RAIL", "RIGHT_RAIL"):
+        mortises = path(f"{rail}_SHELF_MORTISE_WINDOW")
+        assert len(mortises) == 2
+        for one in mortises:
+            radii = [float(a) for a, _, _, _ in arc.findall(one)]
+            assert len(radii) == 4 and all(abs(a - R) < 1e-4 for a in radii), radii
+    shelf_radii = [float(a) for a, _, _, _ in arc.findall(path("BIN_SHELF_PERIMETER")[0])]
+    assert len(shelf_radii) == 8 and all(abs(a - R) < 1e-4 for a in shelf_radii), shelf_radii
+    for stem in ("BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER"):
+        assert "A" not in path(stem)[0]
+    assert len(arc.findall(path("BIN_FRONT_PERIMETER")[0])) == 4      # the finger notch
+    print("  PASS [Bins] left parts mirror right ones, pin holes are 3/8 in and the slot 1/32 in wider, "
+          "shelf seats are 1/8 in arcs, and no file cuts a dogbone")
+
+
+def test_tilt_bins_swing_without_touching():
+    """In the model the case is as entered with no front panel; through the whole swing
+    each bin stays inside its opening and off the back panel, no sampled point lies in
+    two parts, and the stop pin meets the end of its slot shut and open."""
+    import random, box_model, wood_view
+    cfg, _ = C.config_from_form(console_form())
+    d = TILT.tilt_dims(cfg)
+    T, W, H, D = d['T'], d['W'], d['H'], d['D']
+    model = box_model.build_model(cfg)
+    names = [p.name for p in model.parts]
+    assert "FRONT_BEZEL" not in names and len(names) == 24, names
+    turns = lambda p: p.name.startswith("BIN_") and "SHELF" not in p.name and "_PIN_" not in p.name
+    fixed = [p for p in model.parts if not turns(p)]
+    lo, hi = box_model.Model(fixed, T, 13, W, H, D).bounds()
+    assert all(abs(a - b) < 1e-3 for a, b in zip([hi[i] - lo[i] for i in range(3)], (W, D + T / 2, H))), (lo, hi)
+    y_back = D / 2 - T / 2
+    rnd = random.Random(5)
+    wood = 0
+    for angle in (0.0, 12.0, 24.0, d['open_deg']):
+        moving = [p for p in TILT_MODEL.bin_parts(d, d['bit'] / 2, [angle] * d['n']) if turns(p)]
+        # A side piece's bounds are those of the rectangle it is cut from, so its own corners are followed.
+        for u, v in (TILT._turned(q, d['P'], angle) for q in d['side']):
+            assert 0.02 < v < d['oh'] - 0.1 and u > 0.1, (angle, u, v)
+        for p in moving:
+            if "_SIDE_" in p.name:
+                continue
+            floor = -H / 2 + d['bin_floors'][int(p.name[-1]) - 1]
+            (_, y0, z0), (_, y1, z1) = p.bounds()
+            assert z0 > floor + 0.02 and z1 < floor + d['oh'] - 0.1 and y1 < y_back - 0.1, (angle, p.name, z0, z1, y1)
+            if angle == 0:
+                assert y0 > -D / 2 - 1e-6, (p.name, y0)
+        if angle == 0:
+            assert abs(min(p.bounds()[0][1] for p in moving) + D / 2) < 1e-6, "the fronts are not flush with the case's front"
+        boxes = [(p, p.bounds()) for p in fixed + moving]
+        lo = tuple(min(b[0][i] for _, b in boxes) for i in range(3))
+        hi = tuple(max(b[1][i] for _, b in boxes) for i in range(3))
+        clash = []
+        for i in range(16000):
+            pt = [lo[j] + rnd.random() * (hi[j] - lo[j]) for j in range(3)]
+            if i % 2:       # half the points in the two ends, where the pins, slots and pockets are
+                pt[0] = (1 if i % 4 == 1 else -1) * (W / 2 - rnd.random() * (2 * T + 0.2))
+            inside = [p.name for p, (a, b) in boxes
+                      if all(a[j] - 1e-9 <= pt[j] <= b[j] + 1e-9 for j in range(3)) and p.contains(*pt)]
+            wood += bool(inside)
+            if len(inside) > 1:
+                clash.append((pt, inside))
+        assert not clash, (angle, len(clash), clash[:2])
+        # The stop: the pin's center is in the slot, and the side piece's wood is just past it.
+        if angle in (0.0, d['open_deg']):
+            side = next(p for p in moving if p.name == "BIN_SIDE_RIGHT_1")
+            past = math.degrees((d['slot_w'] / 2 + 0.05) / d['slot_r']) * (-1 if angle == 0 else 1)
+            x = d['bin_w'] / 2 - T / 4
+            at = lambda deg: (x, y_back - (d['P'][0] + d['slot_r'] * math.cos(math.radians(deg))),
+                              -H / 2 + d['bin_floors'][0] + d['P'][1] + d['slot_r'] * math.sin(math.radians(deg)))
+            assert not side.contains(*at(d['slot_start'])), f"the stop pin is in wood at {angle} degrees"
+            assert side.contains(*at(d['slot_start'] + past)), f"nothing stops the bin at {angle} degrees"
+    assert wood > 8000, wood
+    renderer = wood_view.WoodRenderer(373, 320)
+    try:
+        renderer.set_model(model)
+        px = list(renderer.render().getdata())
+        share = sum(1 for p in px if p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120) / len(px)
+    finally:
+        renderer.release()
+    assert share > 0.05, share
+    print(f"  PASS [Bins] the case is {W:g} x {H:g} x {D + T / 2:.1f} in; at 4 angles of the swing the bins stay in their "
+          f"openings, none of {wood} sampled points of wood lies in two parts, and the stop pin meets its slot's ends")
+
+
+def test_tilt_bins_refuse_what_cannot_be_built():
+    cases = [(dict(tilt_bins_count="0"), "Bins must be a whole number from 1 to 6."),
+             (dict(tilt_bins_count="2.5"), "Bins must be a whole number from 1 to 6."),
+             (dict(tilt_bins_count="two"), "Bins is not a number"),
+             (dict(tilt_ramp_angle="85"), "Ramp Angle (85 degrees) must be from 30 to 80 degrees."),
+             (dict(tilt_open_angle="5"), "Opens (5 degrees) must be from 10 to 60 degrees."),
+             (dict(tilt_ledge=""), "Ledge is blank. Enter a number."),
+             (dict(tilt_ledge="1"), "Ledge (1.000 in) must be at least 1.209 in, the Stock Thickness plus 0.5 in."),
+             (dict(depth="4"), "Tilt-out bins do not fit: each opening would be"),
+             (dict(tilt_bins_count="3"), "Tilt-out bins do not fit: at a Ramp Angle of 60 degrees the ramp rises"),
+             (dict(tilt_open_angle="60", tilt_ramp_angle="35", tilt_ledge="7", depth="18", height="30"),
+              "leaves no room for the bin to swing"),
+             (dict(tilt_ramp_angle="75", depth="6", height="60"), "there is no room for the ramp"),
+             (dict(tilt_ramp_angle="80", tilt_ledge="1.3", depth="5.5", height="80"), "no room under the ramp for the stop pin's slot")]
+    for changes, sentence in cases:
+        said = input_error(console_form(**changes))
+        assert sentence in said, (changes, said)
+        assert "Traceback" not in said and said.endswith(".")
+    _, w = C.config_from_form(console_form(tool_primary="0.375"))
+    assert any("too wide to cut the 3/8 in pin holes" in x for x in w), w
+    print(f"  PASS [Bins] {len(cases)} mistakes in the bins' fields are refused with a sentence naming why; "
+          "a 3/8 in Router Bit is warned about")
 
 
 if __name__ == "__main__":
