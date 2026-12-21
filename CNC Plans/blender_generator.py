@@ -62,6 +62,10 @@ def generate_blender_script(version, config, rail_paths, geom_front, geom_back):
     back_hole_r_m = back_hole_r_in * 0.0254
     back_rim_width_m = back_rim_width_in * 0.0254
     front_rim_width_m = front_rim_width_in * 0.0254
+    # An open box has no front panel: the scripts build it as usual, then take it away
+    # once it is placed. Left out of the text altogether when there is a front panel.
+    drop_front = ("\n    bpy.data.objects.remove(parts.pop('FRONT'), do_unlink=True)  # open box: no front panel"
+                  if config.get('OPEN_FRONT') else "")
     
     # Convert hole positions to meters (subtract margin first, then convert)
     holes_m = []
@@ -875,7 +879,7 @@ def create_shadowbox_assembly():
     parts['BOTTOM'].location = (0, 0, -half_h + stock_thk/2)
     parts['LEFT'].location = (-finger_tip_x + stock_thk/2, 0, 0)
     parts['RIGHT'].location = (finger_tip_x - stock_thk/2, 0, 0)
-    parts['FRONT'].location = (0, -half_d - stock_thk/2, 0)
+    parts['FRONT'].location = (0, -half_d - stock_thk/2, 0){drop_front}
     parts['BACK'].location = (0, half_d + stock_thk/2, 0)
 
     # 6b. ACCESS PANELS (CNC-19). Cut once every part sits in its assembled place: the
@@ -1119,6 +1123,10 @@ def generate_trivision_script(version, config, rail_paths, geom_front, geom_back
     back_hole_r_m = back_hole_r_in * 0.0254
     back_rim_width_m = back_rim_width_in * 0.0254
     front_rim_width_m = front_rim_width_in * 0.0254
+    # An open box has no front panel: the scripts build it as usual, then take it away
+    # once it is placed. Left out of the text altogether when there is a front panel.
+    drop_front = ("\n    bpy.data.objects.remove(parts.pop('FRONT'), do_unlink=True)  # open box: no front panel"
+                  if config.get('OPEN_FRONT') else "")
     
     # Convert hole positions to meters (subtract margin first, then convert)
     holes_m = []
@@ -1831,7 +1839,7 @@ def create_shadowbox_assembly():
     parts['BOTTOM'].location = (0, 0, -half_h + stock_thk/2)
     parts['LEFT'].location = (-finger_tip_x + stock_thk/2, 0, 0)
     parts['RIGHT'].location = (finger_tip_x - stock_thk/2, 0, 0)
-    parts['FRONT'].location = (0, -half_d - stock_thk/2, 0)
+    parts['FRONT'].location = (0, -half_d - stock_thk/2, 0){drop_front}
     parts['BACK'].location = (0, half_d + stock_thk/2, 0)
 
     # Transforms & Materials

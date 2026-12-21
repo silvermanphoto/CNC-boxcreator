@@ -131,6 +131,9 @@ def run_test():
     test_hinged_lid_cut()
     test_hinged_lid_gap_lets_it_swing()
     test_hinged_lid_stands_open_in_the_model()
+    print("--- Open box ---")
+    test_open_front_cut()
+    test_open_front_in_the_model()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -1656,6 +1659,68 @@ def test_hinged_lid_stands_open_in_the_model():
                         clash += [p.name for p in others if p.contains(*pt)]
         assert inside > 300 and not clash, f"{side}: {len(clash)} of {inside} points in the lid are also in {sorted(set(clash))}"
     print("  PASS [Lid] in the model the lid stands open 30 degrees about each of the four edges and passes through no other part")
+
+
+# ==============================================================================
+# The open box
+# ==============================================================================
+
+def test_open_front_cut():
+    """Switched off (the starting value, and a settings file saved before the switch
+    existed), no file changes. Switched on, the front panel's files are gone, the master
+    layout has no FRONT part, every other part's cut files are as they were, the layout
+    check passes, the Blender scripts take the front panel away, and the window and the
+    hinged lid are not read."""
+    base = dict(width="24", height="16", depth="4", window_w="20", window_h="12", hatch_enabled=True)
+    off_cfg, off_warnings = C.config_from_form(form(**base))
+    assert off_cfg['OPEN_FRONT'] is False
+    off = C.build_all(off_cfg, "TEST", off_warnings)
+    older = {k: v for k, v in form(**base).items() if k != 'open_front_enabled'}
+    assert C.build_all(C.config_from_form(older)[0], "TEST").files == off.files, "a settings file without the switch changed a file"
+    assert 'id="BACK_PANEL_HATCH_LID"' not in off.files[off.master_key], "with a window the rear lid is cut from its offcut"
+
+    # A hinged lid with a Lid Gap too small to swing, and a window, are both ignored.
+    on_cfg, warnings = C.config_from_form(form(open_front_enabled=True, hinged_lid_enabled=True, lid_gap="0", **base))
+    assert on_cfg['OPEN_FRONT'] and not on_cfg['HINGED_LID'] and not on_cfg['WINDOW_ENABLED'] and not warnings, warnings
+    on = C.build_all(on_cfg, "TEST", warnings)
+    assert on.passed, on.report
+    assert not any("FRONT_BEZEL" in name for name in on.files), [n for n in on.files if "FRONT" in n]
+    master = on.files[on.master_key]
+    assert 'id="FRONT"' not in master and 'id="BACK"' in master
+    assert 'id="BACK_PANEL_HATCH_LID"' in master, "with no window the rear lid must be a part of its own"
+    for name, text in off.files.items():
+        if name.endswith(".svg") and "FRONT_BEZEL" not in name and name != off.master_key:
+            assert on.files.get(name) == text, f"{name} changed"
+    off_ids = set(re.findall(r'id="(\w+)_OUTSIDE_CUTS"', off.files[off.master_key]))
+    on_ids = set(re.findall(r'id="(\w+)_OUTSIDE_CUTS"', master))
+    assert on_ids == off_ids - {"FRONT"} | {"BACK_PANEL_HATCH_LID"}, sorted(on_ids ^ off_ids)
+    for script in ("OPEN_ME_IN_BLENDER.vTEST.py", "OPEN_ME_IN_TRIVISION_vTEST.py"):
+        assert "parts.pop('FRONT')" in on.files[script] and "parts.pop('FRONT')" not in off.files[script], script
+        compile(on.files[script], script, "exec")
+
+    # The bottom access panel's depth check names the open front.
+    cfg, warnings = C.config_from_form(form(open_front_enabled=True, bottom_hatch_enabled=True, bottom_hatch_w="4", **base))
+    assert any("equal margin at the open front" in w for w in warnings), warnings
+    print("  PASS [Open] off changes no file; on, the front panel and its FRONT part are gone, every other part is "
+          "cut as before, the Blender scripts take the panel away, and the window and hinged lid are not read")
+
+
+def test_open_front_in_the_model():
+    """The Wood view's model of an open box is the closed box less its front panel: the
+    same parts, each the same, and the front of the box is open to look into."""
+    base = dict(width="24", height="16", depth="4", window_w="20", window_h="12", motor_enabled=False)
+    shut = C.build_model(C.config_from_form(form(**base))[0])
+    cfg, _ = C.config_from_form(form(open_front_enabled=True, **base))
+    open_ = C.build_model(cfg)
+    names = [p.name for p in open_.parts]
+    assert "FRONT_BEZEL" not in names and names == [p.name for p in shut.parts if p.name != "FRONT_BEZEL"], names
+    for part in open_.parts:
+        assert abs(part.volume() - shut.part(part.name).volume()) < 1e-9, f"{part.name} changed"
+    D, T = cfg['BOX_DEPTH'] / 25.4, cfg['STOCK_THICKNESS'] / 25.4
+    lo = min(p.bounds()[0][1] for p in open_.parts)
+    assert abs(lo - (-D / 2)) < 1e-6, f"the box's front is at {lo}, expected the rails' front edges at {-D / 2}"
+    assert not any(p.contains(0.0, y, 0.0) for p in open_.parts for y in (-D / 2 - T / 4, -D / 2 + 0.01)), "wood in front of the box"
+    print("  PASS [Open] in the model the box is the closed box less its front panel, open at the rails' front edges")
 
 
 if __name__ == "__main__":

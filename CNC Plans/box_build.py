@@ -29,7 +29,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.68"
+APP_VERSION = "1.69"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -59,6 +59,7 @@ FORM_DEFAULTS = {
     'hinged_lid_enabled': False,                  # the front panel swings on a hinge in place of being glued in
     'lid_gap': "0.0625", 'lid_gap_unit': "in",    # clearance each side of a hinged lid's plug
     'hinge_side': "top",                          # the front panel's edge that carries the hinge
+    'open_front_enabled': False,                  # no front panel: an open tray, drawer or shelf
 }
 
 # What each field is called in the window, for messages about it.
@@ -184,9 +185,13 @@ def config_from_form(values):
     # Shrink Lid Fit adjustment) is pocketed to half the stock's depth, leaving a plug
     # that drops inside the rails. January v1.29 took the glue gap out of the rim.
     rim_width_in = stock_thk_in + fit_adj_in
+    # An open box: the front panel is left out, so the box is an open tray, drawer or
+    # shelf. The rails' front edges are already straight, so no other part changes; the
+    # window and the hinged lid belong to the front panel and are not read.
+    cfg['OPEN_FRONT'] = bool(values.get('open_front_enabled', False))
     # A hinged lid: the front panel is left unglued, and its plug is cut smaller by the
     # Lid Gap on every side so it swings in and out of the rails freely.
-    cfg['HINGED_LID'] = bool(values['hinged_lid_enabled'])
+    cfg['HINGED_LID'] = bool(values['hinged_lid_enabled']) and not cfg['OPEN_FRONT']
     lid_gap_in = 0.0
     if cfg['HINGED_LID']:
         lid_gap_in = convert_to_inches(_to_mm(values, 'lid_gap', 'lid_gap_unit'))
@@ -326,7 +331,7 @@ def config_from_form(values):
                              f"Enter at least {math.ceil(round(least * 1000, 6)) / 1000:.3f} in.")
 
     # Front window
-    cfg['WINDOW_ENABLED'] = values['window_enabled']
+    cfg['WINDOW_ENABLED'] = values['window_enabled'] and not cfg['OPEN_FRONT']
     if cfg['WINDOW_ENABLED']:
         w_in = _to_mm(values, 'window_w', 'window_w_unit') / 25.4
         h_in = _to_mm(values, 'window_h', 'window_h_unit') / 25.4
@@ -411,7 +416,10 @@ def build_all(config, version, warnings=()):
     files = {}
     rail_paths = {}
 
-    f_front, geom_front = generate_front_bezel_parts(version)
+    if CONFIG.get('OPEN_FRONT'):
+        f_front, geom_front = {}, None   # an open box has no front panel
+    else:
+        f_front, geom_front = generate_front_bezel_parts(version)
     files.update(f_front)
 
     f_top, rail_paths['TOP'] = generate_rail_parts("TOP_RAIL", True, False, version)
