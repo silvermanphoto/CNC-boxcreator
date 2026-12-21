@@ -131,6 +131,13 @@ def run_test():
     test_hinged_lid_cut()
     test_hinged_lid_gap_lets_it_swing()
     test_hinged_lid_stands_open_in_the_model()
+    print("--- Table Creator ---")
+    test_table_builds_and_its_layout_passes()
+    test_table_joints_have_dogbones()
+    test_table_parts_meet_without_overlap()
+    test_table_form_mistakes_are_refused()
+    test_table_generate_writes_a_table_folder()
+    test_table_draws_off_screen()
 
     print("ALL ACCEPTANCE TESTS PASSED")
 
@@ -1656,6 +1663,207 @@ def test_hinged_lid_stands_open_in_the_model():
                         clash += [p.name for p in others if p.contains(*pt)]
         assert inside > 300 and not clash, f"{side}: {len(clash)} of {inside} points in the lid are also in {sorted(set(clash))}"
     print("  PASS [Lid] in the model the lid stands open 30 degrees about each of the four edges and passes through no other part")
+
+
+
+# ==============================================================================
+# TABLE CREATOR
+# ==============================================================================
+
+import table_build as TB
+import table_model as TM
+import table_parts as TP
+
+
+def table_form(**changes):
+    return dict(TB.TABLE_FORM_DEFAULTS, **changes)
+
+
+def table_error(values):
+    try:
+        TB.table_config_from_form(values)
+    except C.InputError as e:
+        return str(e)
+    raise AssertionError("no InputError was raised")
+
+
+def test_table_builds_and_its_layout_passes():
+    """The starting table builds 21 parts (top, 12 leg layers, 4 aprons, 4 braces), each
+    with one outline on the master layout, the aprons' pockets and the braces'
+    counterbores in the pocket toolpath, the braces' holes in the hole toolpath, and the
+    layout check passes. The aprons and leg layers are as long as the sizes say."""
+    cfg, warnings = TB.table_config_from_form(table_form())
+    assert not warnings, warnings
+    b = TB.build_table(cfg, "TEST")
+    assert b.passed, b.report
+    svg = b.files[b.master_key]
+    outlines = part_boxes(svg)
+    assert len(outlines) == 21, sorted(outlines)
+    assert_no_overlap(svg, "table")
+    rabbets = part_boxes(svg, "_RABBET")
+    assert sum(k.startswith("LONG_APRON") or k.startswith("SHORT_APRON") for k in rabbets) == 4, sorted(rabbets)
+    assert sum(k.startswith("CORNER_BRACE") for k in rabbets) == 4, sorted(rabbets)
+    assert sum(k.startswith("CORNER_BRACE") for k in part_boxes(svg, "_HOLE")) == 4
+    d = TP.table_dims(cfg)
+    T = cfg['STOCK_IN']
+    assert abs(d['long_len'] - (42 - 3 - 6 * T + 2 * (2 * T - 1 / 32))) < 1e-9
+    assert abs(d['short_len'] - (24 - 3 - 6 * T + 2 * (T - 1 / 32))) < 1e-9
+    assert abs(d['Hl'] - (30 - T)) < 1e-9
+    for name, (w, h) in {"TABLE_TOP": (42, 24), "LONG_APRON_1": (d['long_len'], 4.0),
+                         "LEG_MIDDLE_LAYER_1": (3 * T, 30 - T)}.items():
+        x0, y0, x1, y1 = outlines[name + "_OUTSIDE_CUTS"]
+        got = sorted((round(x1 - x0, 3), round(y1 - y0, 3)))
+        assert got == sorted((round(w, 3), round(h, 3))), f"{name} is {got}, expected {w} x {h}"
+    notes = b.files["TABLE_ASSEMBLY_NOTES.vTEST.txt"]
+    assert "CUT LIST" in notes and "GLUE-UP" in notes and b.report in notes
+    print(f"  PASS [Table] the starting table builds {len(outlines)} parts with one outline each; {b.report}")
+
+
+def test_table_joints_have_dogbones():
+    """Every inside corner where a part seats is cut past by a circle of the bit's
+    radius: the corner point lies inside that circle, the circle lies in the waste, and
+    the path's arc is the same circle in the SVG and in the model's ring."""
+    from box_model import point_in_ring
+    for bit in (0.125, 0.25):
+        cfg, _ = TB.table_config_from_form(table_form(table_tool=str(bit)))
+        d = TP.table_dims(cfg)
+        r = bit / 2
+        checked = 0
+        for outline in (TP.leg_middle_outline(d), TP.leg_inner_outline(d),
+                        TP.apron_outline(d, d['long_len'], d['tl_long']),
+                        TP.apron_outline(d, d['short_len'], d['tl_short'])):
+            ring = outline.ring()
+            for x, y, kind, rad in outline.corners:
+                if kind != 'dogbone':
+                    continue
+                checked += 1
+                assert abs(rad - r) < 1e-12
+                # The bit, run round the dogbone's circle, sweeps a circle of radius r about
+                # its center, which must reach the corner point.
+                pieces = [p for p in outline._pieces() if p[0] == 'A' and abs(p[3][0] - x) < r and abs(p[3][1] - y) < r]
+                assert pieces, f"no arc at corner ({x:.3f}, {y:.3f})"
+                cx, cy = pieces[0][3]
+                assert math.hypot(cx - x, cy - y) < r - 1e-9, "the bit does not reach the corner point"
+                # No wood within the circle.
+                for k in range(36):
+                    a = 2 * math.pi * k / 36
+                    for f in (0.2, 0.6, 0.95):
+                        assert not point_in_ring(cx + f * r * math.cos(a), cy + f * r * math.sin(a), ring), \
+                            f"wood left inside the dogbone at ({x:.3f}, {y:.3f})"
+        assert checked == 7, checked
+        svg = TB.build_table(cfg, "T").files["LEG_INNER_LAYER_PERIMETER.vT.svg"]
+        assert svg.count(f"A {r:.4f} {r:.4f} 0 1 ") == 2, svg
+    print("  PASS [Table] the 7 seating corners of the leg layers and aprons carry dogbones the bit clears, "
+          "with a 1/8 and a 1/4 in bit")
+
+
+def test_table_parts_meet_without_overlap():
+    """In the model the table is as long, wide and high as entered; no two parts share
+    wood at a front-left corner sampled every 0.1 in; the long apron's tenon fills the
+    middle layer's notch and the short apron's the inner layer's slot; each brace sits
+    in its two pockets, and every leg reaches the floor."""
+    cfg, _ = TB.table_config_from_form(table_form())
+    d = TP.table_dims(cfg)
+    model = TM.build_table_model(cfg)
+    assert len(model.parts) == 21
+    lo, hi = model.bounds()
+    for got, want in zip((hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2]), (42, 24, 30, 0)):
+        assert abs(got - want) < 1e-6, (lo, hi)
+    T, S, Hl, A = d['T'], d['S'], d['Hl'], d['A']
+    x0, y0 = -d['Lf'] / 2, -d['Wf'] / 2
+    near = [p for p in model.parts if p.bounds()[0][0] < x0 + 6 and p.bounds()[0][1] < y0 + 6]
+    step = 0.1
+    clash, wood = [], 0
+    nx, ny, nz = int(6 / step), int(6 / step), int((A + 1.5) / step)
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                pt = (x0 + (i + 0.37) * step, y0 + (j + 0.41) * step, Hl - A - 0.5 + (k + 0.43) * step)
+                inside = [p.name for p in near if p.contains(*pt)]
+                wood += bool(inside)
+                if len(inside) > 1:
+                    clash.append((pt, inside))
+    assert wood > 1000 and not clash, f"{len(clash)} points in two parts, first {clash[:2]}"
+    front, left = model.part("LONG_APRON_FRONT"), model.part("SHORT_APRON_LEFT")
+    e = 1 / 32 + 0.01
+    for t in range(200):
+        a, b, c = ((t * 0.618) % 1, (t * 0.414) % 1, (t * 0.732) % 1)
+        # Clear of the dogbones at the tenons' lower corners, which take a little of each tenon.
+        bone = 1.5 * d['r']
+        z = Hl - (A - d['s']) + bone + c * (A - d['s'] - bone - 0.01)
+        p_long = (x0 + T + e + a * (2 * T - e - 0.01), y0 + T + 0.01 + b * (T - 0.02), z)
+        assert front.contains(*p_long), f"the long apron's tenon does not fill its notch at {p_long}"
+        p_short = (x0 + T + 0.01 + a * (T - 0.02), y0 + 2 * T + e + b * (T - e - 0.01), z)
+        assert left.contains(*p_short), f"the short apron's tenon does not fill its slot at {p_short}"
+    brace = model.part("CORNER_BRACE_FRONT_LEFT")
+    u = (d['brace_clip'] + d['brace_hyp']) / 2 - 1.75 * T
+    for pt in ((x0 + u, y0 + 1.75 * T, Hl - T / 2), (x0 + 1.75 * T, y0 + u, Hl - T / 2)):
+        assert brace.contains(*pt), f"no brace in its pocket at {pt}"
+    for p in model.parts:
+        if p.name.startswith("LEG_"):
+            assert abs(p.bounds()[0][2]) < 1e-6, p.name
+    print(f"  PASS [Table] the model is 42 x 24 x 30 in; {wood} sampled points of wood at a corner, none in two parts; "
+          "tenons fill both mortises (clear of the dogbones) and the brace sits in its pockets")
+
+
+def test_table_form_mistakes_are_refused():
+    """A table that cannot be built is refused with one sentence naming the field; a
+    table too small for corner braces builds without them and says so."""
+    assert "more than the Length" in table_error(table_form(table_width="50"))
+    assert "Enter at least" in table_error(table_form(table_length="10", table_width="10"))
+    assert "Apron Height (40.000 in)" in table_error(table_form(table_apron_h="40"))
+    assert "tenons less than 1 in" in table_error(table_form(table_apron_h="1"))
+    assert "too low for legs" in table_error(table_form(table_height="4"))
+    assert "Corner Radius (6.000 in) cuts the top's corner back" in table_error(table_form(table_corner_r="6"))
+    assert "Glue Gap" in table_error(table_form(table_glue_gap="0.5"))
+    assert "Length is not a number" in table_error(table_form(table_length="4..2"))
+    assert "Router Bit is blank" in table_error(table_form(table_tool=""))
+    cfg, w = TB.table_config_from_form(table_form(table_length="14", table_width="10", table_height="16",
+                                                  table_overhang="0.5", table_corner_r="0.25"))
+    assert not cfg['BRACES'] and w and w[0].startswith("Corner braces left out"), w
+    b = TB.build_table(cfg, "S")
+    assert b.passed and len(part_boxes(b.files[b.master_key])) == 17, b.report
+    cfg, w = TB.table_config_from_form(table_form(table_tool="1.0"))
+    assert any("wider than the slot" in x for x in w), w
+    print("  PASS [Table] form mistakes are one sentence naming the field; a small table builds without braces and says so")
+
+
+def test_table_generate_writes_a_table_folder():
+    """Generate writes "Table SVGs v1", then v2, beside any box folders, and numbers them
+    apart from the box's."""
+    import tempfile
+    from pathlib import Path
+    cfg, w = TB.table_config_from_form(table_form())
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        (out / "Box SVGs v7").mkdir()
+        v1, d1, b1 = TB.generate_table(cfg, w, out)
+        v2, d2, _ = TB.generate_table(cfg, w, out)
+        assert (v1, v2) == (1, 2) and d2.name == "Table SVGs v2"
+        names = sorted(p.name for p in d1.iterdir())
+        assert "TABLE_MASTER_LAYOUT_v1.svg" in names and "config.json" in names and len(names) == len(b1.files) + 1
+        assert C.next_version(out) == 8
+    print("  PASS [Table] Generate writes numbered Table SVGs folders apart from the box's")
+
+
+def test_table_draws_off_screen():
+    """The Wood view draws the table: birch colored, on the background, changing when turned."""
+    import wood_view
+    cfg, _ = TB.table_config_from_form(table_form())
+    renderer = wood_view.WoodRenderer(373, 320)
+    try:
+        renderer.set_model(TM.build_table_model(cfg))
+        front = renderer.render()
+        under = renderer.render(wood_view.facing(160, -20))
+    finally:
+        renderer.release()
+    px = list(front.getdata())
+    wood = [p for p in px if p[0] > p[1] + 15 > p[2] + 30 and p[0] > 120]
+    assert len(wood) > 0.08 * len(px), f"only {len(wood) / len(px):.0%} of the picture is wood colored"
+    assert front.getpixel((2, 2)) == wood_view.BACKGROUND
+    differ = sum(1 for p, q in zip(px, under.getdata()) if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 30)
+    assert differ > 0.05 * len(px)
+    print(f"  PASS [Table] drawn off screen: {len(wood) / len(px):.0%} wood, {differ / len(px):.0%} of pixels change when turned")
 
 
 if __name__ == "__main__":

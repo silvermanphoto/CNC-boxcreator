@@ -257,6 +257,16 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
         lid_w_in, lid_h_in = bottom_hatch_lid_size_in()
         parts_to_pack.append(_part("BOTTOM_HATCH_LID", bottom_lid_files, lid_w_in, lid_h_in))
 
+    svg_contents = cleat_data.get('svg_contents', {}) if cleat_data else {}
+    svg = nest_and_write(parts_to_pack, f"MASTER_LAYOUT_COMBINED_v{version}", svg_contents, problems)
+    return {f"MASTER_LAYOUT_COMBINED_v{version}.svg": svg}
+
+
+def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
+    """Nest the parts (each made by _part) on their sheets and write the master layout
+    as one flat SVG, returned as text. Shared by the box and the table. A part's files
+    may name an entry of `svg_contents` in place of their text (the cleats do)."""
+    svg_contents = svg_contents or {}
     # 2. NEST THEM
     packer = BinPacker(gap=PART_GAP)
     packer.pack_items(parts_to_pack)
@@ -284,9 +294,7 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     lines = []
     lines.append(f'<?xml version="1.0" encoding="UTF-8"?>')
     lines.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{f(canvas_w)}in" height="{f(canvas_h)}in" viewBox="0 0 {f(canvas_w)} {f(canvas_h)}">')
-    lines.append(f'  <title>MASTER_LAYOUT_COMBINED_v{version}</title>')
-
-    svg_contents = cleat_data.get('svg_contents', {}) if cleat_data else {}
+    lines.append(f'  <title>{title}</title>')
 
     for s_idx, sheet in enumerate(packer.sheets):
         sheet_x_offset = sheet_offsets[s_idx]
@@ -371,8 +379,7 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
             lines.append('  </g>')
 
     lines.append('</svg>')
-
-    return {f"MASTER_LAYOUT_COMBINED_v{version}.svg": "\n".join(lines)}
+    return "\n".join(lines)
 
 
 def path_points(d):

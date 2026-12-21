@@ -10,6 +10,10 @@ The work is done by four files beside this one:
   box_parts.py      the geometry of each part and the checks that a feature fits
   sheet_layout.py   nesting on 48 in sheets, the master layout and its check
   box_model.py      the box as 3D parts, for the window's Wood view
+Table Creator, chosen by the Box / Table switch at the top of the window:
+  table_build.py    table form values -> settings, every output file, the output folder
+  table_parts.py    the table's parts: top, laminated leg layers, aprons, corner braces
+  table_model.py    the table as 3D parts, for the Wood view
 blender_generator.py writes the 3D preview scripts; utils.py holds shared constants;
 wood_view.py draws the Wood view for the window.
 
