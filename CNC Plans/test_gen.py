@@ -128,6 +128,7 @@ def run_test():
     test_wood_face_photograph()
     print("--- Hinged lid ---")
     test_joint_roundover_is_in_the_cut_files()
+    test_joint_roundover_leaves_the_rest_as_designed()
     test_hinged_lid_cut()
     test_hinged_lid_gap_lets_it_swing()
     test_hinged_lid_stands_open_in_the_model()
@@ -1555,6 +1556,85 @@ def test_joint_roundover_is_in_the_cut_files():
         assert radii and max(radii) <= R + 1e-9, f"{label}: corner radii {radii}"
     print("  PASS [Roundover] each rail's cut outline has its joint corners at 1/8 in and a closed roundover loop around "
           "each socket that never runs along a finger's end; a box too small for the bit gets a warning and no loops")
+
+
+def test_joint_roundover_leaves_the_rest_as_designed():
+    """v1.68 changes a rail's cut outline only at the corners of its finger joints, and adds
+    the ROUNDOVER files and paths. Everything else is as before: an end finger's free side
+    and the rail's two long edges (the box's front and back edges) keep square corners, each
+    rounded corner stays within one radius of the nominal corner it replaces, and every other
+    file, and every other path in the master layout, is the same as a build with the
+    feature taken out."""
+    import box_parts as P
+    from sheet_layout import path_points
+    R = P.ROUNDOVER_RADIUS
+    near = lambda a, b, tol=2e-4: abs(a[0] - b[0]) < tol and abs(a[1] - b[1]) < tol
+
+    for label, changes in (("14 in, no glue gap", dict(width="14", height="14", depth="2.5", window_w="12", window_h="12",
+                                                         glue_gap="0", hatch_raise="0.5")),
+                           ("40 in starting box", dict(window_w="36", window_h="36")),
+                           ("stock under 1/4 in, no loops", dict(stock_thk="5"))):
+        cfg, warnings = C.config_from_form(form(**changes))
+        b = C.build_all(cfg, "TEST", list(warnings))
+        assert b.passed, f"{label}: {b.report}"
+        T = cfg['STOCK_THICKNESS'] / 25.4
+        for rail in ("TOP_RAIL", "BOTTOM_RAIL", "LEFT_RAIL", "RIGHT_RAIL"):
+            nominal_d = P.generate_rail_parts(rail, rail[0] in "TB", False, "T")[1]
+            corners = P._outline_corners(nominal_d)
+            y_lo, y_hi = min(y for _, y in corners), max(y for _, y in corners)
+            square = [c for c in corners if abs(c[1] - y_lo) < 1e-7 or abs(c[1] - y_hi) < 1e-7]
+            joint = [c for c in corners if c not in square]
+            assert len(square) >= 4 and joint, f"{label} {rail}: {len(square)} corners on the long edges, {len(joint)} at the joints"
+            cut_d, = re.findall(r'<path d="([^"]*)"', b.files[f"{rail}_PERIMETER.vTEST.svg"])
+            cut = path_points(cut_d)
+            # The long edges' corners are kept exactly: the end finger's free side and the
+            # box's front and back edges are square.
+            for c in square:
+                assert any(near(c, p) for p in cut), f"{label} {rail}: the square corner at {c} was rounded"
+            # Every joint corner is gone, replaced by an arc whose two ends lie on its two
+            # sides at no more than one radius from it.
+            for c in joint:
+                assert not any(near(c, p) for p in cut), f"{label} {rail}: the joint corner at {c} is still square"
+                ends = [p for p in cut if math.hypot(p[0] - c[0], p[1] - c[1]) <= R + 2e-4]
+                assert len(ends) >= 2, f"{label} {rail}: no rounded corner within {R} in of {c}"
+            for p in cut:
+                if not any(near(p, c) for c in square):
+                    assert any(math.hypot(p[0] - c[0], p[1] - c[1]) <= R + 2e-4 for c in joint), \
+                        f"{label} {rail}: the cut outline leaves the nominal one at {p}, away from any joint corner"
+            # Asked for no roundover, the same cut outline and no loops.
+            again, none = P.joint_cut_paths(nominal_d, T, with_roundover=False)
+            assert again == cut_d and none == [], f"{label} {rail}: with_roundover=False changed the outline or kept loops"
+
+        # Taken out, the feature leaves everything else as it was. joint_cut_paths is
+        # looked up when each rail is made, so a stand-in that returns the nominal outline
+        # builds the box as it was before v1.68.
+        real = P.joint_cut_paths
+        P.joint_cut_paths = lambda path_d, stock_thk, with_roundover=True: (path_d, [])
+        try:
+            plain = C.build_all(cfg, "TEST", list(warnings))
+        finally:
+            P.joint_cut_paths = real
+        assert plain.passed, f"{label}: {plain.report}"
+        rail_files = {k for k in b.files if re.match(r"(TOP|BOTTOM|LEFT|RIGHT)_RAIL_(PERIMETER|ROUNDOVER)\.", k)}
+        assert set(plain.files) == set(b.files) - {k for k in rail_files if "ROUNDOVER" in k}, \
+            f"{label}: files differ: {sorted(set(plain.files) ^ set(b.files))}"
+        for k in plain.files:
+            if k not in rail_files and k != b.master_key:
+                assert plain.files[k] == b.files[k], f"{label}: {k} changed with the roundover"
+
+        def other_paths(svg):
+            keep = []
+            for tag in re.findall(r"<path [^>]*>", svg):
+                name = re.search(r'id="([^"]*)"', tag)
+                name = name.group(1) if name else ""
+                if name.endswith("_ROUNDOVER") or re.match(r"(TOP|BOTTOM|LEFT|RIGHT)_OUTSIDE_CUTS$", name):
+                    continue
+                keep.append(tag)
+            return keep
+        mine, before = other_paths(b.files[b.master_key]), other_paths(plain.files[plain.master_key])
+        assert mine == before and len(mine) > 10, f"{label}: the master layout's other paths changed ({len(mine)} vs {len(before)})"
+    print("  PASS [Roundover] the rails' long-edge corners stay square, each joint corner is rounded within 1/8 in of "
+          "where it was, and every other file and master-layout path matches a build without the roundover")
 
 
 def test_hinged_lid_cut():
