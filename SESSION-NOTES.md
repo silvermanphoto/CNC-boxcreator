@@ -3,6 +3,46 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — BUILD WOOD VIEW: THE ROUNDOVER IN THE CUT FILES (v1.68)
+
+### What was found before building
+
+- Joel's machine is a Shapeoko 5 Pro and his January Carbide Create file was saved by build 838
+  (read from the file `01.26.26 CARBIDE File.c2d`, an SQLite database; its sheet is 96 x 48 in).
+- Carbide Create has no roundover tool shape (forum, staff replies): the workaround is a Contour
+  with No Offset on a line drawn where the bit's center must run. The preview does not show the
+  rounded edge. https://community.carbide3d.com/t/using-unsupported-tooling-in-carbide-create-roundover-cove-radius-bits/43723
+- His hand bit, Whiteside #1980, has a 5/32 in brass pilot and is 3/8 in across
+  (https://www.whitesiderouterbits.com/products/1980), so it cannot run in the 1/8 in cut around
+  a rail. A point-cutting roundover bit has no pilot and its point sits on the part's edge:
+  Whiteside 1568 (1/8 in radius, 1/4 in across, 1/4 in shank, $38.06 at
+  https://www.eoasaw.com/shop/1568/ and $45.99 coated at https://bitsbits.com/product/1568/) and
+  Amana 56125 ($33.31 at https://eoasaw.com/shop/56125), prices read 2026-12-20. Both are sold
+  with no guarantee against breaking the fine point.
+- Reach: from above the machine can make every corner seen in the outline (socket foot corners,
+  the two corners of a finger's end) and the rounding of the upper face along each socket. It
+  cannot make the three edges under each finger (two long seating edges and the end's inside
+  edge), which let the finger seat in the socket's rounded corners.
+
+### Joel's answers (question wizard, 2026-12-21)
+
+- Underside edges: "By hand, as now". Bit: "I have one already". Face up: "Outside face up".
+  Plan as drawn: "Yes, build it".
+
+### What was built
+
+- Outline corners at 1/8 in and one closed ROUNDOVER loop around each socket; details in
+  CLAUDE.md Current state. A first version found no sockets on any box whose stock thickness is
+  not a round number at four decimal places (15 mm is 0.5906 in), because the outline's numbers
+  are written to four places; the new test caught it.
+
+### Open
+
+- Not opened in Carbide Create and not cut. Whether to run the roundover pass before or after
+  the outside cut is Joel's call at the machine: before, the sheet is whole but the bit's fine
+  point plunges into solid wood; after, the point runs in the cut already made but the rails are
+  held only by their tabs.
+
 ## 2026-12-20 — BUILD WOOD VIEW: ROUNDOVER FROM PHOTOGRAPHS (v1.63 to v1.67)
 
 ### Joel's words, in order

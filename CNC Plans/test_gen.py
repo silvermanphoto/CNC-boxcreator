@@ -127,6 +127,7 @@ def run_test():
     test_wood_view_zooms_on_the_pointer()
     test_wood_face_photograph()
     print("--- Hinged lid ---")
+    test_joint_roundover_is_in_the_cut_files()
     test_hinged_lid_cut()
     test_hinged_lid_gap_lets_it_swing()
     test_hinged_lid_stands_open_in_the_model()
@@ -1469,6 +1470,92 @@ def test_wood_view_draws_at_any_size():
 # ==============================================================================
 # The hinged lid
 # ==============================================================================
+
+def test_joint_roundover_is_in_the_cut_files():
+    """Joel, 2026-12-20: "i want this performed by the cnc itself when rails are cut from
+    Box Creator". Each rail's outline has its joint corners rounded to 1/8 in, and a
+    ROUNDOVER file holds one closed loop around each socket for a pilotless roundover bit.
+    The loops never run along a finger's end, which is the box's corner edge."""
+    import box_model as M
+    import box_parts as P
+    from sheet_layout import path_points
+    R = P.ROUNDOVER_RADIUS
+    assert R == 0.125 and M.ROUNDOVER_RADIUS is P.ROUNDOVER_RADIUS, "the model and the cut files must round by one radius"
+
+    def inside(points, x, y):
+        hit = False
+        for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+            if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                hit = not hit
+        return hit
+
+    for label, changes in (("14 in, no glue gap", dict(width="14", height="14", depth="2.5", window_w="12", window_h="12",
+                                                         glue_gap="0", hatch_raise="0.5")),
+                           ("40 in starting box", dict(window_w="36", window_h="36"))):
+        cfg, warnings = C.config_from_form(form(**changes))
+        assert not any("roundover" in w for w in warnings), f"{label}: {warnings}"
+        b = C.build_all(cfg, "TEST", warnings)
+        assert b.passed, f"{label}: {b.report}"
+        T = cfg['STOCK_THICKNESS'] / 25.4
+        cells, _ = P.compute_finger_layout(cfg['BOX_DEPTH'], cfg['TARGET_FINGER_WIDTH'])
+        master = b.files[b.master_key]
+        for rail, sockets_per_end in (("TOP_RAIL", (cells - 1) // 2), ("BOTTOM_RAIL", (cells - 1) // 2),
+                                      ("LEFT_RAIL", (cells + 1) // 2), ("RIGHT_RAIL", (cells + 1) // 2)):
+            nominal = path_points(P.generate_rail_parts(rail, "RAIL" in rail and rail[0] in "TB", False, "T")[1])
+            cut_d, = re.findall(r'<path d="([^"]*)"', b.files[f"{rail}_PERIMETER.vTEST.svg"])
+            assert cut_d.count("M ") == 1 and cut_d.rstrip().endswith("Z"), f"{label} {rail}: the outline is not one closed path"
+            arcs = re.findall(r'A (\S+) (\S+) 0 0 [01] ', cut_d)
+            assert len(arcs) == 2 * 2 * (cells - 1), f"{label} {rail}: {len(arcs)} rounded corners, expected {4 * (cells - 1)}"
+            assert all(abs(float(a) - R) < 1e-4 and abs(float(c) - R) < 1e-4 for a, c in arcs), f"{label} {rail}: {set(arcs)}"
+            cut = path_points(cut_d)
+            for axis in (0, 1):
+                assert abs(min(p[axis] for p in cut) - min(p[axis] for p in nominal)) < 1e-4 \
+                    and abs(max(p[axis] for p in cut) - max(p[axis] for p in nominal)) < 1e-4, f"{label} {rail}: the outline changed size"
+            y_lo, y_hi = min(p[1] for p in nominal), max(p[1] for p in nominal)
+            x_lo, x_hi = min(p[0] for p in nominal), max(p[0] for p in nominal)
+            loops = re.findall(r'<path d="([^"]*)"', b.files[f"{rail}_ROUNDOVER.vTEST.svg"])
+            assert len(loops) == 2 * sockets_per_end, f"{label} {rail}: {len(loops)} roundover loops, expected {2 * sockets_per_end}"
+            for d in loops:
+                assert d.count("M ") == 1 and d.rstrip().endswith("Z"), f"{label} {rail}: a roundover loop is not closed"
+                pts = path_points(d)
+                tip = x_lo if min(p[0] for p in pts) < x_lo + 1e-4 else x_hi
+                foot = tip + T if tip == x_lo else tip - T
+                assert all(min(tip, foot) - 1e-4 <= x <= max(tip, foot) + 1e-4 for x, _ in pts), f"{label} {rail}: a loop leaves its socket"
+                mouth = sorted(y for x, y in pts if abs(x - tip) < 1e-4)
+                assert len(mouth) == 2, f"{label} {rail}: a loop meets the finger ends {len(mouth)} times"
+                # The loop is the socket: wood nowhere inside it, and along its mouth no finger end.
+                for t in (0.1, 0.5, 0.9):
+                    y = mouth[0] + (mouth[1] - mouth[0]) * t
+                    for x in (tip + (foot - tip) * 0.02, (tip + foot) / 2, foot - (foot - tip) * 0.02):
+                        assert not inside(nominal, x, y), f"{label} {rail}: a roundover loop crosses wood at {x:.3f}, {y:.3f}"
+                # Its sides and foot lie on the cut outline: wood just beyond each of them.
+                for y_side in mouth:
+                    if y_lo + 1e-4 < y_side < y_hi - 1e-4:
+                        out = -0.01 if y_side == mouth[0] else 0.01
+                        assert inside(nominal, (tip + foot) / 2, y_side + out), f"{label} {rail}: no finger beside a loop's side"
+                step = 0.01 if foot > tip else -0.01
+                assert inside(nominal, foot + step, (mouth[0] + mouth[1]) / 2), f"{label} {rail}: no wood behind a loop's foot"
+            name = rail.split("_")[0]
+            assert len(re.findall(rf'id="{name}_ROUNDOVER" data-name="ROUNDOVER"', master)) == 1, f"{label}: {name} has no ROUNDOVER path in the master layout"
+            outline, = re.findall(rf'<path d="([^"]*)" [^>]*id="{name}_OUTSIDE_CUTS"', master)
+            assert outline.count("M ") == 1, f"{label}: {name}'s outside cut is more than one outline"
+
+    # Too small for the bit: the loops are left out, a warning says why, and the corners
+    # are still rounded as far as they fit.
+    for label, changes, word in (("fingers under 1/4 in", dict(finger_width="5"), "finger"),
+                                 ("stock under 1/4 in", dict(stock_thk="5"), "stock")):
+        cfg, warnings = C.config_from_form(form(**changes))
+        told = [w for w in warnings if "joint roundover is left out" in w]
+        assert len(told) == 1 and word in told[0], f"{label}: {warnings}"
+        b = C.build_all(cfg, "TEST", warnings)
+        assert b.passed and not any("ROUNDOVER" in k for k in b.files), f"{label}: {[k for k in b.files if 'ROUND' in k]}"
+        assert 'data-name="ROUNDOVER"' not in b.files[b.master_key], f"{label}: the master layout still has a roundover"
+        cut_d, = re.findall(r'<path d="([^"]*)"', b.files["TOP_RAIL_PERIMETER.vTEST.svg"])
+        radii = {round(float(a), 4) for a in re.findall(r'A (\S+) ', cut_d)}
+        assert radii and max(radii) <= R + 1e-9, f"{label}: corner radii {radii}"
+    print("  PASS [Roundover] each rail's cut outline has its joint corners at 1/8 in and a closed roundover loop around "
+          "each socket that never runs along a finger's end; a box too small for the bit gets a warning and no loops")
+
 
 def test_hinged_lid_cut():
     """Switched off (the starting value), the hinged lid changes no file. Switched on, the

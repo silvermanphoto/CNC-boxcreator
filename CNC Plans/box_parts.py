@@ -3,7 +3,10 @@ both access panels and the hanging cleats, plus the checks that say whether a fe
 
 Every generate_* function reads the shared CONFIG dictionary (millimeters, except keys
 ending _IN, which are inches) and returns {file name: SVG text} for one part. Geometry is
-nominal: Carbide Create applies the bit offsets. Nothing here imports the window."""
+nominal: Carbide Create applies the bit offsets. The one exception is the finger joints
+of a rail's cut file, which carry Joel's 1/8 in roundover (ROUNDOVER_RADIUS): the outline's
+joint corners are rounded and a ROUNDOVER file holds the line a roundover bit follows.
+Nothing here imports the window."""
 
 import math
 from utils import (convert_to_inches, MARGIN_INCHES, CLEAT_MAX_LEN_IN, CLEAT_HOLE_FRACTIONS,
@@ -17,6 +20,15 @@ COLOR_HOLES = "#0000ff"      # Blue - circular holes
 COLOR_POCKETS = "#8fea00"    # Green - shallow pockets (motors)
 COLOR_RABBETS = "#e09500"    # Orange - rabbet channels
 COLOR_WINDOW = "#af00af"     # Purple - window cutout
+COLOR_ROUNDOVER = "#0066ff"  # Bright blue - the line a roundover bit follows around each socket
+
+# Joel's joint roundover, in inches: a constant, never a setting, and not the Router Bit
+# field. By hand it is a Whiteside #1980 pilot roundover bit in a trim router; on the
+# machine it is a point-cutting roundover bit of the same radius with no pilot, whose
+# point follows the ROUNDOVER line at this depth below the face that is up (the outside
+# face). The edges under each finger are out of the machine's reach and stay hand work
+# (Joel, 2026-12-21).
+ROUNDOVER_RADIUS = 0.125
 
 STROKE_WIDTH = "0.001"  # inches - thin stroke for CNC precision
 
@@ -166,6 +178,119 @@ def validate_rail_edge_straightness(path_data, rail_name):
         )
     
     return True
+
+def joint_roundover_problem(cfg=None):
+    """Why the machine cannot cut the joint roundover on this box, as one sentence; None
+    when it can. The bit is 2 x ROUNDOVER_RADIUS across, so it needs sockets that wide to
+    run in, fingers that wide to leave wood between two roundovers, and stock that thick
+    to leave room for the hand roundover on the other face."""
+    cfg = CONFIG if cfg is None else cfg
+    need = 2 * ROUNDOVER_RADIUS
+    stock = convert_to_inches(cfg['STOCK_THICKNESS'])
+    if stock < need - 1e-9:
+        return f'the stock is {stock:.3f} in thick and the roundover needs {need:g} in'
+    count, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg.get('TARGET_FINGER_WIDTH', 15.0))
+    if count < 3:
+        return 'the corners have no fingers'
+    finger = convert_to_inches(cell_mm - cfg.get('FIT_TOLERANCE', 0.254))
+    if finger < need - 1e-9:
+        return f'each finger is {finger:.3f} in wide and the roundover bit needs {need:g} in'
+    return None
+
+
+def _outline_corners(path_d):
+    """The corners of an outline written as 'M x y L x y ... Z': repeated points and
+    points along a straight run are dropped."""
+    numbers = [float(t) for t in path_d.replace('M', ' ').replace('L', ' ').replace('Z', ' ').split()]
+    points = []
+    for x, y in zip(numbers[0::2], numbers[1::2]):
+        if not points or abs(x - points[-1][0]) > 1e-7 or abs(y - points[-1][1]) > 1e-7:
+            points.append((x, y))
+    if len(points) > 1 and abs(points[0][0] - points[-1][0]) < 1e-7 and abs(points[0][1] - points[-1][1]) < 1e-7:
+        points.pop()
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(points)):
+            (ax_, ay_), (bx, by), (cx, cy) = points[i - 1], points[i], points[(i + 1) % len(points)]
+            if abs((bx - ax_) * (cy - by) - (by - ay_) * (cx - bx)) < 1e-9:
+                del points[i]
+                changed = True
+                break
+    return points
+
+
+def _rounded_path(points, radii, closed=True):
+    """Path data through `points`, each corner with a radius cut back and joined by an
+    arc. Coordinates are SVG's (y down), so a positive turn is a clockwise arc."""
+    cmds = []
+    n = len(points)
+    for i, ((px, py), r) in enumerate(zip(points, radii)):
+        if r <= 0 or (not closed and i in (0, n - 1)):
+            cmds.append(f"{'L' if cmds else 'M'} {f(px)} {f(py)}")
+            continue
+        (qx, qy), (nx, ny) = points[i - 1], points[(i + 1) % n]
+        din = (px - qx, py - qy)
+        dout = (nx - px, ny - py)
+        lin, lout = math.hypot(*din), math.hypot(*dout)
+        sx, sy = px - din[0] / lin * r, py - din[1] / lin * r
+        ex, ey = px + dout[0] / lout * r, py + dout[1] / lout * r
+        sweep = 1 if din[0] * dout[1] - din[1] * dout[0] > 0 else 0
+        cmds.append(f"{'L' if cmds else 'M'} {f(sx)} {f(sy)}")
+        cmds.append(f"A {f(r)} {f(r)} 0 0 {sweep} {f(ex)} {f(ey)}")
+    if closed:
+        cmds.append("Z")
+    return " ".join(cmds)
+
+
+def joint_cut_paths(path_d, stock_thk, with_roundover=True):
+    """A rail's outline as it is cut, and the lines its roundover bit follows.
+
+    `path_d` is the nominal outline, all square corners. Returned first is the same
+    outline with every corner of its finger joints rounded to ROUNDOVER_RADIUS (less
+    where a side is too short): the foot corners of each socket and the two corners of
+    each finger's end. Corners on the rail's two long edges stay square: the end
+    finger's free side, and the box's front and back edges.
+
+    Returned second is one closed loop for each socket: down one side, across the
+    foot and up the other, on the cut outline, then straight across the socket's mouth,
+    which is waste. Each side runs straight on to the finger's end, so the valley runs
+    out through the box's corner edge and the bit never turns onto that edge. A bit of
+    ROUNDOVER_RADIUS with no pilot, its point on the loop and ROUNDOVER_RADIUS deep,
+    rounds the outside face along every internal cut of the joint. Empty when
+    `with_roundover` is false."""
+    points = _outline_corners(path_d)
+    ys = [p[1] for p in points]
+    y_lo, y_hi = min(ys), max(ys)
+    xs = [p[0] for p in points]
+
+    def on_long_edge(y):
+        return abs(y - y_lo) < 1e-7 or abs(y - y_hi) < 1e-7
+
+    radii = []
+    for i, (px, py) in enumerate(points):
+        if on_long_edge(py):
+            radii.append(0.0)
+            continue
+        (qx, qy), (nx, ny) = points[i - 1], points[(i + 1) % len(points)]
+        radii.append(min(ROUNDOVER_RADIUS, math.hypot(px - qx, py - qy) / 2.0, math.hypot(nx - px, ny - py) / 2.0))
+    radius_at = {(round(px, 6), round(py, 6)): r for (px, py), r in zip(points, radii)}
+    cut_d = _rounded_path(points, radii)
+
+    loops = []
+    if with_roundover:
+        for tip, foot in ((min(xs), min(xs) + stock_thk), (max(xs), max(xs) - stock_thk)):
+            for i, (px, py) in enumerate(points):
+                nx, ny = points[(i + 1) % len(points)]
+                # The outline's numbers are written to four decimal places.
+                if abs(px - foot) > 2e-4 or abs(nx - foot) > 2e-4:
+                    continue        # not a socket's foot
+                loop = [(tip, py), (px, py), (nx, ny), (tip, ny)]
+                loop_r = [0.0, radius_at.get((round(px, 6), round(py, 6)), 0.0),
+                          radius_at.get((round(nx, 6), round(ny, 6)), 0.0), 0.0]
+                loops.append(_rounded_path(loop, loop_r))
+    return cut_d, loops
+
 
 def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_config):
     """
@@ -704,12 +829,21 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
     
     files = {}
     
-    # PERIMETER
+    # PERIMETER, as it is cut: the joints' corners rounded. `path_d`, returned to the
+    # caller for the 3D model and the overview drawing, stays the nominal outline.
+    cut_d, roundover_loops = joint_cut_paths(path_d, stock_thk, with_roundover=joint_roundover_problem() is None)
     perimeter_elements = []
     perimeter_elements.append(create_svg_header(canvas_w, canvas_h, f"{rail_name}_PERIMETER"))
-    perimeter_elements.append(create_path(path_d, COLOR_PERIMETER))
+    perimeter_elements.append(create_path(cut_d, COLOR_PERIMETER))
     perimeter_elements.append(create_svg_footer())
     files[f"{rail_name}_PERIMETER.v{version}.svg"] = "\n".join(perimeter_elements)
+
+    # ROUNDOVER: the line a pilotless roundover bit follows around each socket.
+    if roundover_loops:
+        roundover_elements = [create_svg_header(canvas_w, canvas_h, f"{rail_name}_ROUNDOVER")]
+        roundover_elements.extend(create_path(d, COLOR_ROUNDOVER) for d in roundover_loops)
+        roundover_elements.append(create_svg_footer())
+        files[f"{rail_name}_ROUNDOVER.v{version}.svg"] = "\n".join(roundover_elements)
     
     # HOLES / POCKETS
     holes_elements = []

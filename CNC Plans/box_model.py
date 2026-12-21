@@ -36,7 +36,7 @@ import math
 import re
 from bisect import bisect_left, bisect_right
 
-from box_parts import (CONFIG, generate_front_bezel_parts, generate_rail_parts,
+from box_parts import (CONFIG, ROUNDOVER_RADIUS, generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats)
 from sheet_layout import path_points
 from utils import MARGIN_INCHES, convert_to_inches
@@ -44,7 +44,6 @@ from utils import MARGIN_INCHES, convert_to_inches
 POCKET_DEPTH_FRACTION = 0.5    # motor pockets, of the stock thickness (assumed)
 CSINK_DEPTH_FRACTION = 0.25    # countersinks (assumed)
 LID_OPEN_DEGREES = 30.0        # how far a hinged lid stands open in the picture
-ROUNDOVER_RADIUS = 0.125       # inches: Joel's Whiteside #1980 pilot roundover bit, run by hand along each internal cut on both faces
 ARC_STEPS_PER_QUARTER = 5      # straight pieces in a 90 degree rounded corner
 _EPS = 1e-6
 

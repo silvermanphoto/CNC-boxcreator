@@ -56,7 +56,8 @@ Metal on a Mac) from the same part outlines the SVG files use, and redrawn as yo
 scroll to zoom in on the spot under the pointer, up to 12 times;
 double-click to return to the opening angle and size. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
-corners for Carbide Create. A socket's corners are drawn at 1/8 in, the radius of the
+corners for Carbide Create, except at the finger joints of the four rails (see
+"Joint roundover on the machine" below). A socket's corners are drawn at 1/8 in, the radius of the
 hand roundover, or at the bit's radius where that is larger, so each rounded finger fills its socket. It also shows the joints as they are after the hand
 step that follows the cut: every internal cut rounded over on both faces
 with a 1/8 in radius pilot roundover bit (Whiteside #1980) in a trim router, down each finger's side,
@@ -64,6 +65,28 @@ across the foot of the gap and up the next finger. Each finger's own end is roun
 its socket, along its two sides and its inside edge, so both sides of every seam are round. The box's corner edges stay square. A form mistake leaves the last good box on screen
 with the reason beneath it. On a computer whose graphics card cannot draw off
 screen, the app says so and shows no picture.
+
+### Joint roundover on the machine
+
+The rails are cut outside face up, and the machine cuts the part of the roundover it can
+reach from above. Each rail's outline is drawn with its joint corners rounded to 1/8 in:
+the foot corners of every socket and the two corners of every finger's end. Corners on a
+rail's two long edges stay square. Each rail also has a `ROUNDOVER` file, and the master
+layout a `ROUNDOVER` path for each rail, in bright blue: one closed loop around each
+socket. In Carbide Create give it a Contour toolpath with No Offset, 0.125 in deep, and
+a point-cutting roundover bit of 1/8 in radius with no pilot (Whiteside 1568 and Amana
+56125 are two; Carbide Create has no roundover tool shape, so its preview will not show
+the rounded edge). The bit's point follows the loop and rounds the outside face along
+both sides and the foot of the socket. Each side of a loop runs straight to the
+finger's end and the loop closes across the socket's mouth, which is waste, so the bit
+never turns along a finger's end: that edge is the box's corner edge and stays square.
+
+Out of the machine's reach, and still done by hand with a pilot roundover bit: the three
+edges under each finger (its two long edges and its end, on the inside face).
+
+A box whose stock or fingers are under 1/4 in gets no `ROUNDOVER` loops, and the result
+dialog says so. Cut one rail from scrap first: the depth of the roundover pass decides
+whether the curve meets the face cleanly.
 
 The faces show the grain of a real sheet of Baltic birch, from the tile
 `CNC Plans/birch_face.jpg`. To use a sheet of your own, photograph it square-on in

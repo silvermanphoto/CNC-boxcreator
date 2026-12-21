@@ -125,6 +125,7 @@ TOOLPATH_COLORS = {
     "RABBET": "#00ff00",
     "INSIDE WINDOW": "#ff0000",
     "SCORE": "#ffe500",
+    "ROUNDOVER": "#0066ff",     # contour with no offset, 1/8 in deep, pilotless 1/8 in roundover bit
 }
 
 
@@ -133,6 +134,7 @@ def toolpath_for_file(fname):
     that is not cut. Most specific names first: HOLES_CSINK must be tested before HOLES,
     or countersink pockets are milled as through holes."""
     if "VISUALIZATION" in fname: return None
+    if "ROUNDOVER" in fname: return "ROUNDOVER"
     if "PERIMETER" in fname: return "OUTSIDE CUTS"
     if "HATCH_LID" in fname: return "OUTSIDE CUTS"
     if "HOLES_THROUGH" in fname: return "HOLE"

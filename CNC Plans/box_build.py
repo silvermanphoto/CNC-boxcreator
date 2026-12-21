@@ -15,7 +15,7 @@ from pathlib import Path
 
 import blender_generator
 from utils import convert_to_inches
-from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN,
+from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_roundover_problem,
                        compute_finger_layout,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
@@ -29,7 +29,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.67"
+APP_VERSION = "1.68"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -307,6 +307,14 @@ def config_from_form(values):
             warnings.append(f"The {_label('tool_primary')} ({convert_to_inches(bit_mm):.4g} in) is wider than "
                             f"the narrowest cut in the finger joints ({convert_to_inches(narrowest_mm):.3f} in), so it "
                             f"cannot cut them. {remedy}")
+
+    # The joint roundover the machine cuts is one fixed bit, so it is left out where the
+    # stock or the fingers are too small for it.
+    if cells >= 3:
+        problem = joint_roundover_problem(cfg)
+        if problem:
+            warnings.append(f"The joint roundover is left out of the cut files: {problem}. "
+                            f"The joints are cut square, to be rounded by hand.")
 
     # A hinged lid must clear the side panel opposite its hinge as it starts to open.
     if cfg['HINGED_LID']:
