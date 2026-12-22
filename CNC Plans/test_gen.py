@@ -699,18 +699,37 @@ def test_codex_review_of_the_one_page_window():
         return sum(1 for a, b in zip(at, at[1:] + at[:1]) if a[0] < left and b[0] < left and abs(a[1] - b[1]) > 0.05)
 
     # A Depth that is an exact half number of fingers: 13.5 of them, and 5.5.
-    for depth, finger, bit, cells in (("125.55", "9.3", "0.375", 15), ("70.4", "12.8", "0.25", 7)):
+    for depth, finger, bit, cells in (("125.55", "9.3", "0.375", 15), ("70.4", "12.8", "0.25", 7),
+                                      ("54.999999995", "10", "0.375", 5)):
         cfg, warnings = C.config_from_form(dict(good, window_enabled=False, depth=depth, depth_unit="mm",
                                                 finger_width=finger, tool_primary=bit, glue_gap="0"))
         layout = form_state.joint_layout(cfg, warnings, "mm")
         assert layout.cells == rail_cells(cfg) == cells, (depth, layout.cells, rail_cells(cfg))
-        assert layout.bit_too_wide == (bit == "0.375")
+        assert layout.bit_too_wide == (cfg['BOX_DEPTH'] / cells < cfg['TOOL_D_PRIMARY'])
+        if depth == "54.999999995":
+            continue                    # a hair under the half: no unit but its own can hold it
         there = float(finger) / 25.4
         for back in (repr(there), repr(there * 25.4)):      # shown in inches, and back
             unit = "in" if back == repr(there) else "mm"
             again, _ = C.config_from_form(dict(good, window_enabled=False, depth=depth, depth_unit="mm", glue_gap="0",
                                                finger_width=back, finger_width_unit=unit, tool_primary=bit))
             assert form_state.joint_layout(again, [], "mm").cells == rail_cells(again) == cells, (depth, back)
+
+    # A number shown in another unit than it was typed in is read as it was typed: a square
+    # table stays square, and 24 in high through millimeters is the same master layout.
+    def shown_in_mm(values, name):
+        full = repr(float(values[name]) * 25.4)
+        return dict(values, **{name: full, name + '_unit': "mm", 'typed_as': {name: [full, "mm", values[name], "in"]}})
+
+    bench = {**good, **table_build.STYLE_STARTS["waterfall"], 'table_style': "waterfall", 'table_length': "42",
+             'table_width': "24", 'table_height': "24"}
+    square = dict(good, table_length="24", table_width="24")
+    for values, name in ((bench, 'table_height'), (square, 'table_length')):
+        built = [table_build.build_table(table_build.table_config_from_form(form_state.values_in_play(v))[0], "T").files
+                 for v in (values, shown_in_mm(values, name))]
+        assert built[0] == built[1], f"{name} through millimeters changed a file"
+    stale = dict(shown_in_mm(square, 'table_length'), table_length="700")       # typed over since
+    assert form_state.values_in_play(stale)['table_length'] == "700"
 
     # What Generate warns of is known before it, and each has a title.
     bins = dict(good, width="40", height="33", depth="11.5", tilt_bins_enabled=True)

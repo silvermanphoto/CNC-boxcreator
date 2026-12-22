@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import box_build
 import table_build
-from box_parts import compute_finger_layout
+from box_parts import box_joint
 from table_parts import FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL, pedestal_dims, waterfall_dims
 
 # The fields that belong to each of the box's options.
@@ -19,6 +19,17 @@ OPTION_FIELDS = {
     'motor_enabled': ('motor_x_val',),
     'hatch_enabled': ('hatch_width_pct', 'hatch_height_pct', 'hatch_raise'),
     'bottom_hatch_enabled': ('bottom_hatch_w', 'bottom_hatch_x_pct'),
+}
+# Each measurement field and the in/mm switch beside it.
+UNIT_FIELDS = {
+    'width': 'width_unit', 'height': 'height_unit', 'depth': 'depth_unit',
+    'stock_thk': 'stock_unit', 'glue_gap': 'glue_gap_unit',
+    'finger_width': 'finger_width_unit',
+    'lid_fit_adjustment': 'lid_fit_unit', 'window_w': 'window_w_unit',
+    'window_h': 'window_h_unit', 'hatch_raise': 'hatch_raise_unit',
+    'lid_gap': 'lid_gap_unit', 'tilt_ledge': 'tilt_ledge_unit',
+    'bottom_hatch_w': 'bottom_hatch_w_unit', 'bottom_hatch_h': 'bottom_hatch_h_unit',
+    **{key[:-5]: key for key in table_build.TABLE_FORM_DEFAULTS if key.endswith('_unit')},
 }
 FRONT_PANEL_OPTIONS = ('window_enabled', 'hinged_lid_enabled')      # tilt-out bins take the front panel's place
 STYLED_FIELDS = ('table_overhang', 'table_corner_r', 'table_apron_h', 'table_braces', 'table_finger_width')
@@ -40,13 +51,22 @@ def fields_out_of_play(values):
 def values_in_play(values):
     """The form's values as the engine should read them. A hidden field gives its starting
     value, so a mistake typed there earlier cannot stop a design it has no part in, and
-    bins switch the front panel's own options off. The form keeps what was typed."""
+    bins switch the front panel's own options off. The form keeps what was typed.
+
+    A number shown in another unit than it was typed in is read as it was typed, so a click
+    on a unit moves no cut. 'typed_as' holds those: field -> [the number in the unit shown,
+    that unit, the number typed, its unit]. An entry that no longer fits its field, as in a
+    settings file changed by hand, is passed over."""
     starts = {**box_build.FORM_DEFAULTS, **table_build.TABLE_FORM_DEFAULTS}
-    used = dict(values)
+    used = dict(values, finger_width_shown_unit=values['finger_width_unit'])
+    for name, (number, unit, typed, typed_unit) in (values.get('typed_as') or {}).items():
+        switch = UNIT_FIELDS.get(name)
+        if switch and str(values[name]) == number and values[switch] == unit:
+            used[name], used[switch] = typed, typed_unit
     for name in fields_out_of_play(values):
         used[name] = starts[name]
-        if name + '_unit' in starts:
-            used[name + '_unit'] = starts[name + '_unit']
+        if name in UNIT_FIELDS:
+            used[UNIT_FIELDS[name]] = starts[UNIT_FIELDS[name]]
     if values['tilt_bins_enabled']:
         for option in FRONT_PANEL_OPTIONS:
             used[option] = False
@@ -95,7 +115,7 @@ class JointLayout:
 def joint_layout(cfg, warnings, finger_unit):
     """The layout for a box or a waterfall bench; None for a piece with no finger joints."""
     if 'TOTAL_WIDTH' in cfg:
-        cells, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg['TARGET_FINGER_WIDTH'])
+        cells, cell_mm = box_joint(cfg)
         gap_mm = cfg['FIT_TOLERANCE']
     elif cfg['STYLE'] == WATERFALL:
         d = waterfall_dims(cfg)

@@ -18,6 +18,13 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   box gives 21 SVG files identical to v1.75's. v1.78 only thins the wall shadow at the picture's edges. The model takes about 33 ms there alone
   and 47 ms inside the suite, against a limit of 50: a busy Mac can miss it.
 
+- Codex's second look, at v1.77, found five fixes incomplete; all five are finished in v1.79. Its cases:
+  a waterfall bench 42 x 24 x 24 in whose sides turned 90 degrees on the sheet after Height went to mm;
+  a square 24 in table refused after the same click; Depth 54.999999995 mm with 10 mm fingers; an Apron
+  Height of 4.0 typed for the bench and lost on the way through Pedestal; a failed drawing followed by
+  a bad number; the assembled line at 1,240 points wide. The first three are in the suite, the rest in
+  the cloud script. Cut files of four designs (starting, example, 14 in box, bins) match v1.75.
+
 ## 2026-12-22 — ONE PAGE: the window redesigned with Codex (v1.76)
 
 - Joel asked for a design consultation with Codex, readable whole in his Team Chat. Exchange

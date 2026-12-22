@@ -16,7 +16,7 @@ from pathlib import Path
 import blender_generator
 from utils import MARGIN_INCHES, convert_to_inches
 from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_roundover_problem,
-                       compute_finger_layout,
+                       compute_finger_layout, box_joint,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
                        generate_combined_visualization, hatch_lid_nests, rear_hatch_lid_in,
@@ -30,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.78"
+APP_VERSION = "1.79"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -274,7 +274,7 @@ def config_from_form(values):
     # The finger joints run along the Depth. Each finger is one cell of the layout less
     # half the Glue Gap on each inner side, so a gap of half a cell or more cuts the
     # fingers to slivers, removes them or turns them inside out (CNC-102).
-    cells, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg['TARGET_FINGER_WIDTH'])
+    cells, cell_mm = box_joint(cfg)
     gap_mm = cfg['FIT_TOLERANCE']
     if gap_mm < 0:
         raise InputError(f"{_label('glue_gap')} must be zero or more.")
@@ -282,7 +282,7 @@ def config_from_form(values):
         raise InputError(f"{_label('glue_gap')} ({gap_mm:.3f} mm, {convert_to_inches(gap_mm):.4f} in) must be less than "
                          f"half the width of a finger ({cell_mm / 2.0:.3f} mm), or the fingers are cut away. "
                          f"Check its in/mm switch.")
-    finger_unit = values['finger_width_unit']
+    finger_unit = values.get('finger_width_shown_unit') or values['finger_width_unit']      # as the field shows it
 
     def in_finger_unit(mm, up):
         """A finger width in the unit chosen for Finger Width, rounded the safe way."""

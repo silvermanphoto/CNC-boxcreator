@@ -123,6 +123,12 @@ def compute_finger_layout(edge_len_mm, target_width_mm):
     actual_width_mm = edge_len_mm / count
     return count, actual_width_mm
 
+def box_joint(cfg):
+    """The box's finger joint as (cells, one cell's width in mm). Every finger edge of the
+    box runs along its Depth, and the checks, the joint drawing and the rails all take the
+    joint from here: worked out from a depth in inches it could come out a count apart."""
+    return compute_finger_layout(cfg['BOX_DEPTH'], cfg.get('TARGET_FINGER_WIDTH', 15.0))
+
 def validate_rail_edge_straightness(path_data, rail_name):
     """
     Check that top and bottom edges are perfectly straight lines.
@@ -191,7 +197,7 @@ def joint_roundover_problem(cfg=None):
     stock = convert_to_inches(cfg['STOCK_THICKNESS'])
     if stock < need - 1e-9:
         return f'the stock is {stock:.3f} in thick and the roundover needs {need:g} in'
-    count, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg.get('TARGET_FINGER_WIDTH', 15.0))
+    count, cell_mm = box_joint(cfg)
     if count < 3:
         return 'the corners have no fingers'
     finger = convert_to_inches(cell_mm - cfg.get('FIT_TOLERANCE', 0.254))
@@ -343,7 +349,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # TOP EDGE (Left to Right)
     # -------------------------------------------------------------------------
     if top_type:
-        count, finger_w_mm = compute_finger_layout(width_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -381,7 +387,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # -------------------------------------------------------------------------
     rx = ax + width_in
     if right_type:
-        count, finger_w_mm = compute_finger_layout(height_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -430,7 +436,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # -------------------------------------------------------------------------
     by = ay + height_in
     if bottom_type:
-        count, finger_w_mm = compute_finger_layout(width_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -461,7 +467,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # -------------------------------------------------------------------------
     lx = ax
     if left_type:
-        count, finger_w_mm = compute_finger_layout(height_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
