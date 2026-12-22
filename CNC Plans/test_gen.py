@@ -156,6 +156,7 @@ def run_test():
     test_tilt_bins_cut_files_mirror_and_have_no_dogbones()
     test_tilt_bins_swing_without_touching()
     test_tilt_bins_dust_slots_in_the_ledge()
+    test_play_opens_and_shuts_what_swings()
     test_tilt_bins_refuse_what_cannot_be_built()
 
     print("ALL ACCEPTANCE TESTS PASSED")
@@ -1626,6 +1627,8 @@ def _view_without_a_window(renderer, model):
             self.renderer, self.rotation, self.home = renderer, wood_view.start_rotation(), wood_view.start_rotation()
             self.framed, self.turned, self._about, self._pending = True, None, None, None
             self._side, self._swiped = 1.0, (0.0, 0, 0)
+            self.clock = self._ticking = None
+            self._widening, self._ticked, self.play_row, self.fills = 0.0, 0.0, 0, True
 
         def _redraw(self):
             self._pending = None
@@ -1635,6 +1638,9 @@ def _view_without_a_window(renderer, model):
             self._pending = True
 
         def after_cancel(self, _waiting):
+            pass
+
+        def _offer_play(self, _moves):
             pass
 
         def spot_of(self, point):
@@ -2673,6 +2679,80 @@ def test_tilt_bins_dust_slots_in_the_ledge():
     c, w = C.config_from_form(console_form(tilt_dust_slots=True, width="8"))
     assert not c['TILT_DUST'] and any("Dust slots left out" in s for s in w), w
     print("  PASS [Bins] dust slots: 4 of 1/2 in in each ledge, open at 3 angles of the swing; no other part changes")
+
+
+def test_play_opens_and_shuts_what_swings():
+    """Joel, 2026-12-22: a Play button that opens and shuts a hinged lid and the tilt-out bins,
+    as his Blender file does. A box with neither has nothing to play. It starts from the still
+    picture and takes one after the other from shut to open and back with no jump. What the
+    graphics card is told to do puts every bin where the engine puts it at that angle, and the
+    whole swing stays in the picture. Not playing, the picture is the still one."""
+    import box_model, wood_view
+    import numpy as np
+    from PIL import ImageChops
+    assert C.build_model(C.config_from_form(form())[0]).swings == []
+    cfg, _ = C.config_from_form(console_form())
+    d, bins = TILT.tilt_dims(cfg), C.build_model(cfg)
+    lids = {side: C.build_model(C.config_from_form(form(hinged_lid_enabled=True, hinge_side=side, width="14", height="10",
+                                                        depth="5", motor_enabled=False))[0]) for side in C.HINGE_SIDES}
+    for model in (bins, *lids.values()):
+        swings = model.swings
+        names = {p.name for p in model.parts}
+        assert swings and all(s.names <= names for s in swings)
+        start = wood_view.still_moment(swings)
+        assert np.allclose(wood_view.opened_at(start, len(swings)), [s.shown for s in swings]), "Play starts with a jump"
+        assert all(np.allclose(wood_view._swing_matrix(s, s.shown), np.eye(4)) for s in swings)
+        shares = np.array([wood_view.opened_at(start + k * 0.02, len(swings)) for k in range(1000)])
+        assert np.abs(np.diff(shares, axis=0)).max() < 0.03 and shares.min() == 0.0 and shares.max() == 1.0
+        assert (shares.min(axis=1) == 1.0).any() and (shares.max(axis=1) == 0.0).any(), "never all open, or never all shut"
+    assert [sorted(s.names)[0][-1] for s in bins.swings] == ["2", "1"], "the top bin goes first"
+
+    # The matrices against the engine's own turned parts.
+    for share in (0.0, 0.4, 1.0):
+        turned = {p.name: p for p in TILT_MODEL.bin_parts(d, d['bit'] / 2, [share * d['open_deg']] * d['n'])}
+        for swing in bins.swings:
+            assert len(swing.names) == 5
+            m = wood_view._swing_matrix(swing, share)
+            for name in swing.names:
+                for at in ((0.0, 0.0, 0.0), (3.0, 1.0, 0.5)):
+                    moved = m[:3, :3] @ bins.part(name).to_box(*at) + m[:3, 3]
+                    assert np.abs(moved - turned[name].to_box(*at)).max() < 1e-9, (name, share)
+    # Shut, a lid's face is flush with the panel it replaces; open, it stands square to the box.
+    for side, model in lids.items():
+        lid, swing = model.part("FRONT_BEZEL"), model.swings[0]
+        facing = [wood_view._swing_matrix(swing, share)[:3, :3] @ lid.ez for share in (0.0, 1.0)]
+        assert np.allclose(facing[0], (0, 1, 0)) and abs(facing[1][1]) < 1e-9, (side, facing)
+
+    renderer = wood_view.WoodRenderer(500, 440)
+    try:
+        for model in (bins, lids["top"], lids["left"]):
+            view = _view_without_a_window(renderer, model)
+            still = renderer.render(scale=1, zoom=view.size, shift=view.place)
+            count = len(model.swings)
+            renderer.pose([s.shown for s in model.swings])
+            same = renderer.render(scale=1, zoom=view.size, shift=view.place)
+            assert max(hi for _, hi in ImageChops.difference(still, same).getextrema()) <= 2, "Play starts with another picture"
+            for turn in (wood_view.start_rotation(), wood_view.facing(-60, 10)):
+                renderer.pose([1.0] * count)
+                zoom, shift = renderer.framing(turn)
+                pictures = []
+                for share in (0.0, 0.5, 1.0):
+                    renderer.pose([share] * count)
+                    pictures.append(renderer.render(turn, scale=1, zoom=zoom, shift=shift))
+                    ids = np.frombuffer(renderer.device.queue.read_texture(
+                        {"texture": renderer._targets[1]["ids"], "mip_level": 0, "origin": (0, 0, 0)},
+                        {"offset": 0, "bytes_per_row": 500 * 8, "rows_per_image": 440}, (500, 440, 1)), dtype=np.float32)
+                    drawn = ids.reshape(440, 500, 2)[:, :, 0] > 0
+                    assert drawn.any() and not (drawn[:20].any() or drawn[-20:].any() or drawn[:, :20].any() or drawn[:, -20:].any()), \
+                        f"open by {share}, it reaches the picture's edge"
+                assert all(ImageChops.difference(a, b).getbbox() for a, b in zip(pictures, pictures[1:])), "nothing moved"
+            renderer.pose(None)
+            again = renderer.render(scale=1, zoom=view.size, shift=view.place)
+            assert ImageChops.difference(still, again).getbbox() is None
+    finally:
+        renderer.release()
+    print("  PASS [Play] a lid at each of its four edges and the bins, top one first, open and shut from the still picture on, "
+          "each where the engine puts it, and whole in the picture")
 
 
 def test_tilt_bins_refuse_what_cannot_be_built():

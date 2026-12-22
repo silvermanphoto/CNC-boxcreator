@@ -190,7 +190,8 @@ CNC Plans/                   the live generator, its output sets, and
   form_state.py              which fields are in play, the readouts, and the
                              warnings gathered by feature
   wood_view.py               the Wood view: draws the box as birch plywood,
-                             in the preview and in its own large window
+                             in the preview and in its own large window, and
+                             plays the opening of lids and tilt-out bins
   box_build.py               the engine's front door: form values to settings,
                              settings to files, files to disk; holds the
                              app's name and version

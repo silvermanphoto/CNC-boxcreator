@@ -14,7 +14,7 @@ The dowels are drawn as plywood, flush with the case's outside.
 
 import math
 
-from box_model import (Part, Solid, sliced, clean_ring, rect_ring, circle_ring, _swing, _finger_section,
+from box_model import (Part, Solid, Swing, sliced, clean_ring, rect_ring, circle_ring, _swing, _finger_section,
                        ACROSS, ROUNDOVER_RADIUS)
 from tilt_parts import (PIN_DIA_IN, TILT_SIDE_GAP_IN, side_islands, slot_ring, front_outline, front_slot,
                         shelf_outline, rail_features, ledge_outline)
@@ -49,6 +49,19 @@ def _hand_slot_cuts(d, T):
         ring = clean_ring(front_slot(d, r - math.sqrt(r * r - deep * deep)).ring(), True)
         cuts += [(ring, za, zb, False), (ring, T - zb, T - za, False)]
     return cuts
+
+
+def _pivot(d, k):
+    """The middle of the line that bin `k` turns about, the bottom bin being 0."""
+    return (0.0, d['D'] / 2.0 - d['T'] / 2.0 - d['P'][0], -d['H'] / 2.0 + d['bin_floors'][k] + d['P'][1])
+
+
+def bin_swings(d):
+    """What moves: every bin from shut to its stop, the top one first and shown open, as
+    bin_parts draws them when it is not told otherwise."""
+    return [Swing([f"BIN_{what}_{k + 1}" for what in ("SIDE_LEFT", "SIDE_RIGHT", "FRONT", "RAMP", "LEDGE")],
+                  _pivot(d, k), X, d['open_deg'], float(k == d['n'] - 1))
+            for k in reversed(range(d['n']))]
 
 
 def bin_parts(d, radius, open_degrees=None):
@@ -119,9 +132,8 @@ def bin_parts(d, radius, open_degrees=None):
         own += [ramp, ledge]
 
         if open_degrees[k]:
-            pivot = box(d['P'][0], d['P'][1])
             for part in own:
-                _swing(part, pivot, X, open_degrees[k])
+                _swing(part, _pivot(d, k), X, open_degrees[k])
         parts += own
 
         # The dowels, fixed in the case sides.

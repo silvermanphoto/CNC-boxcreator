@@ -3,7 +3,8 @@
 WoodRenderer draws a box_model.Model off screen through Metal, by way of the wgpu
 package, at double size, reduces it and returns a Pillow picture. It opens no window,
 so the tests use it directly. WoodView is the Tk widget that shows those pictures in
-the app and turns, moves and zooms it as Blender does (trackpad.py). WoodWindow is the same view in a
+the app, turns, moves and zooms it as Blender does (trackpad.py), and plays the opening
+and shutting of what swings. WoodWindow is the same view in a
 window of its own, drawn as large as that window is made.
 
 The wood is drawn from each point's place in its own part: how deep it lies in the
@@ -39,7 +40,7 @@ struct Scene {
     light: mat4x4<f32>,        // the viewer's directions to the key lamp's
     proj: mat4x4<f32>,
     center: vec4<f32>,         // xyz the middle of the box; w how far away the eye is
-    to_light: vec4<f32>,       // xyz toward the key lamp, as the viewer sees it; w the box's radius
+    to_light: vec4<f32>,       // xyz toward the key lamp, as the viewer sees it; w the reach of all that it draws
     wall_light: vec4<f32>,     // xyz the direction the wall shadow is thrown from; w where the wall stands
     wood: vec4<f32>,           // x sheet thickness in inches; y ply count; z how far apart two touching parts may be
     photo: vec4<f32>,          // xy the inches of wood the face photograph covers; z 1 when there is one
@@ -48,6 +49,8 @@ struct Scene {
 '''
 
 _BOX = _SCENE + '''
+// How each part, by its number, has moved from where the model places it.
+@group(0) @binding(1) var<storage, read> moves: array<mat4x4<f32>>;
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
 @group(1) @binding(2) var face_photo: texture_2d<f32>;
@@ -71,13 +74,14 @@ struct Point {
 };
 
 fn turned(v: vec3<f32>) -> vec3<f32> { return (scene.rot * vec4<f32>(v, 0.0)).xyz; }
+fn moved(v: vec4<f32>, part: vec2<f32>) -> vec3<f32> { return (moves[u32(part.y + 0.5)] * v).xyz; }
 fn to_lamp(v: vec3<f32>) -> vec3<f32> { return (scene.light * vec4<f32>(v, 0.0)).xyz; }
 
 @vertex
 fn vs_picture(c: Corner) -> Point {
     let radius = scene.to_light.w;
-    let p = turned(c.pos - scene.center.xyz);
-    let n = turned(c.nrm);
+    let p = turned(moved(vec4<f32>(c.pos, 1.0), c.part) - scene.center.xyz);
+    let n = turned(moved(vec4<f32>(c.nrm, 0.0), c.part));
     var o: Point;
     o.pos = p - vec3<f32>(0.0, 0.0, scene.center.w);
     o.nrm = n;
@@ -93,15 +97,15 @@ fn vs_picture(c: Corner) -> Point {
 
 // What the key lamp sees: only depth is kept.
 @vertex
-fn vs_lamp(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
-    let d = to_lamp(turned(pos - scene.center.xyz)) / scene.to_light.w;
+fn vs_lamp(@location(0) pos: vec3<f32>, @location(4) part: vec2<f32>) -> @builtin(position) vec4<f32> {
+    let d = to_lamp(turned(moved(vec4<f32>(pos, 1.0), part) - scene.center.xyz)) / scene.to_light.w;
     return vec4<f32>(d.xy, 0.5 - 0.5 * d.z, 1.0);
 }
 
 // The box flattened onto the wall behind it, along the wall lamp's rays.
 @vertex
-fn vs_wall(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
-    let p = turned(pos - scene.center.xyz);
+fn vs_wall(@location(0) pos: vec3<f32>, @location(4) part: vec2<f32>) -> @builtin(position) vec4<f32> {
+    let p = turned(moved(vec4<f32>(pos, 1.0), part) - scene.center.xyz);
     let wall_z = scene.wall_light.w;
     let w = p - scene.wall_light.xyz * ((p.z - wall_z) / scene.wall_light.z);
     return scene.proj * vec4<f32>(w.xy, wall_z - scene.center.w, 1.0);
@@ -317,6 +321,40 @@ def facing(turn, tilt):
     return _turn('x', tilt) @ _turn('y', turn) @ _UPRIGHT
 
 
+def _swing_matrix(swing, opened):
+    """The 4x4 that takes a box_model.Swing's parts from where the model has them to `opened`, 0 to 1."""
+    angle = math.radians(swing.degrees * (opened - swing.shown))
+    x, y, z = swing.axis
+    cross = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    m = np.eye(4)
+    m[:3, :3] += math.sin(angle) * cross + (1.0 - math.cos(angle)) * cross @ cross
+    m[:3, 3] = swing.pivot - m[:3, :3] @ swing.pivot
+    return m
+
+
+# Play, in seconds: one after the other each lid or bin opens, all stand open, and in the
+# same order they shut. As in Joel's Blender file of the shoe console, the top bin goes first.
+OPENING, BETWEEN, STANDING = 1.4, 0.3, 0.9
+
+
+def opened_at(clock, count):
+    """How far open each of `count` swings is at this moment of Play, 0 to 1. It repeats."""
+    half = count * (OPENING + BETWEEN) + STANDING
+    shutting, moment = divmod(clock % (2.0 * half), half)
+
+    def share(k):
+        done = min(max((moment - k * (OPENING + BETWEEN)) / OPENING, 0.0), 1.0)
+        done = 0.5 - 0.5 * math.cos(math.pi * done)         # starts and stops gently
+        return 1.0 - done if shutting else done
+    return [share(k) for k in range(count)]
+
+
+def still_moment(swings):
+    """The moment of Play at which everything stands as the still picture shows it: the
+    first lid or bin partly or all the way open, the others shut."""
+    return OPENING * math.acos(1.0 - 2.0 * swings[0].shown) / math.pi
+
+
 def _as_columns(matrix):
     """A 3x3 or 4x4 as the 16 numbers of a 4x4 the graphics card reads, column by column."""
     m = np.eye(4)
@@ -421,7 +459,9 @@ class WoodRenderer:
 
         self.scene = device.create_buffer(size=272, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
         scene_entry = {"binding": 0, "visibility": stage.VERTEX | stage.FRAGMENT, "buffer": {"type": "uniform"}}
-        scene_layout = device.create_bind_group_layout(entries=[scene_entry])
+        scene_layout = device.create_bind_group_layout(entries=[
+            scene_entry, {"binding": 1, "visibility": stage.VERTEX, "buffer": {"type": "read-only-storage"}}])
+        self._scene_layout = scene_layout
         shadow_layout = device.create_bind_group_layout(entries=[
             {"binding": 0, "visibility": stage.FRAGMENT, "texture": {"sample_type": "depth"}},
             {"binding": 1, "visibility": stage.FRAGMENT, "sampler": {"type": "comparison"}},
@@ -445,8 +485,6 @@ class WoodRenderer:
             scene_entry,
             {"binding": 1, "visibility": stage.FRAGMENT, "texture": {"sample_type": "float"}},
             {"binding": 2, "visibility": stage.FRAGMENT, "texture": {"sample_type": "unfilterable-float"}}])
-        self.scene_group = device.create_bind_group(layout=scene_layout, entries=[
-            {"binding": 0, "resource": {"buffer": self.scene}}])
         self.shadow_group = device.create_bind_group(layout=shadow_layout, entries=[
             {"binding": 0, "resource": self.shadow_view},
             {"binding": 1, "resource": device.create_sampler(compare="less-equal", mag_filter="linear",
@@ -467,7 +505,8 @@ class WoodRenderer:
             {"format": "float32x3", "offset": 36, "shader_location": 3},
             {"format": "float32x2", "offset": 48, "shader_location": 4}]}]
         place_only = [{"array_stride": 56, "attributes": [
-            {"format": "float32x3", "offset": 0, "shader_location": 0}]}]
+            {"format": "float32x3", "offset": 0, "shader_location": 0},
+            {"format": "float32x2", "offset": 48, "shader_location": 4}]}]
         depth = {"format": "depth32float", "depth_write_enabled": True, "depth_compare": "less"}
 
         def pipeline(groups, vertex, buffers, fragment=None, target=None, depth_stencil=None, samples=1):
@@ -498,7 +537,7 @@ class WoodRenderer:
         self.light = np.array([lx, np.cross(to_light, lx), to_light])
 
         self._wgpu = wgpu
-        self.corners_buffer = None
+        self.corners_buffer = self.moves_buffer = None
         self.model = None
         self.count = 0
         self.wall = None
@@ -570,14 +609,49 @@ class WoodRenderer:
         lo, hi = (np.array(b) for b in model.bounds())
         self.center = (lo + hi) / 2.0
         self.radius = float(np.linalg.norm(hi - lo)) / 2.0
-        self.corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
-                                 for z in (lo[2], hi[2])]) - self.center
+        self.still = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                               for z in (lo[2], hi[2])]) - self.center
+        self.swept = self._swept(model) - self.center if model.swings else self.still
+        self.reach = max(self.radius, float(np.linalg.norm(self.swept, axis=1).max()))
+        if self.moves_buffer is not None:
+            self.moves_buffer.destroy()
+        self.moves_buffer = self.device.create_buffer(
+            size=64 * len(model.parts), usage=self._wgpu.BufferUsage.STORAGE | self._wgpu.BufferUsage.COPY_DST)
+        self.scene_group = self.device.create_bind_group(layout=self._scene_layout, entries=[
+            {"binding": 0, "resource": {"buffer": self.scene}},
+            {"binding": 1, "resource": {"buffer": self.moves_buffer}}])
         self.floor = floor
         self.footprint = []
         if floor:
             faces = data[:, :3].reshape(-1, 3, 3)
             self.footprint = faces[(faces[:, :, 2] < lo[2] + 0.01).all(axis=1)] - self.center
         self.model = model
+        self.pose(None)
+
+    @staticmethod
+    def _swept(model):
+        """Points around all the space the piece takes up, from shut to open."""
+        moving = frozenset().union(*(s.names for s in model.swings))
+        lo, hi = model.bounds([p.name for p in model.parts if p.name not in moving])
+        points = [np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])]
+        for swing in model.swings:
+            own = np.array([part.to_box(x, y, z) for part in model.parts if part.name in swing.names
+                            for x, y in part.nominal for z in (0.0, part.thickness)])
+            for opened in np.linspace(0.0, 1.0, 13):
+                move = _swing_matrix(swing, opened)
+                points.append(own @ move[:3, :3].T + move[:3, 3])
+        return np.concatenate(points)
+
+    def pose(self, opened):
+        """Move what swings: `opened` says how far open each of the model's swings is, 0 shut
+        to 1 open. None puts everything where the model has it. Only the matrices go to the
+        graphics card, so this costs next to nothing. `corners`, what the piece is framed by,
+        takes in the whole swing except while it is still."""
+        self.corners = self.still if opened is None else self.swept
+        moves = np.tile(np.eye(4), (len(self.model.parts), 1, 1))
+        for swing, share in zip(self.model.swings, opened or ()):
+            moves[[part.name in swing.names for part in self.model.parts]] = _swing_matrix(swing, share)
+        self.device.queue.write_buffer(self.moves_buffer, 0, moves.transpose(0, 2, 1).astype('f4').tobytes())
 
     def _distance(self):
         """From the eye to the model's center: near enough that the sphere around the
@@ -633,9 +707,9 @@ class WoodRenderer:
         rot = start_rotation() if rotation is None else np.asarray(rotation, dtype=np.float64)
         w, h, k = self.width, self.height, self.scale if scale is None else scale
         target = self._target(k)
-        radius = self.radius
+        reach = self.reach
         dist = self._distance()
-        near, far = dist - radius * 1.1, dist + radius * 4.0
+        near, far = dist - reach * 1.1, dist + reach * 4.0
         f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
         # Depth runs from 0 at the near plane to 1 at the far one.
         proj = np.array([[f * h / w, 0, 0, 0], [0, f, 0, 0],
@@ -643,12 +717,12 @@ class WoodRenderer:
                          [0, 0, -1, 0]])
         # Zoom after the perspective, so the box is drawn again at full sharpness.
         proj = np.array([[zoom, 0, 0, shift[0]], [0, zoom, 0, shift[1]], [0, 0, 1, 0], [0, 0, 0, 1]]) @ proj
-        # The wall the shadow falls on stands just behind the box's farthest corner.
-        wall_z = float((self.corners @ rot.T)[:, 2].min()) - radius * 0.02
+        # The wall the shadow falls on stands just behind the box's farthest corner, lid open or shut.
+        wall_z = float((self.swept @ rot.T)[:, 2].min()) - reach * 0.02
         stock = float(self.model.stock)
         device.queue.write_buffer(self.scene, 0, np.concatenate([
             _as_columns(rot), _as_columns(self.light), _as_columns(proj),
-            [*self.center, dist], [*self.to_light, radius], [*WALL_LIGHT, wall_z],
+            [*self.center, dist], [*self.to_light, reach], [*WALL_LIGHT, wall_z],
             [stock, float(self.model.plies), stock * 0.5, 0.0], self.photo]).astype('f4').tobytes())
 
         def draw(encoder, pipeline, groups, color=None, depth=None, resolve=None):
@@ -728,7 +802,8 @@ class WoodRenderer:
             return
         if self.corners_buffer is not None:
             self.corners_buffer.destroy()
-            self.corners_buffer = None
+            self.moves_buffer.destroy()
+            self.corners_buffer = self.moves_buffer = None
         self._drop_targets()
         self._shadow.destroy()
         self.scene.destroy()
@@ -741,6 +816,8 @@ class WoodRenderer:
 # ==============================================================================
 
 import tkinter as tk          # noqa: E402  (the renderer above needs no window)
+
+from window_widgets import PlayButton   # noqa: E402
 
 
 # A picture with more points than this is drawn at its own size and not at double, so a
@@ -756,11 +833,16 @@ class WoodView(tk.Frame):
 
     With all of the piece in the picture it turns about its own center, which stays where it
     is. Closer in, it turns about the wood under the pointer. With `fills`, the picture is as
-    large as the space the widget is given, and is drawn again whenever that space changes."""
+    large as the space the widget is given, and is drawn again whenever that space changes.
+
+    Under a piece with a lid or bins that swing stands a Play button. They open and shut
+    over and over until it is pressed again, and stay as they then are."""
 
     DEGREES_PER_POINT = 0.4             # of a swipe or a drag, as in Blender
     ZOOM_PER_POINT = 0.005              # of a swipe with Command
     SAME_SWIPE = 0.15                   # seconds: a longer pause starts a new one
+    PLAY_ROW = 50                       # the height of the Play button and the space around it
+    FRAME = 0.016                       # seconds from one drawing to the next while playing, at best
 
     def __init__(self, parent, width=373, height=320, fills=False, face_tile=""):
         """`face_tile` names a prepared face photograph (see make_face_tile); left empty,
@@ -787,6 +869,13 @@ class WoodView(tk.Frame):
         self._pending = None            # a drawing waiting for the next idle moment
         self._fitting = None            # a change of size waiting for the window to settle
         self._watching = None           # the next look at the trackpad, while the pointer is here
+        self.clock = None               # the moment of Play that is shown; None before it was ever pressed
+        self._ticking = None            # the next moment of Play, while it runs
+        self._ticked = 0.0              # when the last one was
+        self._widening = 0.0            # seconds left for making room for the whole swing
+        self.play_row = 0               # what the Play button takes of the height, where there is one
+        self.fills = fills
+        self.play_button = PlayButton(self, self.play_or_pause)
         if fills:
             self.pack_propagate(False)
             self.label.place(relx=0.5, rely=0.5, anchor="center")
@@ -808,9 +897,76 @@ class WoodView(tk.Frame):
         table stands on a `floor`; a box has its shadow on the wall behind it."""
         self.renderer.set_model(model, floor)
         self._about = None
+        if not model.swings:
+            self.pause()
+            self.clock = None
+        elif self.clock is not None:
+            self.renderer.pose(opened_at(self.clock, len(model.swings)))
+        self._offer_play(bool(model.swings))
         if self.framed:
             self._frame()
         self._redraw()
+
+    def _offer_play(self, moves):
+        """Put the Play button under the picture, or take it away."""
+        if moves == bool(self.play_row):
+            return
+        self.play_row = self.PLAY_ROW if moves else 0
+        if not self.fills:
+            self.play_button.pack(pady=(self.PLAY_ROW - self.play_button.h, 0)) if moves else self.play_button.pack_forget()
+            return
+        self.label.place_configure(y=-self.play_row // 2)
+        if moves:
+            self.play_button.place(relx=0.5, rely=1.0, y=-6, anchor="s")
+        else:
+            self.play_button.place_forget()
+        self._take_size()
+
+    @property
+    def playing(self):
+        return self._ticking is not None
+
+    def play_or_pause(self):
+        self.pause() if self.playing else self.play()
+
+    def play(self):
+        """Open and shut what swings, on from where it stands."""
+        if self.playing or self.renderer.model is None or not self.renderer.model.swings:
+            return
+        if self.clock is None:
+            self.clock = still_moment(self.renderer.model.swings)
+            self._widening = 0.5
+        self._ticked = time.monotonic()
+        self._ticking = self.after(1, self._tick)
+        self.play_button.show(True)
+
+    def pause(self):
+        if self.playing:
+            self.after_cancel(self._ticking)
+            self._ticking = None
+            self.play_button.show(False)
+
+    def _tick(self):
+        """One moment of Play. The time comes from the clock, so a slow picture skips and does not drag."""
+        now = time.monotonic()
+        passed, self._ticked = min(now - self._ticked, 0.1), now
+        if not self.winfo_viewable():       # the window is put away: wait there
+            self._ticking = self.after(200, self._tick)
+            return
+        self.clock += passed
+        self.renderer.pose(opened_at(self.clock, len(self.renderer.model.swings)))
+        if self._widening > 0.0 and self.framed:
+            size, place = self.renderer.framing(self.rotation)
+            step = min(passed / self._widening, 1.0)
+            self.size += (size - self.size) * step
+            self.place = tuple(a + (b - a) * step for a, b in zip(self.place, place))
+        self._widening = max(self._widening - passed, 0.0)
+        if self._pending is not None:
+            self.after_cancel(self._pending)
+        self._redraw()
+        # Always a few milliseconds free, in which the window sees to everything else.
+        left = self.FRAME - (time.monotonic() - now)
+        self._ticking = self.after(max(4, round(left * 1000)), self._tick)
 
     def look(self, rotation):
         """Turn the piece to this angle, whole in the picture. A double-click returns here."""
@@ -973,18 +1129,23 @@ class WoodView(tk.Frame):
             self._fitting = self.after(40, self._fit)
 
     def _fit(self):
-        """Make the picture the size the widget now is."""
+        """Make the picture the size the widget now is, and draw it."""
         self._fitting = None
-        width, height = self.winfo_width(), self.winfo_height()
+        if self._take_size():
+            if self.renderer.model is not None and self.framed:
+                self._frame()
+            self._redraw()
+
+    def _take_size(self):
+        """Give the picture the room there is for it. Says whether that changed its size."""
+        width, height = self.winfo_width(), self.winfo_height() - self.play_row
         if (width, height) == (self.renderer.width, self.renderer.height) or min(width, height) < 40:
-            return
+            return False
         self.renderer.resize(width, height)
         self._photo = self._photo_class(Image.new('RGB', (width, height), BACKGROUND))
         self.label.configure(image=self._photo)
         self._about = None
-        if self.renderer.model is not None and self.framed:
-            self._frame()
-        self._redraw()
+        return True
 
     def _redraw(self):
         self._pending = None
@@ -995,7 +1156,7 @@ class WoodView(tk.Frame):
                                               zoom=self.size, shift=self.place))
 
     def destroy(self):
-        for waiting in (self._pending, self._fitting, self._watching):
+        for waiting in (self._pending, self._fitting, self._watching, self._ticking):
             if waiting is not None:
                 self.after_cancel(waiting)
         try:
@@ -1041,7 +1202,7 @@ class WoodWindow(tk.Toplevel):
     def _place_note(self, *_):
         if self.note.get():
             self._note_label.configure(wraplength=max(200, self.winfo_width() - 28))
-            self._note_label.place(relx=0.0, rely=1.0, anchor="sw", relwidth=1.0)
+            self._note_label.place(relx=0.0, rely=1.0, y=-self.view.play_row, anchor="sw", relwidth=1.0)
             self._note_label.lift()
         else:
             self._note_label.place_forget()
