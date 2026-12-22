@@ -3,6 +3,29 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-22 — REAL SHOES IN SHOE CONSOLE (Blender file only, no app change)
+
+- Joel, typed: "regarding the open Blender file with the shoe holder. Swap the Minecraft shoes with
+  actual shoes, sneakers, etc". The 16 stand-ins (18 vertices each) are replaced by 16 modeled shoes,
+  eight kinds as pairs. Upper bin, 12 in long: white leather sneaker, brown leather oxford, navy
+  running shoe, tan suede loafer (11.8 in). Lower bin, 9.8 to 10.4 in: black canvas sneaker, coral
+  running shoe, gray canvas slip-on, black leather flat. The mix of sizes was my call, not asked.
+- File: `~/Desktop/CNC Projects/CNC Shoe Table v2.blend` (17 MB, 427,000 triangles of shoe), built
+  by a headless Blender from the 02:24 autosave of the window showing
+  `Sketches/shoe-console-as-built-v174.blend` (process 74656). `CNC Shoe Table.blend` is untouched.
+  Pictures: `Sketches/shoe-console-real-shoes-*.jpg`. Not yet on Joel's screen: no link reaches that
+  window (the Blender link belongs to his Hyperview window), so he was asked how to show it.
+- The shoes are modeled from scratch by `Sketches/shoe_models.py` (sole, upper with a real opening,
+  tongue, laces, eyelets, collar; a right shoe and its mirror), placed by
+  `Sketches/shoe_models_install.py <new file> <picture folder>`. Nothing was downloaded. Not used:
+  Shopify's sample sneaker on Khronos's GitHub (7.8 MB, CC BY 4.0; a download needs Joel's yes) and
+  Meshy (not signed in; price not checked).
+- Each shoe sits sole on the ramp, heel on the ledge, and stays parented to its bin's pivot. Checked
+  on the mesh: tallest 4.07 in off the ramp (limit 4.4), longest 12.12 in along it, widest 4.46 in in
+  a 4.62 in slot, at least 2.9 in under the case above through the 35 degree swing.
+- The bins' pivots are animated in that file: frame 0 shut, upper open at frame 30, both at frame 80.
+  Setting a pivot's rotation by hand is overwritten; set the frame.
+
 ## 2026-12-21 — BUILD WOOD VIEW: CNC SHOE TABLE FILE, LEGIBLE TYPE (v1.74, v1.75)
 
 - Joel, typed: "Please save this file in a Desktop folder called CNC Projects.  This file is to be
