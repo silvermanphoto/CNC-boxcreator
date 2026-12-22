@@ -14,7 +14,8 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   Tab to Motor X) were driven by a script in the cloud and have no test in the suite.
 - Sweep of the layout change: 275,000 mm sizes and 4,437 inch sizes; 78 and 4 give another count, all
   exact halves, such as 27.75 in deep with 0.5 in fingers (55 before, 57 now).
-- v1.76 passed the whole suite on Joel's Mac when it was quiet. The model takes about 33 ms there alone
+- v1.76 and v1.77 passed the whole suite on Joel's Mac when it was quiet, and his saved 14 x 14 x 2.5 in
+  box gives 21 SVG files identical to v1.75's. v1.78 only thins the wall shadow at the picture's edges. The model takes about 33 ms there alone
   and 47 ms inside the suite, against a limit of 50: a busy Mac can miss it.
 
 ## 2026-12-22 — ONE PAGE: the window redesigned with Codex (v1.76)

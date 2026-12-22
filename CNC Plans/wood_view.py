@@ -499,6 +499,12 @@ class WoodRenderer:
         use = self._wgpu.TextureUsage
         self.wall = self.device.create_texture(size=(self.width, self.height, 1), format="r8unorm",
                                                usage=use.RENDER_ATTACHMENT | use.COPY_SRC)
+        # The wall shadow thins out to nothing at the picture's edges, so it never ends in a line.
+        inset = max(4, round(min(self.width, self.height) * 0.04))
+        self._edge_fade = Image.new("L", (self.width, self.height), 0)
+        ImageDraw.Draw(self._edge_fade).rectangle(
+            (inset, inset, self.width - 1 - inset, self.height - 1 - inset), fill=255)
+        self._edge_fade = self._edge_fade.filter(ImageFilter.GaussianBlur(inset / 2.5))
 
     def _drop_targets(self):
         for target in self._targets.values():
@@ -647,6 +653,7 @@ class WoodRenderer:
             shade = self._floor_shade(rot, proj, dist)
         else:
             shade = read(self.wall, w, h, 1, "L").filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
+            shade = ImageChops.multiply(shade, self._edge_fade)
         ground = Image.merge("RGB", [shade.point(table) for table in _SHADED_GROUND])
         bare = ImageChops.invert(cover)
         ground = ImageChops.multiply(ground, Image.merge("RGB", (bare, bare, bare)))
