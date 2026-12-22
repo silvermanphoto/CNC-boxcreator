@@ -17,15 +17,16 @@ import math
 import numpy as np
 from PIL import Image, ImageChops, ImageFilter
 
-BACKGROUND = (240, 240, 240)       # the app's light gray, #f0f0f0
+BACKGROUND = (243, 241, 236)       # the window's warm ground, #f3f1ec (GROUND in window_widgets)
+GROUND = "#%02x%02x%02x" % BACKGROUND
 SHADOW_MAP = 2048                  # the key light's depth picture, in pixels each way
 FIELD_OF_VIEW = 24.0               # degrees, top to bottom
-START_TURN, START_TILT = 31.0, 11.0   # the opening angle: left side and top showing
-WALL_LIGHT = (0.287, 0.383, 0.878)    # toward the lamp that throws the shadow on the wall
+START_TURN, START_TILT = 24.0, 15.0   # the opening angle: the front nearly facing, left side and top showing
+WALL_LIGHT = (0.160, 0.240, 0.957)    # toward the lamp that throws the shadow on the wall: a short, soft shadow
 SMOOTHING = 4                      # samples per pixel along every edge
 # The background's color under each strength of wall shadow, 0 to 255, for red, green and blue.
 _SHADED_GROUND = [[int(ground * (1.0 - strength / 255.0 * tint) + 0.5) for strength in range(256)]
-                  for ground, tint in zip(BACKGROUND, (0.23, 0.23, 0.20))]
+                  for ground, tint in zip(BACKGROUND, (0.12, 0.13, 0.15))]
 
 # What every drawing pass is told about the view. 272 bytes; WoodRenderer.render fills it.
 _SCENE = '''
@@ -545,6 +546,25 @@ class WoodRenderer:
                                  for z in (lo[2], hi[2])]) - self.center
         self.model = model
 
+    def _distance(self):
+        """From the eye to the model's center: near enough that the sphere around the
+        model just fits the picture, so the model does whichever way it is turned."""
+        half = math.atan(math.tan(math.radians(FIELD_OF_VIEW) / 2.0) * min(1.0, self.width / self.height))
+        return self.radius / math.sin(half) * 1.03
+
+    def framing(self, rotation=None, room=0.09):
+        """(zoom, shift) for `render` that make the model itself fill the picture at this
+        angle, centered, with `room` of the picture's width and height left free on each
+        side. The sphere of `_distance` leaves a long or shallow piece small."""
+        rot = start_rotation() if rotation is None else np.asarray(rotation, dtype=np.float64)
+        seen = self.corners @ rot.T
+        f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
+        away = self._distance() - seen[:, 2]
+        x = f * self.height / self.width * seen[:, 0] / away
+        y = f * seen[:, 1] / away
+        zoom = 2.0 * (1.0 - 2.0 * room) / max(x.max() - x.min(), y.max() - y.min(), 1e-9)
+        return zoom, (-zoom * (x.max() + x.min()) / 2.0, -zoom * (y.max() + y.min()) / 2.0)
+
     def render(self, rotation=None, scale=None, zoom=1.0, shift=(0.0, 0.0)):
         """The loaded box as a Pillow picture, turned by `rotation` (a 3x3 from the box's
         directions to the viewer's; None for the opening angle), drawn at `scale` times
@@ -555,9 +575,7 @@ class WoodRenderer:
         w, h, k = self.width, self.height, self.scale if scale is None else scale
         target = self._target(k)
         radius = self.radius
-        # The box fits the picture's height; in a picture taller than wide, its width.
-        half = math.atan(math.tan(math.radians(FIELD_OF_VIEW) / 2.0) * min(1.0, w / h))
-        dist = radius / math.sin(half) * 1.03
+        dist = self._distance()
         near, far = dist - radius * 1.1, dist + radius * 4.0
         f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
         # Depth runs from 0 at the near plane to 1 at the far one.
@@ -650,7 +668,7 @@ DOUBLE_SIZE_LIMIT = 2_400_000
 
 class WoodView(tk.Frame):
     """The Wood view as a Tk widget. Drag to turn the box any way round; scroll to zoom
-    in on the spot under the pointer; double-click for the opening angle and size. With `fills`, the picture is as large as the space the
+    in on the spot under the pointer; double-click for the last chosen view, whole. With `fills`, the picture is as large as the space the
     widget is given, and is drawn again whenever that space changes."""
 
     DEGREES_PER_PIXEL = 0.55            # in the preview's 320 pixel high picture
@@ -658,16 +676,19 @@ class WoodView(tk.Frame):
     def __init__(self, parent, width=373, height=320, fills=False, face_tile=""):
         """`face_tile` names a prepared face photograph (see make_face_tile); left empty,
         the one beside this file is used, and computed grain when there is none."""
-        super().__init__(parent, bg="#f0f0f0", width=width, height=height)
+        super().__init__(parent, bg=GROUND, width=width, height=height)
         path = face_tile_path(face_tile)
         face = load_face_tile(path) if path else None
         self.renderer = WoodRenderer(width, height, face=face)   # raises if the graphics card will not draw
         from PIL import ImageTk
         self._photo_class = ImageTk.PhotoImage
         self._photo = ImageTk.PhotoImage(Image.new('RGB', (width, height), BACKGROUND))
-        self.label = tk.Label(self, image=self._photo, bd=0, highlightthickness=0, bg="#f0f0f0")
+        self.label = tk.Label(self, image=self._photo, bd=0, highlightthickness=0, bg=GROUND)
         self.rotation = start_rotation()
-        self.zoom, self.shift = 1.0, (0.0, 0.0)
+        self.zoom, self.shift = 1.0, (0.0, 0.0)     # the scrolling's own, on top of the fit
+        self.fit = None                 # the size the piece is held at while it is turned
+        self.home = start_rotation()    # the angle a double-click returns to
+        self.turned = None              # called when a drag begins to turn the piece
         self._last = None
         self._pending = None            # a drawing waiting for the next idle moment
         self._fitting = None            # a change of size waiting for the window to settle
@@ -683,9 +704,23 @@ class WoodView(tk.Frame):
         self.label.bind("<MouseWheel>", self._wheel)
 
     def show(self, model):
-        """Draw this box, keeping the angle it is turned to."""
+        """Draw this box, keeping the angle it is turned to and how close it is."""
         self.renderer.set_model(model)
+        self.fit = self.renderer.framing(self.rotation)
         self._redraw()
+
+    def look(self, rotation):
+        """Turn the piece to this angle, whole in the picture. A double-click returns here."""
+        self.home = rotation
+        self._reset(None)
+
+    def _framed(self):
+        """The zoom and shift to draw with. The piece keeps its size while it is turned;
+        only an angle at which it would run out of the picture draws it smaller."""
+        free = self.renderer.framing(self.rotation, room=0.04)
+        fit, centered = min((self.fit or free)[0], free[0]), self.renderer.framing(self.rotation)
+        shift = tuple(s * fit / centered[0] for s in centered[1])
+        return self.zoom * fit, tuple(self.zoom * a + b for a, b in zip(shift, self.shift))
 
     def _press(self, event):
         self._last = (event.x, event.y)
@@ -698,6 +733,8 @@ class WoodView(tk.Frame):
         # The same sweep of the mouse across the picture turns the box the same amount
         # at any size, and less when zoomed in, so a close view stays in hand.
         k = self.DEGREES_PER_PIXEL * 320.0 / self.renderer.height / self.zoom
+        if self.turned is not None and (dx or dy):
+            self.turned()
         self.rotation = _turn('x', dy * k) @ _turn('y', dx * k) @ self.rotation
         if self._pending is None:           # one drawing per screen refresh, however fast the mouse
             self._pending = self.after_idle(self._redraw)
@@ -715,8 +752,10 @@ class WoodView(tk.Frame):
         return "break"      # the form beside the picture must not scroll as well
 
     def _reset(self, _event):
-        self.rotation = start_rotation()
+        self.rotation = self.home
         self.zoom, self.shift = 1.0, (0.0, 0.0)
+        if self.renderer.model is not None:
+            self.fit = self.renderer.framing(self.rotation)
         self._redraw()
 
     def _resized(self, event):
@@ -734,15 +773,18 @@ class WoodView(tk.Frame):
         self.renderer.resize(width, height)
         self._photo = self._photo_class(Image.new('RGB', (width, height), BACKGROUND))
         self.label.configure(image=self._photo)
+        if self.renderer.model is not None:
+            self.fit = self.renderer.framing(self.rotation)
         self._redraw()
 
     def _redraw(self):
         self._pending = None
         renderer = self.renderer
         if renderer.model is not None:
+            zoom, shift = self._framed()
             double = renderer.width * renderer.height <= DOUBLE_SIZE_LIMIT
             self._photo.paste(renderer.render(self.rotation, scale=2 if double else 1,
-                                              zoom=self.zoom, shift=self.shift))
+                                              zoom=zoom, shift=shift))
 
     def destroy(self):
         for waiting in (self._pending, self._fitting):
@@ -761,7 +803,7 @@ class WoodWindow(tk.Toplevel):
     def __init__(self, parent, width=1000, height=860, face_tile=""):
         super().__init__(parent)
         self.title("Wood view")
-        self.configure(bg="#f0f0f0")
+        self.configure(bg=GROUND)
         self._note_trace = None
         width = min(width, self.winfo_screenwidth() - 80)
         height = min(height, self.winfo_screenheight() - 140)
@@ -776,7 +818,7 @@ class WoodWindow(tk.Toplevel):
         # Why the picture is not the box in the form, over the picture's bottom edge;
         # shown only while there is something to say.
         self.note = tk.StringVar(self, value="")
-        self._note_label = tk.Label(self, textvariable=self.note, font=("Lato", 15), bg="#f0f0f0", fg="#a01515",
+        self._note_label = tk.Label(self, textvariable=self.note, font=("Lato", 15), bg=GROUND, fg="#a01515",
                                     justify="left", anchor="w", padx=14, pady=10)
         self._note_trace = self.note.trace_add('write', self._place_note)
 

@@ -103,6 +103,8 @@ def run_test():
     test_cnc29_impossible_sizes_are_refused()
     test_cnc30_starting_values_keep_the_rear_panel()
     test_cnc33_unit_switch_tracks_blank_fields()
+    test_form_state_reads_only_the_fields_in_play()
+    test_form_state_readouts()
     test_cnc37_window_warnings_state_what_is_left()
     test_cnc38_form_mistakes_are_plain_sentences()
     test_cnc41_short_box_leaves_cleats_out()
@@ -569,8 +571,10 @@ def test_cnc30_starting_values_keep_the_rear_panel():
 
 
 def test_cnc33_unit_switch_tracks_blank_fields():
-    # CNC-33: switching units on a blank or unreadable field is remembered, so the next
-    # switch converts. Calls the window's own method on stand-in fields; no window opens.
+    # CNC-33: switching units on a blank field is remembered, so the next switch converts.
+    # On a field that cannot be read the switch is refused (v1.76), and a number keeps its
+    # full precision there and back. Calls the window's own method on stand-in fields; no
+    # window opens.
     import box_window
 
     class Field:
@@ -581,16 +585,95 @@ def test_cnc33_unit_switch_tracks_blank_fields():
     class Stub:
         pass
 
-    for start in ("", "abc"):
+    def stand_in(start):
         app, unit = Stub(), Field("in")
-        app.vars, app.last_units = {"window_w": Field(start)}, {"window_w": "in"}
-        toggle = lambda: box_window.BoxCreatorApp.handle_unit_toggle(app, "window_w", unit)
-        unit.set("mm"); toggle()
-        assert app.vars["window_w"].get() == start and app.last_units["window_w"] == "mm"
-        app.vars["window_w"].set("25.4")
-        unit.set("in"); toggle()
-        assert app.vars["window_w"].get() == "1.0000", app.vars["window_w"].get()
-    print("  PASS [CNC-33] blank field, switch to mm, type 25.4, switch to in: the field reads 1.0000")
+        app.vars, app.last_units, app.exact = {"window_w": Field(start)}, {"window_w": "in"}, {}
+        return app, unit, lambda: box_window.BoxCreatorApp.handle_unit_toggle(app, "window_w", unit)
+
+    app, unit, toggle = stand_in("")
+    unit.set("mm"); toggle()
+    assert app.vars["window_w"].get() == "" and app.last_units["window_w"] == "mm"
+    app.vars["window_w"].set("25.4")
+    unit.set("in"); toggle()
+    assert app.vars["window_w"].get() == "1", app.vars["window_w"].get()
+
+    app, unit, toggle = stand_in("abc")
+    unit.set("mm"); toggle()
+    assert unit.get() == app.last_units["window_w"] == "in" and app.vars["window_w"].get() == "abc"
+
+    app, unit, toggle = stand_in("0.59")
+    for i in range(20):
+        unit.set("mm" if unit.get() == "in" else "in"); toggle()
+    assert unit.get() == "in" and app.vars["window_w"].get() == "0.59"
+    assert abs(float(box_window.BoxCreatorApp.typed(app, "window_w")) - 0.59) < 1e-12
+    print("  PASS [CNC-33] a blank field follows the unit switch, an unreadable one refuses it, and 0.59 in is "
+          "still 0.59 in after 20 switches")
+
+
+def test_form_state_reads_only_the_fields_in_play():
+    """v1.76: a mistake in a hidden field cannot stop a design it has no part in, and the
+    design is the one the visible fields describe."""
+    import form_state, table_build
+    F, T = C.FORM_DEFAULTS, table_build.TABLE_FORM_DEFAULTS
+    good = {**F, **T, 'window_w': "20", 'window_h': "20"}
+    # Motor off with nonsense in Motor X: refused as typed, built as the window reads it.
+    bad = dict(good, motor_enabled=False, motor_x_val="1.2.3", hatch_enabled=False, hatch_raise="x")
+    try:
+        C.config_from_form(bad)
+        raise AssertionError("the engine took 1.2.3 as a number")
+    except C.InputError:
+        pass
+    cfg, _ = C.config_from_form(form_state.values_in_play(bad))
+    assert not cfg['MOTOR_POCKET_ENABLED'] and not cfg['HATCH_ENABLED'] and cfg['WINDOW_WIDTH_IN'] == 20
+    # With everything in play nothing is replaced, and the caller's values are not touched.
+    every = dict(good, hinged_lid_enabled=True, bottom_hatch_enabled=True)
+    assert {k: v for k, v in form_state.values_in_play(every).items() if k in F and not k.startswith('tilt')} == \
+        {k: v for k, v in every.items() if k in F and not k.startswith('tilt')}
+    assert bad['motor_x_val'] == "1.2.3"
+    # Bins switch the front panel's options off without a warning about them.
+    bins = dict(good, width="40", height="33", depth="11.5", tilt_bins_enabled=True, hinged_lid_enabled=True, window_w="x")
+    cfg, warnings = C.config_from_form(form_state.values_in_play(bins))
+    assert cfg['TILT_BINS'] and not cfg['WINDOW_ENABLED'] and not any("no front panel" in w for w in warnings)
+    # A pedestal reads no apron height.
+    small = {**good, **table_build.STYLE_STARTS["pedestal"], 'table_style': "pedestal", 'table_apron_h': "oops"}
+    table_build.table_config_from_form(form_state.values_in_play(small))
+    print("  PASS [Form] hidden fields never stop a design, and never change the one on screen")
+
+
+def test_form_state_readouts():
+    """v1.76: the assembled size is the model's own, the joint layout is the generator's,
+    and every warning reaches the window word for word under a title."""
+    import form_state, table_build, table_model
+    good = {**C.FORM_DEFAULTS, **table_build.TABLE_FORM_DEFAULTS, 'window_w': "20", 'window_h': "20"}
+    cfg, warnings = C.config_from_form(dict(good, cleats_enabled=False))
+    lo, hi = C.build_model(cfg).bounds()
+    said = [float(x) for x in re.findall(r"([\d.]+) in", form_state.assembled_size(cfg))]
+    assert all(abs(a - b) < 0.001 for a, b in zip(said, (hi[0] - lo[0], hi[2] - lo[2], hi[1] - lo[1]))), said
+    for style, starts in table_build.STYLE_STARTS.items():
+        t, w = table_build.table_config_from_form({**good, **starts, 'table_style': style})
+        lo, hi = table_model.build_table_model(t).bounds()
+        said = [float(x) for x in re.findall(r"([\d.]+) in", form_state.assembled_size(t))]
+        assert abs(said[2] - (hi[2] - lo[2])) < 0.001, (style, said)
+        assert abs((said[3] if style == "pedestal" else said[0]) - (hi[0] - lo[0])) < 0.001, (style, said)
+        assert (form_state.joint_layout(t, w, "in") is None) == (style != "waterfall")
+    cfg, warnings = C.config_from_form(dict(good, depth="12", stock_thk="15.2", finger_width="15.2"))
+    layout = form_state.joint_layout(cfg, warnings, "mm")
+    assert (layout.cells, layout.spacing, layout.bit_too_wide) == (21, "14.51 mm", False), layout
+    # Codex's hard case: 13 warnings at once.
+    hard = dict(good, finger_width="5", window_w="41", window_h="41", hatch_width_pct="99", hatch_height_pct="99",
+                hatch_raise="0", bottom_hatch_enabled=True, bottom_hatch_w="40")
+    cfg, warnings = C.config_from_form(hard)
+    notices = form_state.gather(warnings)
+    assert len(warnings) == 13 and sum(len(n.details) for n in notices) == 13
+    for warning in warnings:
+        rest = warning.split(" left out: ")[-1][1:]
+        assert any(d.endswith(rest) for n in notices for d in n.details), warning
+    assert all(n.title and n.title != "Note" for n in notices) and [n.rank for n in notices] == sorted(n.rank for n in notices)
+    assert form_state.joint_layout(cfg, warnings, "mm").bit_too_wide
+    assert form_state.field_named_in("Stock Thickness is not a number: '1.2.3'.", {'stock_thk', 'width'}) == 'stock_thk'
+    print(f"  PASS [Form] assembled sizes match the model, the joint layout is the generator's, and 13 warnings "
+          f"are told whole under {len(notices)} titles")
+
 
 
 def test_cnc37_window_warnings_state_what_is_left():
