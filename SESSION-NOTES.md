@@ -3,6 +3,26 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-21 — BUILD WOOD VIEW: CNC SHOE TABLE FILE, LEGIBLE TYPE (v1.74, v1.75)
+
+- Joel, typed: "Please save this file in a Desktop folder called CNC Projects.  This file is to be
+  called CNC Shoe Table". Taken to mean the console's Blender file. Saved as
+  `~/Desktop/CNC Projects/CNC Shoe Table.blend` (3.2 MB, birch texture packed inside) from the
+  20:13 autosave of the Blender window that showed `Sketches/shoe-console-as-built-v174.blend`
+  (process 74656), by a headless Blender; 49 objects, read back. That window still carries the
+  v174 name. The headless builds in `Sketches/` are 21 MB because they carry unused pictures from
+  Joel's Blender startup file, other projects' included; the window's autosave had dropped them.
+- Blender windows left open that evening: 34681 (Hyperview, his), 60534 (first sketch), 68380
+  (v1.73 console), 74656 (v1.74 console); the three consoles hold unsaved view changes.
+- Joel, typed: "the handholes are not rounded over" (his window held the v1.73 file) and, by voice,
+  that the lozenge holes had been asked for for 30 minutes; v1.74 has them (CLAUDE.md).
+- Boots are out (his typed "We will keep all boots in the closet to save weight and size."). Still
+  his to choose: the depth for a men's size 11 shoe (figures in the entry below), the bins' corner
+  radius (1/4 in now; 1/2 in offered), and whether his Dieter Rams preference for 3D modeling goes
+  into his global instructions (saved in this project's memory meanwhile).
+- Toes-down boot height limit by console height at 11.5 in deep, 60 degrees (model, no boot
+  measured): 33 in 5.63; 34 in 6.25; 35 in 6.85; 35.25 in 7.00; 36 in 7.45; 37 in 8.03.
+
 ## 2026-12-21 — BUILD WOOD VIEW: BINS RESHAPED, FORM FIXES (v1.73)
 
 - Joel's four wizard answers after seeing v1.72: hand cutout "Lozenge slot near the top, but not one
