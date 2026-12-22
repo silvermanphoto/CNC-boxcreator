@@ -131,6 +131,8 @@ def run_test():
     test_wood_view_is_fast_enough()
     test_wood_view_draws_at_any_size()
     test_wood_view_zooms_on_the_pointer()
+    test_wood_view_turns_about_the_right_spot()
+    test_two_fingers_do_what_they_do_in_blender()
     test_wood_face_photograph()
     print("--- Hinged lid ---")
     test_joint_roundover_is_in_the_cut_files()
@@ -1578,9 +1580,9 @@ def test_wood_view_is_fast_enough():
 
 
 def test_wood_view_zooms_on_the_pointer():
-    """Scroll to zoom: the spot under the pointer stays put, the zoom stays between 1 and
-    its limit, the fitted view's edge never comes inside the picture, and a zoomed
-    picture is the same view drawn larger, not an enlarged picture."""
+    """The spot under the pointer stays put, the zoom stays between 1 and its limit,
+    zooming all the way out brings the piece back to the middle, and a zoomed picture is
+    the same view drawn larger, not an enlarged picture."""
     import wood_view
     from PIL import ImageChops, ImageStat
     zoom, shift = 1.0, (0.0, 0.0)
@@ -1589,7 +1591,8 @@ def test_wood_view_zooms_on_the_pointer():
         zoom, shift = wood_view.zoom_about(zoom, shift, new, px, py)
         assert zoom == new and all(abs(s) <= zoom - 1 + 1e-12 for s in shift), (zoom, shift)
         assert abs(zoom * spot[0] + shift[0] - px) < 1e-9 and abs(zoom * spot[1] + shift[1] - py) < 1e-9
-    assert wood_view.zoom_about(3.0, (1.5, -2.0), 0.2, 0.7, 0.7) == (1.0, (0.0, 0.0))
+    out, off = wood_view.zoom_about(3.0, (1.5, -2.0), 0.2, 0.7, 0.7)
+    assert out == 1.0 and max(map(abs, off)) < 1e-3, (out, off)
     assert wood_view.zoom_about(10.0, (0.0, 0.0), 500.0, 0.0, 0.0)[0] == wood_view.MOST_ZOOM
     assert wood_view.zoom_about(1.0, (0.0, 0.0), 4.0, 1.0, -1.0) == (4.0, (-3.0, 3.0))   # a corner stays a corner
 
@@ -1612,6 +1615,131 @@ def test_wood_view_zooms_on_the_pointer():
     assert same < 2.0 < other / 3, (same, other)
     print(f"  PASS [Wood] zoom keeps the spot under the pointer; a picture zoomed 2 times differs from the same view "
           f"drawn at twice the size by {same:.2f} of 255 (from the unzoomed picture by {other:.1f})")
+
+
+def _view_without_a_window(renderer, model):
+    """A WoodView that draws nothing on screen: its handling of the picture alone."""
+    import wood_view
+
+    class Still(wood_view.WoodView):
+        def __init__(self):
+            self.renderer, self.rotation, self.home = renderer, wood_view.start_rotation(), wood_view.start_rotation()
+            self.framed, self.turned, self._about, self._pending = True, None, None, None
+            self._side, self._swiped = 1.0, (0.0, 0, 0)
+
+        def _redraw(self):
+            self._pending = None
+            self.renderer.render(self.rotation, scale=1, zoom=self.size, shift=self.place)
+
+        def _redraw_soon(self):
+            self._pending = True
+
+        def after_cancel(self, _waiting):
+            pass
+
+        def spot_of(self, point):
+            return self.renderer.seen_at(point, self.rotation)[0] * self.size + self.place
+
+    view = Still()
+    view.show(model)
+    return view
+
+
+def test_wood_view_turns_about_the_right_spot():
+    """Joel, 2026-12-22: "a better center of rotation". With the whole piece in the picture
+    its center stays where it is and the piece stays whole at every angle; closer in, the
+    wood under the pointer stays under the pointer. The piece never leans to one side."""
+    import numpy as np
+    import wood_view
+    cfg, _ = C.config_from_form(form(window_w="36", window_h="36"))
+    model = C.build_model(cfg)
+    renderer = wood_view.WoodRenderer(700, 640)
+    try:
+        view = _view_without_a_window(renderer, model)
+        view.look(wood_view.facing(0, 0))           # the closest framing, and so the hardest to keep whole
+        middle = view.spot_of((0, 0, 0))
+        view._take_hold(90, 80)                     # wherever the pointer is
+        for dx, dy in [(9, 0)] * 100 + [(7, 5)] * 200:
+            view._orbit(dx, dy)
+            lo, hi = view._outline()
+            assert np.allclose(view.spot_of((0, 0, 0)), middle, atol=1e-9), "the center moved"
+            assert min(*lo, *-hi) > -1.0, f"the piece runs out of the picture: {lo}, {hi}"
+            assert abs(view.rotation[0, 2]) < 1e-9, "the piece leans"
+        assert np.allclose(view.rotation @ view.rotation.T, np.eye(3), atol=1e-12)
+
+        # Close in on the box's top left corner: the wood there is found and held.
+        view.look(wood_view.start_rotation())
+        corner = view._spot(110, 85)
+        view._zoom(5.0, 110, 85)
+        view._take_hold(110, 85)
+        point, held = view._about
+        assert np.abs(held - corner).max() < 0.01, f"the pointer is at {corner}, the wood held at {held}"
+        assert np.all(np.abs(point) <= renderer.corners.max(axis=0) + 1e-3), f"{point} is not on the box"
+        assert point[0] < -18 and point[2] > 16, f"{point} is not the top left corner"
+        for _ in range(60):
+            view._orbit(3, 1)
+        assert np.abs(view.spot_of(point) - held).max() < 1e-9, "the wood under the pointer moved"
+
+        # Moved as far as it goes, some of it still shows; zoomed out, it is whole and in the middle again.
+        view._pan(5000, -5000)
+        lo, hi = view._outline()
+        assert lo[0] < 0.61 and lo[1] < 0.61 and not view.framed, (lo, hi)
+        steps = [view.size]
+        while not view.framed and len(steps) < 200:
+            view._zoom(0.95, 500, 500)
+            steps.append(view.size)
+        assert view.framed and np.allclose(view.place, renderer.framing(view.rotation)[1])
+        assert min(b / a for a, b in zip(steps, steps[1:])) > 0.94, "the zoom jumped"
+    finally:
+        renderer.release()
+    print(f"  PASS [Wood] the piece turns about its center, or close in about the wood under the pointer; "
+          f"{len(steps)} steps of zooming out bring it back whole")
+
+
+def test_two_fingers_do_what_they_do_in_blender():
+    """A swipe turns, with Shift it moves the piece, with Command or Ctrl it zooms, and so do
+    a pinch and a mouse's wheel. The piece goes the way the fingers go, upside down too."""
+    import time
+    import trackpad
+    import wood_view
+    shift, control, command, option = 1 << 17, 1 << 18, 1 << 20, 1 << 19
+    assert [trackpad.swipe_kind(keys) for keys in (0, option, shift, control, command, shift | command)] == \
+        ["orbit", "orbit", "pan", "zoom", "zoom", "zoom"]
+    cfg, _ = C.config_from_form(form(width="14", height="14", depth="2.5", window_w="", window_h=""))
+    renderer = wood_view.WoodRenderer(400, 340)
+    try:
+        view = _view_without_a_window(renderer, C.build_model(cfg))
+
+        def do(kind, x, y, when=[time.monotonic()]):
+            when[0] += 1.0
+            view._do(trackpad.Gesture(kind, x, y, when[0]), 200, 170)
+
+        front = renderer.corners[renderer.corners[:, 1] < 0].mean(axis=0)
+        for tilt in (0, 180):                                   # upright, and upside down
+            view.look(wood_view.facing(180 if tilt else 0, tilt))
+            facing_us = front if view.rotation[2, 1] < 0 else -front
+            before = view.spot_of(facing_us)
+            do("orbit", 50, 0)
+            assert view.spot_of(facing_us)[0] > before[0] + 0.01, f"tilt {tilt}: fingers right, the near face went left"
+            before = view.spot_of(facing_us)
+            do("orbit", 0, 50)
+            assert view.spot_of(facing_us)[1] < before[1] - 0.01, f"tilt {tilt}: fingers down, the near face went up"
+        view.look(wood_view.start_rotation())
+        turned = view.rotation.copy()
+        size, place = view.size, view.place
+        do("pan", 40, 17)
+        assert abs(view.place[0] - place[0] - 0.2) < 1e-9 and abs(view.place[1] - place[1] + 0.1) < 1e-9 and view.size == size
+        view._reset(None)
+        for kind, y in (("pinch", 0.3), ("zoom", 60.0), ("wheel", 3.0)):
+            size = view.size
+            do(kind, 0.0, y)
+            assert view.size > size * 1.1, f"{kind} did not zoom in"
+        assert (view.rotation == turned).all(), "moving or zooming turned the piece"
+        view._reset(None)
+        assert view.framed and view.size == renderer.framing()[0]
+    finally:
+        renderer.release()
+    print("  PASS [Wood] two fingers turn, Shift moves, Command or Ctrl or a pinch zooms, and the piece follows the fingers")
 
 
 def test_wood_view_draws_at_any_size():
