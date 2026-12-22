@@ -725,6 +725,8 @@ class WoodView(tk.Frame):
         self.zoom, self.shift = 1.0, (0.0, 0.0)     # the scrolling's own, on top of the fit
         self.fit = None                 # the size the piece is held at while it is turned
         self.home = start_rotation()    # the angle a double-click returns to
+        self.current = False            # the picture is of the last design that could be read (kept by the window)
+        self.drawn = False              # some design has been drawn (kept by the window)
         self.turned = None              # called when a drag begins to turn the piece
         self._last = None
         self._pending = None            # a drawing waiting for the next idle moment

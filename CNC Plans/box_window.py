@@ -84,8 +84,10 @@ class BoxCreatorApp(tk.Tk):
         # typed as). See typed(). Any other change to the field forgets the entry, so it
         # is made after the field is set.
         self.exact = {}
-        # The table sizes typed by hand, which a new table style leaves alone.
+        # The fields typed by hand and not set by the window. See _table_style_changed.
         self.sized = set()
+        # What each style was left with of those: style -> {field: [shown, unit, exact]}.
+        self.style_sizes = {}
         self.placing = False                # a field is being set by the window, not typed in
         for key in self.unit_map:
             self.vars[key].trace_add('write', lambda *_, k=key: self._written(k))
@@ -167,6 +169,7 @@ class BoxCreatorApp(tk.Tk):
                 # Files from before v1.79 do not say which sizes were typed: one that is no
                 # style's starting size was.
                 starting = {(k, v) for starts in table_build.STYLE_STARTS.values() for k, v in starts.items()}
+                self.style_sizes = dict(data.get('style_sizes') or {})
                 self.sized = set(data['sized'] if 'sized' in data else
                                  (k for k in self.unit_map if (k, self.typed(k)) not in starting))
                 print(f"Loaded settings from {self.settings_file}")
@@ -176,7 +179,7 @@ class BoxCreatorApp(tk.Tk):
     def save_settings(self):
         """Save current settings to JSON file."""
         data = self.form_values()
-        data['sized'] = sorted(self.sized)
+        data['sized'], data['style_sizes'] = sorted(self.sized), self.style_sizes
         if self.wood_photo:
             data['wood_photo'] = self.wood_photo
 
@@ -198,8 +201,6 @@ class BoxCreatorApp(tk.Tk):
         self.wood_view = self.wood_window = None
         self._wood_pending = False
         self.notices, self.problem = [], ""
-        self.notes_drawn = False            # the picture is of the design the notices are about
-        self.picture_shown = False          # some design has been drawn
         self.old_design = False             # the form cannot be read: picture and notices are of the last that could
         self._saying = self._say_again = False
         self.bad_field = None               # the field a mistake is in
@@ -438,23 +439,35 @@ class BoxCreatorApp(tk.Tk):
                 row.pack(fill=tk.X)
 
     def _table_style_changed(self):
-        """A new table style: its fields, its note and, while the sizes are still the last
-        style's starting ones, its own starting sizes. A size the last style did not show
-        and that was typed by hand stays."""
+        """A new table style: its fields, its note and its sizes. What was typed by hand for
+        a style is kept for it, through any other styles and through a save. Where nothing
+        was typed, it takes its own starting sizes if the last style still had its own, and
+        the last style's sizes if not. Length, Width and Height, which every style has,
+        follow from style to style once they are changed."""
         old, new = self._table_style_shown, self.vars['table_style'].get()
         self._table_style_shown = new
         starts_old = table_build.STYLE_STARTS.get(old, {})
         untouched = all(self.typed(k).strip() == val and self.vars[k + '_unit'].get() == "in"
                         for k, val in starts_old.items())
-        if untouched:
-            self.placing = True
-            for k, val in table_build.STYLE_STARTS.get(new, {}).items():
-                if k in starts_old or k not in self.sized:
-                    self.vars[k].set(val)
-                    self.vars[k + '_unit'].set("in")
-                    self.last_units[k] = "in"
-                    self.sized.discard(k)
-            self.placing = False
+        self.style_sizes[old] = {k: [self.vars[k].get(), self.vars[k + '_unit'].get(), self.exact.get(k)]
+                                 for k in starts_old if k in self.sized}
+        kept = self.style_sizes.get(new, {})
+        self.placing = True
+        for k, val in table_build.STYLE_STARTS.get(new, {}).items():
+            if k in kept and (untouched or k in form_state.STYLED_FIELDS):
+                shown, unit, exact = kept[k]
+                self.sized.add(k)
+            elif untouched:
+                shown, unit, exact = val, "in", None
+                self.sized.discard(k)
+            else:
+                continue
+            self.vars[k].set(shown)
+            self.vars[k + '_unit'].set(unit)
+            self.last_units[k] = unit
+            if exact:
+                self.exact[k] = tuple(exact)
+        self.placing = False
         self._show_table_rows()
         self._schedule_wood()
 
@@ -473,6 +486,7 @@ class BoxCreatorApp(tk.Tk):
         self.notice_box = tk.Frame(center, bg=GROUND)
         self.notice_box.pack(side="bottom", fill=tk.X)
         self.size_line = tk.StringVar(value="")
+        self.size_text = ""
         self.size_label = tk.Label(center, textvariable=self.size_line, font=font(16, "bold"), bg=GROUND, fg=TEXT)
         self.size_label.pack(side="bottom", pady=(6, 10))
         self.preview_holder = tk.Frame(center, bg=GROUND)
@@ -485,8 +499,16 @@ class BoxCreatorApp(tk.Tk):
     def _center_resized(self, event):
         if (event.width, event.height) != self._center_size:
             self._center_size = (event.width, event.height)
-            self.size_label.configure(wraplength=event.width - 8)
+            self._fit_size_line()
             self.after_idle(self._show_notices)
+
+    def _fit_size_line(self):
+        """The assembled size on one line, or with its last part whole on a second one."""
+        room, text = self.center.winfo_width() - 8, self.size_text
+        if tkfont.Font(font=self.size_label.cget("font")).measure(text) > room:
+            text = ",\n".join(text.rsplit(",  ", 1))
+        self.size_label.configure(wraplength=max(room, 300))
+        self.size_line.set(text)
 
     def _setup_footer(self, page):
         foot = tk.Frame(page, bg=GROUND, height=66)
@@ -672,7 +694,7 @@ class BoxCreatorApp(tk.Tk):
         table = self.creator() == "table"
         layout, bad = None, None
         self.problem = ""
-        self.size_line.set("")
+        self.size_text = ""
         config = None
         try:
             if table:
@@ -680,7 +702,7 @@ class BoxCreatorApp(tk.Tk):
             else:
                 config, warnings = box_build.config_from_form(used)
             self.notices = form_state.gather(warnings)
-            self.size_line.set("Assembled:  " + form_state.assembled_size(config))
+            self.size_text = "Assembled:  " + form_state.assembled_size(config)
             finger_unit = values['table_finger_width_unit' if table else 'finger_width_unit']
             layout = form_state.joint_layout(config, warnings, finger_unit)
             if config.get('BOTTOM_HATCH_ENABLED'):
@@ -692,25 +714,30 @@ class BoxCreatorApp(tk.Tk):
             bad = form_state.field_named_in(self.problem, own)
         # Drawn last and on its own: a picture that fails takes no warning with it.
         self.old_design = config is None
+        model, trouble = None, {}
         if config is not None:
-            self.notes_drawn = False
-        if config is not None and views:
-            try:
-                model = table_model.build_table_model(config) if table else box_model.build_model(config)
-                for view in views:
+            for view in views:              # each picture on its own: one can fail and the other not
+                view.current = False
+                try:
+                    if model is None:
+                        model = table_model.build_table_model(config) if table else box_model.build_model(config)
                     view.show(model, floor=table)
-                self.notes_drawn = self.picture_shown = True
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                self.problem = f"The {self.creator()} could not be drawn: {e}"
+                    view.current = view.drawn = True
+                except Exception as e:
+                    import traceback
+                    traceback.print_exc()
+                    trouble[view] = f"The {self.creator()} could not be drawn: {e}"
+        self.problem = self.problem or trouble.get(self.wood_view, "")
+        self._fit_size_line()
         self.bad_field = bad
         for key, measure in self.fields.items():
             measure.mark(key == bad)
         self._show_joint(layout, table)
         self._show_notices()
         if large is not None:
-            large.note.set(self.problem or "\n".join(n.title for n in self.notices if n.title))
+            problem = trouble.get(large.view, "") if config is not None else self.problem
+            titles = "\n".join(n.title for n in self.notices if n.title)
+            large.note.set("\n".join(filter(None, (problem, self._whose(large.view), titles))) if problem else titles)
 
     def _show_joint(self, layout, table):
         block, drawing = self.joints["table" if table else "box"]
@@ -761,7 +788,7 @@ class BoxCreatorApp(tk.Tk):
             trouble.pack(fill=tk.X, pady=(0, 8))
             tk.Label(trouble, text=self.problem, font=font(BODY, "bold"), bg=GROUND, fg=ERROR, wraplength=wrap,
                      justify="left", bd=0, padx=0, pady=1).pack(anchor="w")
-            told = self._whose()
+            told = self._whose(self.wood_view)
             if told:
                 tk.Label(trouble, text=told, font=font(), bg=GROUND, fg=TEXT, wraplength=wrap, justify="left",
                          bd=0, padx=0, pady=1).pack(anchor="w")
@@ -789,15 +816,15 @@ class BoxCreatorApp(tk.Tk):
         else:
             self._notice_rows(rows, self.notices, False, wrap - button.winfo_reqwidth() - 16)
 
-    def _whose(self):
-        """Which design the picture and the notes are of, while there is a problem."""
-        if self.notes_drawn:
+    def _whose(self, view):
+        """Which design this view's picture and the notes are of, while there is a problem."""
+        if view is not None and view.current:
             return "The picture and notes are of the last valid design." if self.notices else \
                 "The picture shows the last valid design."
         told = []
         if self.notices:
             told.append("The notes are of the last valid design." if self.old_design else "The notes are of this design.")
-        if self.picture_shown:
+        if view is not None and view.drawn:
             told.append("The picture is of an earlier design.")
         return "  ".join(told)
 
@@ -875,7 +902,7 @@ class BoxCreatorApp(tk.Tk):
         else:
             for key, start in {**box_build.FORM_DEFAULTS, **table_build.TABLE_FORM_DEFAULTS}.items():
                 self.vars[key].set(start)
-            self.sized = set()
+            self.sized, self.style_sizes = set(), {}
 
         # CNC-09: the unit tracker must match the units after a reload, or the next unit
         # click converts from the pre-reset unit (or not at all: 0.4 mm became 0.4 in).

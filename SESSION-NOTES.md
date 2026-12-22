@@ -25,6 +25,10 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   a bad number; the assembled line at 1,240 points wide. The first three are in the suite, the rest in
   the cloud script. Cut files of four designs (starting, example, 14 in box, bins) match v1.75.
 
+- Codex's third look, at v1.79: the Apron Height typed for the bench was still lost by way of Pedestal and
+  then Four legs, and a failure in the Enlarge window alone mislabeled the preview. Both closed in v1.80
+  and driven by the cloud script; neither has a test in the suite.
+
 ## 2026-12-22 — ONE PAGE: the window redesigned with Codex (v1.76)
 
 - Joel asked for a design consultation with Codex, readable whole in his Team Chat. Exchange
