@@ -20,6 +20,12 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   rounded to at least 1, magnify events are ignored. It hands every event on to `sendEvent:`, which is where an
   NSEvent local monitor sees them.
 
+- Checked on Joel's Mac (Tk 8.6.13) with NSEvents posted to a scratch window: swipes, Shift, Command, pinches
+  and coasting events each arrived exactly once; closing the window with events still coming was clean; the
+  whole suite passed. 700 x 640 picture at 4x zoom: 30 ms a picture with the Mac busy (load 7), finding the
+  wood under the pointer 5 to 35 ms, once a swipe. Not checked: real fingers, a clicking wheel, natural
+  scrolling switched off. A posted event needs its window number in CGEvent field 51.
+
 ## 2026-12-22 — SUPERFLUOUS TEXT OUT, CONSOLE BALANCE (v1.81)
 
 - Joel on the Blender scripts notice: "what is this AI generated superflulous text BS"; on the Joint
