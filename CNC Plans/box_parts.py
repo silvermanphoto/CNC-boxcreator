@@ -114,12 +114,20 @@ def create_rect(x, y, w, h, color):
 
 def compute_finger_layout(edge_len_mm, target_width_mm):
     """Calculate finger count and width for symmetrical odd layout."""
-    # Ensure odd number of fingers for symmetry (F-S-F...F or S-F-S...S)
-    count = round(edge_len_mm / target_width_mm)
+    # Ensure odd number of fingers for symmetry (F-S-F...F or S-F-S...S). The quotient is
+    # rounded first: a length that has been to inches and back differs in its last digit,
+    # and at an exact half that digit alone would decide between two layouts.
+    count = round(round(edge_len_mm / target_width_mm, 9))
     if count % 2 == 0:
         count += 1
     actual_width_mm = edge_len_mm / count
     return count, actual_width_mm
+
+def box_joint(cfg):
+    """The box's finger joint as (cells, one cell's width in mm). Every finger edge of the
+    box runs along its Depth, and the checks, the joint drawing and the rails all take the
+    joint from here: worked out from a depth in inches it could come out a count apart."""
+    return compute_finger_layout(cfg['BOX_DEPTH'], cfg.get('TARGET_FINGER_WIDTH', 15.0))
 
 def validate_rail_edge_straightness(path_data, rail_name):
     """
@@ -189,7 +197,7 @@ def joint_roundover_problem(cfg=None):
     stock = convert_to_inches(cfg['STOCK_THICKNESS'])
     if stock < need - 1e-9:
         return f'the stock is {stock:.3f} in thick and the roundover needs {need:g} in'
-    count, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg.get('TARGET_FINGER_WIDTH', 15.0))
+    count, cell_mm = box_joint(cfg)
     if count < 3:
         return 'the corners have no fingers'
     finger = convert_to_inches(cell_mm - cfg.get('FIT_TOLERANCE', 0.254))
@@ -341,7 +349,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # TOP EDGE (Left to Right)
     # -------------------------------------------------------------------------
     if top_type:
-        count, finger_w_mm = compute_finger_layout(width_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -379,7 +387,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # -------------------------------------------------------------------------
     rx = ax + width_in
     if right_type:
-        count, finger_w_mm = compute_finger_layout(height_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -428,7 +436,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # -------------------------------------------------------------------------
     by = ay + height_in
     if bottom_type:
-        count, finger_w_mm = compute_finger_layout(width_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -459,7 +467,7 @@ def generate_perimeter_with_fingers(part_name, width_in, height_in, finger_confi
     # -------------------------------------------------------------------------
     lx = ax
     if left_type:
-        count, finger_w_mm = compute_finger_layout(height_in * 25.4, CONFIG.get('TARGET_FINGER_WIDTH', 15.0))
+        count, finger_w_mm = box_joint(CONFIG)
         finger_w = convert_to_inches(finger_w_mm)
         
         for i in range(count):
@@ -741,6 +749,11 @@ def rear_hatch_layout_in(cfg):
         'old_flange': old_flange,
         'fit': fit,
     }
+
+def rear_hatch_lid_in(cfg):
+    """The rear access lid's outer size in inches: its shelf less the Glue Gap."""
+    L = rear_hatch_layout_in(cfg)
+    return L['shelf_w'] - L['fit'], L['shelf_h'] - L['fit']
 
 def hatch_lid_nests(lid_w, lid_h, cfg):
     """CNC-13: whether the rear-hatch lid is cut from the front window's offcut. The window
@@ -1172,8 +1185,7 @@ def generate_back_panel_parts(version):
         # nominal shelf recess (previously line-to-line -> unassemblable). The shelf/opening
         # cut above stays nominal; only the lid loses material.
         lid_fit = convert_to_inches(CONFIG.get('FIT_TOLERANCE', 0.254))
-        lid_out_w = hatch_lid_w - lid_fit
-        lid_out_h = hatch_lid_h - lid_fit
+        lid_out_w, lid_out_h = rear_hatch_lid_in(CONFIG)
 
         # Use standard MARGIN_INCHES so Master Layout logic works uniformly
         lid_canvas_w = lid_out_w + (2 * MARGIN_INCHES)

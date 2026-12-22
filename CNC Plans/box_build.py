@@ -16,10 +16,10 @@ from pathlib import Path
 import blender_generator
 from utils import MARGIN_INCHES, convert_to_inches
 from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_roundover_problem,
-                       compute_finger_layout,
+                       compute_finger_layout, box_joint,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
-                       generate_combined_visualization, hatch_lid_nests,
+                       generate_combined_visualization, hatch_lid_nests, rear_hatch_lid_in,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
 from sheet_layout import _part, generate_master_carbide_layout, verify_dimensions
 import tilt_parts
@@ -30,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.75"
+APP_VERSION = "1.80"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -274,7 +274,7 @@ def config_from_form(values):
     # The finger joints run along the Depth. Each finger is one cell of the layout less
     # half the Glue Gap on each inner side, so a gap of half a cell or more cuts the
     # fingers to slivers, removes them or turns them inside out (CNC-102).
-    cells, cell_mm = compute_finger_layout(cfg['BOX_DEPTH'], cfg['TARGET_FINGER_WIDTH'])
+    cells, cell_mm = box_joint(cfg)
     gap_mm = cfg['FIT_TOLERANCE']
     if gap_mm < 0:
         raise InputError(f"{_label('glue_gap')} must be zero or more.")
@@ -282,7 +282,7 @@ def config_from_form(values):
         raise InputError(f"{_label('glue_gap')} ({gap_mm:.3f} mm, {convert_to_inches(gap_mm):.4f} in) must be less than "
                          f"half the width of a finger ({cell_mm / 2.0:.3f} mm), or the fingers are cut away. "
                          f"Check its in/mm switch.")
-    finger_unit = values['finger_width_unit']
+    finger_unit = values.get('finger_width_shown_unit') or values['finger_width_unit']      # as the field shows it
 
     def in_finger_unit(mm, up):
         """A finger width in the unit chosen for Finger Width, rounded the safe way."""
@@ -409,9 +409,14 @@ def config_from_form(values):
     for problem in validate_rear_hatch(cfg):
         warnings.append("Rear access panel left out: " + problem)
         cfg['HATCH_ENABLED'] = False
+    if cfg['HATCH_ENABLED'] and hatch_lid_nests(*rear_hatch_lid_in(cfg), cfg):
+        # CNC-13: once the window is cut, the offcut holding a nested lid is loose.
+        warnings.append("The rear access lid is cut from the front window's offcut: cut the "
+                        "lid before the window, or tab the window, so the offcut stays put.")
 
     if cfg['TILT_BINS']:
         _tilt_bins_from_form(values, cfg, warnings)
+        warnings.append("The two Blender scripts are left out: they draw the box with a front panel.")
 
     return cfg, warnings
 
@@ -474,11 +479,6 @@ def build_all(config, version, warnings=()):
 
     f_back, geom_back = generate_back_panel_parts(version)
     files.update(f_back)
-    lid = geom_back.get('hatch')
-    if lid and hatch_lid_nests(lid['lid_w'], lid['lid_h'], CONFIG):
-        # CNC-13: once the window is cut, the offcut holding a nested lid is loose.
-        warnings.append("The rear access lid is cut from the front window's offcut: cut the "
-                        "lid before the window, or tab the window, so the offcut stays put.")
 
     f_cleats, cleat_data = generate_french_cleats(version)
     files.update(f_cleats)
@@ -500,7 +500,6 @@ def build_all(config, version, warnings=()):
                 name = p['id'] if p['count'] == 1 else f"{p['id']}_{i + 1}"
                 extra_parts.append(_part(name, p['files'], p['w'], p['h']))
         files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = tilt_parts.assembly_notes(CONFIG, tilt_dims, version)
-        warnings.append("The two Blender scripts are left out: they draw the box with a front panel.")
 
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
     master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
