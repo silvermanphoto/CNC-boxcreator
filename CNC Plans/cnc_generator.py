@@ -4,8 +4,10 @@
 Run:   cd "CNC Plans" && ../venv/bin/python3 cnc_generator.py
 Test:  ../venv/bin/python3 test_gen.py
 
-The work is done by four files beside this one:
-  box_window.py     the window: form, 3D preview, Generate button, result dialog
+The work is done by the files beside this one:
+  box_window.py     the window: one page with the form, the picture and Generate
+  window_widgets.py the window's controls: fields, switches, buttons, small drawings
+  form_state.py     which fields are in play, the readouts and the gathered warnings
   box_build.py      form values -> settings, every output file, the output folder
   box_parts.py      the geometry of each part and the checks that a feature fits
   sheet_layout.py   nesting on 48 in sheets, the master layout and its check

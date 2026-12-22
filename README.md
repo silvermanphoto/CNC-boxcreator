@@ -50,11 +50,18 @@ never installs anything itself. Settings persist between sessions in
 `cnc_generator_settings.example.json` shows its format. The output folder must
 already exist: choose it with Browse.
 
-Beside the form, the preview shows the
+The window is one page and never scrolls. At the left are the sizes, the stock and
+the joinery, with a small drawing of the finger joint as it will be cut. At the right
+are the options, under the face of the box they belong to (or the table styles); an
+option's fields show while it is on. Click the in or mm in a field to see the same
+length in the other unit. What the maker must know, such as a feature left out, is
+listed under the picture.
+
+In the middle the picture shows the
 assembled box as Baltic birch plywood, drawn by the graphics card (through
 Metal on a Mac) from the same part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
 scroll to zoom in on the spot under the pointer, up to 12 times;
-double-click to return to the opening angle and size. The Wood view rounds every inside
+double-click to return to the last view chosen above the picture. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
 corners for Carbide Create, except at the finger joints of the four rails (see
 "Joint roundover on the machine" below). A socket's corners are drawn at 1/8 in, the radius of the
@@ -112,7 +119,7 @@ written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
 
-**Hinged lid.** With "Front Panel Is a Hinged Lid" switched on, the front panel is
+**Hinged lid.** With "Hinged lid" switched on, the front panel is
 cut to swing on a hinge in place of being glued in: its stepped plug is made
 smaller by the Lid Gap on every side (1/16 inch to start with) so it drops in and
 out of the rails freely. Hinge Side is the edge that carries the hinge. The app
@@ -175,8 +182,11 @@ the same code the Generate button does.
 CNC Plans/                   the live generator, its output sets, and
                              fabrication support files
   cnc_generator.py           start here: opens the window
-  box_window.py              the window: form, preview, result
-                             dialogs
+  box_window.py              the window: one page with the form, the picture
+                             and Generate
+  window_widgets.py          the window's controls and small drawings
+  form_state.py              which fields are in play, the readouts, and the
+                             warnings gathered by feature
   wood_view.py               the Wood view: draws the box as birch plywood,
                              in the preview and in its own large window
   box_build.py               the engine's front door: form values to settings,

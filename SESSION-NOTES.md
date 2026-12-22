@@ -3,6 +3,28 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-22 — ONE PAGE: the window redesigned with Codex (v1.76)
+
+- Joel asked for a design consultation with Codex, readable whole in his Team Chat. Exchange
+  6076bb34, three of its four messages used. Codex answered the first two and declined the third,
+  which asked it to judge pictures of the built window: by Joel's rules it reviews Claude's work only
+  when Joel asks for that himself. So no one but Claude has judged the built window.
+- From Codex: options grouped by the face they belong to, in sections of fixed height; bins as a
+  choice against the front panel; Shrink Lid Fit moved out of Window, since it sets the back panel's
+  rim too; the joint drawing; the assembled size; full precision through a unit switch; the order of
+  the warnings; a floor-contact shadow for tables (not built: tables get a fainter wall shadow).
+- Claude's side where they differed: one click on the unit in place of a menu; no renaming (Codex
+  suggested Panel fit for Shrink Lid Fit, Stretcher height and Back rail height for Apron Height; the
+  names are Joel's to change); no Fit button; one warm ground in place of white cards, which Codex
+  came to prefer.
+- The old box form was 1,396 points tall in a 763 point opening.
+- Codex's hard case: FORM_DEFAULTS with Finger Width 5 mm, Window 41 x 41 in, Rear 99% x 99%, Raise 0,
+  Bottom access on at 40 in gives 13 warnings, 2,041 characters. Now a test.
+- Tk 8.6.13 on Joel's Mac: ("Cormorant Garamond", n, "bold") is the Bold; "Cormorant Garamond SemiBold"
+  falls back to Regular; Lato has no Semibold there.
+- `make diagrams` was not run (its tool is on the Mac); `architecture.mmd` is updated.
+- Open: a floor-contact shadow for tables; `Generate`'s result still comes in a Mac dialog.
+
 ## 2026-12-21 — BUILD WOOD VIEW: CNC SHOE TABLE FILE, LEGIBLE TYPE (v1.74, v1.75)
 
 - Joel, typed: "Please save this file in a Desktop folder called CNC Projects.  This file is to be

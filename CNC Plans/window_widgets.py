@@ -169,7 +169,7 @@ class Choice(Control):
             if on and self.quiet:
                 self.create_line(a + 12, h - 3, b - 12, h - 3, fill=ACCENT, width=2)
             elif on:
-                rounded(self, a + 3, 3, b - 3, h - 3, 5, fill=ACCENT, outline=ACCENT)
+                rounded(self, round(a) + 3, 3, round(b) - 3, h - 3, 5, fill=ACCENT, outline=ACCENT)
             self.create_text((a + b) / 2, h / 2, text=text, font=self.face,
                              fill="#ffffff" if on and not self.quiet else TEXT if on else MUTED if self.quiet else TEXT)
         if self.quiet and self.focused:
@@ -254,7 +254,7 @@ class Measure(Control):
             self.unit_over = over
             self.draw()
             if over and self.toggle:
-                other = "mm" if self.unit_variable.get() == "in" else "in"
+                other = "millimeters" if self.unit_variable.get() == "in" else "inches"
                 self.tip.show(f"Show in {other}", self.split + self.UNIT_W / 2)
             else:
                 self.tip.hide()
@@ -412,7 +412,7 @@ class InfoDot(Control):
 
 
 class Tip:
-    """A short word beside a control while it is pointed at, such as "Show in mm"."""
+    """A short word beside a control while it is pointed at, such as "Show in inches"."""
 
     def __init__(self, control):
         self.control, self.label = control, None

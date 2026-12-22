@@ -627,7 +627,7 @@ class BoxCreatorApp(tk.Tk):
             if views:
                 model = table_model.build_table_model(config) if table else box_model.build_model(config)
                 for view in views:
-                    view.show(model)
+                    view.show(model, shadow=0.45 if table else 1.0)
             self.size_line.set("Assembled:  " + form_state.assembled_size(config))
             finger_unit = used['table_finger_width_unit' if table else 'finger_width_unit']
             layout = form_state.joint_layout(config, warnings, finger_unit)

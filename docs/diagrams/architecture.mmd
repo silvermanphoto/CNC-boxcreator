@@ -6,11 +6,13 @@ flowchart TB
 
     subgraph ui["THE WINDOW (needs Tk, Pillow and wgpu)"]
         start["cnc_generator.py<br/>start here"]
-        window["box_window.py<br/>Box / Table switch, form, preview,<br/>Generate button, result dialog"]
+        window["box_window.py<br/>one page: Box / Table switch, form,<br/>picture, warnings, Generate"]
+        widgets["window_widgets.py<br/>fields, switches, buttons,<br/>the joint and table drawings"]
         wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal, in the preview<br/>and in its own large window;<br/>drag to turn it"]
     end
 
     subgraph engine["THE ENGINE (plain Python, runs without a window)"]
+        state["form_state.py<br/>fields in play, assembled size,<br/>joint layout, warnings by feature"]
         build["box_build.py<br/>1. form values become settings + warnings<br/>2. build every file<br/>3. write the output folder"]
         parts["box_parts.py<br/>draw each part: rails and finger joints,<br/>front bezel, back panel,<br/>access panels, cleats; fit checks"]
         layout["sheet_layout.py<br/>nest the parts on 48 in sheets,<br/>master layout, layout check"]
@@ -38,6 +40,8 @@ flowchart TB
     parts -- "part outlines" --> model
     model -- "3D parts" --> wood
     window -- "shows" --> wood
+    window -- "is built from" --> widgets
+    window -- "form values" --> state
     tests -- "test boxes" --> model
     build -- "settings, bins on" --> tilt
     tilt -- "parts to nest,<br/>holes for the case sides" --> build

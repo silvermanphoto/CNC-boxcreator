@@ -486,6 +486,7 @@ class WoodRenderer:
         self.model = None
         self.count = 0
         self.wall = None
+        self.shadow_strength = 1.0      # of the shadow on the wall behind the piece
         self._targets = {}
         self.resize(width, height)
 
@@ -635,6 +636,8 @@ class WoodRenderer:
             drawn = drawn.reduce(k)
         red, green, blue, cover = drawn.split()
         shade = read(self.wall, w, h, 1, "L").filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
+        if self.shadow_strength != 1.0:
+            shade = shade.point([int(v * self.shadow_strength + 0.5) for v in range(256)])
         ground = Image.merge("RGB", [shade.point(table) for table in _SHADED_GROUND])
         bare = ImageChops.invert(cover)
         ground = ImageChops.multiply(ground, Image.merge("RGB", (bare, bare, bare)))
@@ -703,8 +706,10 @@ class WoodView(tk.Frame):
         self.label.bind("<Double-Button-1>", self._reset)
         self.label.bind("<MouseWheel>", self._wheel)
 
-    def show(self, model):
-        """Draw this box, keeping the angle it is turned to and how close it is."""
+    def show(self, model, shadow=1.0):
+        """Draw this piece, keeping the angle it is turned to and how close it is. A
+        table stands on a floor, so it is given a fainter shadow on the wall behind it."""
+        self.renderer.shadow_strength = shadow
         self.renderer.set_model(model)
         self.fit = self.renderer.framing(self.rotation)
         self._redraw()
