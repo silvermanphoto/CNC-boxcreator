@@ -63,7 +63,8 @@ LEAST_BRACE_SEAT_IN = 1.25      # a brace's seat along each apron, at least
 BRACE_MIDSPAN_CLEAR_IN = 0.25   # between a brace's end and the middle of an apron
 BRACE_HOLE_DIA_IN = 0.19        # clears a #8 screw
 BRACE_COUNTERBORE_DIA_IN = 0.375  # a #8 pan head, half the stock deep (the pocket depth)
-POCKET_OVERRUN_IN = 0.25        # an apron's brace pocket runs this far past its top edge
+POCKET_OVERRUN_IN = 0.2         # a pocket that runs out through an edge goes this far past it: under half
+                                # the 0.5 in between parts, so two such pockets never meet (v1.81)
 ARC_STEPS = 16                  # straight pieces in a sampled 90 degree arc (the model only)
 
 

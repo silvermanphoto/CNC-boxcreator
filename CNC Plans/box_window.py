@@ -23,7 +23,7 @@ from box_build import APP_NAME, APP_VERSION
 from box_parts import BOTTOM_HATCH_HEIGHT_IN
 from window_widgets import (
     GROUND, RULE, TEXT, MUTED, ERROR, WARNING, BODY, FIELD_H, ROW_H, font, heading_font,
-    Button, Choice, Switch, Measure, PathField, InfoDot, JointDrawing, StyleRow)
+    Button, Choice, Switch, Measure, PathField, InfoDot, StyleRow)
 
 # The layout, in points. Everything but the picture keeps its size; the picture takes what
 # is left. At the least size the window fits a 1440 by 820 laptop screen, title bar included.
@@ -277,14 +277,12 @@ class BoxCreatorApp(tk.Tk):
 
     # --- The box -----------------------------------------------------------------
 
-    CALIPERS = "Measure with calipers for a tight joint"
-    ROUTER_BIT = ("The bit you cut the parts with. It does not change their shape, because Carbide Create "
-                  "applies the bit's offset. It is checked against the narrowest cut in the joints.")
-    GLUE_GAP = "Room left for glue in each joint: how much wider a socket is than its finger."
+    CALIPERS = "Measure it with calipers. The joints are cut to this number."
+    ROUTER_BIT = "Checked against the narrowest cut. The bit's offset is set in Carbide Create."
+    GLUE_GAP = "How much wider a socket is than its finger."
 
     def _stock_rows(self, parent, stock, bit, gap):
-        self._row(parent, stock, "Stock Thickness")
-        tk.Label(parent, text=self.CALIPERS, font=font(), bg=GROUND, fg=MUTED, bd=0, padx=0).pack(anchor="w", pady=(0, 3))
+        self._row(parent, stock, "Stock Thickness", self.CALIPERS)
         self._row(parent, bit, "Router Bit", self.ROUTER_BIT, unit="in")
 
     def _box_left(self, col):
@@ -292,29 +290,16 @@ class BoxCreatorApp(tk.Tk):
         self._row(col, 'width', "Width")
         self._row(col, 'height', "Height")
         self._row(col, 'depth', "Depth",
-                  "Front to back along the sides, top and bottom. The front and back panels each stand half the "
-                  "stock's thickness proud of it. Tilt-out bins shut flush instead. French cleats hold the box one stock "
-                  "thickness off the wall. The assembled size under the picture counts all of this.")
+                  "The depth of the sides, top and bottom. The finished depth is under the picture.")
         self._heading(col, "Material", 10)
         self._stock_rows(col, 'stock_thk', 'tool_primary', 'glue_gap')
         self._heading(col, "Joinery", 10)
         self._row(col, 'finger_width', "Finger Width",
-                  "The width you would like. The Depth is divided into an odd number of equal fingers and sockets "
-                  "as near to it as fits; the drawing below shows the result.")
+                  "Cut at the nearest width that divides the Depth evenly.")
         self._row(col, 'glue_gap', "Glue Gap", self.GLUE_GAP)
         self._row(col, 'lid_fit_adjustment', "Shrink Lid Fit",
-                  "Makes the raised plug on the inside of the front and back panels smaller by this much on every "
-                  "side, for an easier fit into the box. Zero matches the stock exactly; a minus number is tighter.")
-        self._joint_block(col, "box")
-
-    def _joint_block(self, col, creator):
-        block = tk.Frame(col, bg=GROUND)
-        self._heading(block, "Joint layout", 8)
-        drawing = JointDrawing(block)
-        drawing.pack(anchor="w", pady=(4, 0))
-        block.pack(fill=tk.X)
-        self.joints = getattr(self, 'joints', {})
-        self.joints[creator] = (block, drawing)
+                  "Room on every side where the front and back panels drop into the box. Zero is an exact fit; "
+                  "a minus number is tighter.")
 
     def _section(self, parent, name, title, last=False):
         """One face of the box: a heading and a fixed height, so the next never moves."""
@@ -335,9 +320,9 @@ class BoxCreatorApp(tk.Tk):
         self._rows_of('window_enabled', self.panel_rows, (
             dict(key='window_w', label="Width"), dict(key='window_h', label="Height")))
         self._option(self.panel_rows, 'hinged_lid_enabled', "Hinged lid",
-                     "The front panel is left unglued and swings on a hinge. No screw holes are cut for the hinge.")
+                     "Leave the front panel unglued. Drill the hinge's screw holes by hand.")
         lid = self._rows_of('hinged_lid_enabled', self.panel_rows, (
-            dict(key='lid_gap', label="Lid Gap", info="Clearance on each side of the lid's plug, so it swings freely."),))
+            dict(key='lid_gap', label="Lid Gap", info="Room on every side of the lid, so it swings."),))
         side = tk.Frame(lid, bg=GROUND, height=ROW_H)
         side.pack(fill=tk.X)
         side.pack_propagate(False)
@@ -346,31 +331,30 @@ class BoxCreatorApp(tk.Tk):
 
         self.bin_rows = tk.Frame(front, bg=GROUND)
         self._row(self.bin_rows, 'tilt_bins_count', "Bins")
-        self._row(self.bin_rows, 'tilt_ramp_angle', "Ramp Angle", "The slope of a bin's floor, from level, with the bin shut.", unit="deg")
-        self._row(self.bin_rows, 'tilt_open_angle', "Opens", "How far a bin's front tips out.", unit="deg")
-        self._row(self.bin_rows, 'tilt_ledge', "Ledge", "The board across the low end of the ramp, which holds what is in the bin.")
-        tk.Label(self.bin_rows, text="The bins take the place of the front panel, with its window and hinged lid.",
-                 font=font(), bg=GROUND, fg=MUTED, wraplength=RIGHT_W - 8, justify="left", bd=0, padx=0).pack(anchor="w", pady=(7, 0))
+        self._row(self.bin_rows, 'tilt_ramp_angle', "Ramp Angle", "From level, with the bin shut.", unit="deg")
+        self._row(self.bin_rows, 'tilt_open_angle', "Opens", unit="deg")
+        self._row(self.bin_rows, 'tilt_ledge', "Ledge", "The board across the low end of the ramp.")
+        self._option(self.bin_rows, 'tilt_dust_slots', "Dust slots")
 
         back, _ = self._section(col, "back", "Back")
-        self._option(back, 'cleats_enabled', "French cleats", "A pair of 4 in high cleats that hang the box on a wall.")
-        self._option(back, 'hatch_enabled', "Rear access panel", "An opening in the back panel with its own lid.")
+        self._option(back, 'cleats_enabled', "French cleats")
+        self._option(back, 'hatch_enabled', "Rear access panel")
         self._rows_of('hatch_enabled', back, (
-            dict(key='hatch_width_pct', label="Width", unit="%", info="The opening's width as a share of the box's."),
-            dict(key='hatch_height_pct', label="Height", unit="%", info="The opening's height as a share of the box's."),
-            dict(key='hatch_raise', label="Raise Panel", info="Moves the opening up from its lowest place.")))
+            dict(key='hatch_width_pct', label="Width", unit="%"),
+            dict(key='hatch_height_pct', label="Height", unit="%"),
+            dict(key='hatch_raise', label="Raise Panel", info="Up from its lowest place.")))
 
         bottom, _ = self._section(col, "bottom", "Bottom")
         self._option(bottom, 'motor_enabled', "Motor pocket")
         self._rows_of('motor_enabled', bottom, (
             dict(key='motor_x_val', label="Motor X", unit="mm", blank="auto",
-                 info="The pocket's place along the bottom, from its left end. Left blank, it is placed for you."),))
+                 info="From the left end of the bottom."),))
         self._option(bottom, 'bottom_hatch_enabled', "Bottom access panel",
-                     f"An opening in the bottom with its own lid. It is always {BOTTOM_HATCH_HEIGHT_IN} in front to back.")
+                     f"Always {BOTTOM_HATCH_HEIGHT_IN} in front to back.")
         self._rows_of('bottom_hatch_enabled', bottom, (
             dict(key='bottom_hatch_w', label="Width"),
             dict(key='bottom_hatch_x_pct', label="X Position", unit="%",
-                 info="The middle of the opening, along the inside of the bottom from its left end.")))
+                 info="The middle of the opening, from the left end.")))
 
     INDENT = 50                 # an option's fields line up under its name
 
@@ -390,14 +374,10 @@ class BoxCreatorApp(tk.Tk):
 
     # What each table style is, behind its info dot.
     TABLE_STYLE_NOTES = {
-        "four_leg": "Each leg is three layers of the stock, glued. The aprons are tenoned into mortises "
-                    "cut in the layers; corner braces hold the top.",
-        "a_frame": "Two splayed trestles, each two panels glued, joined by two stretchers with through "
-                   "tenons. The top is loose: cleats under it keep it in place. Apron Height is the stretchers'.",
-        "waterfall": "Top and sides finger jointed at the two corners, with a back rail under the top. "
-                     "Width is the bench's depth; Apron Height is the rail's.",
-        "pedestal": "A small sofa-side table: two slotted panels cross into an X under a 6 to 12 in top, "
-                    "their feet spreading wider than the top. A Corner Radius of half the top makes it round.",
+        "four_leg": "Legs are three layers, glued. Aprons are tenoned into them.",
+        "a_frame": "Each trestle is two layers, glued. The top lifts off. Apron Height is the stretchers'.",
+        "waterfall": "Finger jointed at both corners. Apron Height is the back rail's.",
+        "pedestal": "For a 6 to 12 in top. A Corner Radius of half the top makes it round.",
     }
 
     def _table_left(self, col):
@@ -408,7 +388,6 @@ class BoxCreatorApp(tk.Tk):
         self._heading(col, "Material", 10)
         self._stock_rows(col, 'table_stock', 'table_tool', 'table_glue_gap')
         self._row(col, 'table_glue_gap', "Glue Gap", self.GLUE_GAP)
-        self._joint_block(col, "table")
 
     def _table_right(self, col):
         self._heading(col, "Style")
@@ -425,7 +404,7 @@ class BoxCreatorApp(tk.Tk):
                            ('table_apron_h', "Apron Height"), ('table_finger_width', "Finger Width")):
             self.table_rows[key] = self._row(col, key, label)
         self.table_rows['table_braces'] = self._option(col, 'table_braces', "Corner braces",
-                                                       "Blocks in the four inside corners that the top is screwed to.")
+                                                       "The top is screwed to them.")
         self._show_table_rows()
 
     def _show_table_rows(self):
@@ -683,7 +662,7 @@ class BoxCreatorApp(tk.Tk):
 
     def _update_wood(self):
         """Read the form and show everything that follows from it: the picture, here and in
-        the large window, the assembled size, the joint layout and the notices. A mistake
+        the large window, the assembled size and the notices. A mistake
         in the form keeps the last good piece and its notices on screen, names the mistake
         and marks its field, and leaves the numbers out."""
         self._wood_pending = False
@@ -703,8 +682,6 @@ class BoxCreatorApp(tk.Tk):
                 config, warnings = box_build.config_from_form(used)
             self.notices = form_state.gather(warnings)
             self.size_text = "Assembled:  " + form_state.assembled_size(config)
-            finger_unit = values['table_finger_width_unit' if table else 'finger_width_unit']
-            layout = form_state.joint_layout(config, warnings, finger_unit)
             if config.get('BOTTOM_HATCH_ENABLED'):
                 self.notices.append(form_state.Notice(9, "", [self.bottom_hatch_span(config)]))
         except box_build.InputError as e:
@@ -732,21 +709,11 @@ class BoxCreatorApp(tk.Tk):
         self.bad_field = bad
         for key, measure in self.fields.items():
             measure.mark(key == bad)
-        self._show_joint(layout, table)
         self._show_notices()
         if large is not None:
             problem = trouble.get(large.view, "") if config is not None else self.problem
             titles = "\n".join(n.title for n in self.notices if n.title)
             large.note.set("\n".join(filter(None, (problem, self._whose(large.view), titles))) if problem else titles)
-
-    def _show_joint(self, layout, table):
-        block, drawing = self.joints["table" if table else "box"]
-        drawing.show(layout)
-        # Away while the form cannot be read, and for tables with no finger joints.
-        if layout is None:
-            block.pack_forget()
-        else:
-            block.pack(fill=tk.X)
 
     def _notice_rows(self, parent, notices, full, wrap):
         """Notices as rows: a bold title, and under it what the engine said. Labels here
@@ -817,16 +784,11 @@ class BoxCreatorApp(tk.Tk):
             self._notice_rows(rows, self.notices, False, wrap - button.winfo_reqwidth() - 16)
 
     def _whose(self, view):
-        """Which design this view's picture and the notes are of, while there is a problem."""
-        if view is not None and view.current:
-            return "The picture and notes are of the last valid design." if self.notices else \
-                "The picture shows the last valid design."
-        told = []
-        if self.notices:
-            told.append("The notes are of the last valid design." if self.old_design else "The notes are of this design.")
-        if view is not None and view.drawn:
-            told.append("The picture is of an earlier design.")
-        return "  ".join(told)
+        """That what stands on screen is not of the form as it is now, while there is a problem."""
+        shown = view is not None and view.drawn
+        if self.old_design and self.notices:
+            return "Picture and notes not updated." if shown else "Notes not updated."
+        return "Picture not updated." if shown else ""
 
     def _flip_details(self):
         self.showing_details, self.details_page = not self.showing_details, 0
@@ -885,8 +847,7 @@ class BoxCreatorApp(tk.Tk):
         stock = config['STOCK_THICKNESS'] / 25.4
         middle = (config['TOTAL_WIDTH'] / 25.4 - 2 * stock) * config['BOTTOM_HATCH_X_PCT'] / 100.0 + stock
         half = config['BOTTOM_HATCH_WIDTH'] / 25.4 / 2.0
-        return (f"The bottom access opening runs from {middle - half:.2f} to {middle + half:.2f} in, "
-                f"measured from the box's left corner.")
+        return f"Bottom opening: {middle - half:.2f} to {middle + half:.2f} in from the box's left corner."
 
     def browse_folder(self):
         d = filedialog.askdirectory()
@@ -934,10 +895,10 @@ class BoxCreatorApp(tk.Tk):
 
             warn_block = ""
             if build.warnings:
-                warn_block = "\n\nWARNINGS:\n- " + "\n- ".join(build.warnings)
+                warn_block = "\n\n" + "\n\n".join(build.warnings)
             box = messagebox.showwarning if (build.warnings or not build.passed) else messagebox.showinfo
-            box("Success" if build.passed else "Generation Complete (check warnings)",
-                f"Generation Complete!\n\nVersion: v{version}\nLocation: {out_dir}\n\n{build.report}{warn_block}")
+            box("Cut files made" if build.passed else "Check the layout before cutting",
+                f"{out_dir}\n\n{build.report}{warn_block}")
             print(build.report)
             for w in build.warnings:
                 print("WARNING:", w)

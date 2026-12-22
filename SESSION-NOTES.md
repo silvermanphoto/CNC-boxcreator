@@ -3,6 +3,26 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-22 — SUPERFLUOUS TEXT OUT, CONSOLE BALANCE (v1.81)
+
+- Joel on the Blender scripts notice: "what is this AI generated superflulous text BS"; on the Joint
+  layout block: "this is superfluous slop too". Both gone, and the rest gone through by the same test.
+- Shoe console, 40 x 33 x 12 in, 0.5984 in stock: Joel took the 56 degree ramp for the hand slot ("I don't
+  want to hit my shoes when I reach inside"). Slot 2.0 in below the edge; its lower edge 0.1 in above the
+  ramp. Drawn size 11 profile (12.1 in): toe 0.23 in below the slot and 1.3 in behind the front; at 58
+  degrees 0.8 in below, slot 1.24 in under the edge.
+- Balance, birch at 0.0246 lb per cubic inch, 22.4 lb a bin, shoes' weight 45% along and 1.7 in up: a bin
+  stays open past 37 degrees empty, 44.7 with 9 lb, 47.5 with 16 lb, so at Opens 35 it always falls shut.
+  At Opens 52 it stays open to 24 lb. Let go, 9 lb falls 1.4 in (44 in-lb), top edge about 59 in/s.
+  A pivot 0.5 in farther back has to rise to 6.75 in and then falls shut from any angle; 1 in does not fit.
+  Swing sampled at 52 degrees: no two parts share a point.
+- Joel's choices that day: 58 degrees (after measuring the modeled shoes: longest shoe 0.56 in under the slot,
+  level with it at 56) and "52 degrees, plus soft-close". Damper candidate, not bought: ACE MC150MH, one per
+  bin upright under the ramp; its length and speed limit are not confirmed. Weight on an open front that tips
+  the console: about 45 lb empty, 50 lb with 16 lb a bin. It needs a wall anchor.
+- Dust slots (v1.83), his console: four slots 8.60 x 0.5 in in each ledge (his formula gave 8.95 from the
+  case's width). v1.82 carried the dirt on to the floor and needed feet; he turned the feet down.
+
 ## 2026-12-22 — CODEX REVIEW: ten faults in the one-page window fixed (v1.77)
 
 - Joel asked for the review himself (his tap on "Yes, review the v1.76 window"). Exchange 4f5086b9.

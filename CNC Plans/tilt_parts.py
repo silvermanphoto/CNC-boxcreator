@@ -37,6 +37,11 @@ Shape, from Joel's answers of 2026-12-21:
   - The hand slot's rim is rounded 1/8 in on both faces, by hand with the piloted bit
     (Joel, 2026-12-21: "model a gentle 1/8\" roundover for the hand hole"). The model
     draws it; the slot's cut file stays the nominal lozenge.
+
+Dust slots, a switch (Joel, 2026-12-22): four slots 1/2 in high in each ledge's bottom
+edge, where it stands on the ramp, with 1 in of wood between them. Dirt from the shoes
+drops through them and stays inside the case ("I don't want feet, dust can be trapped
+inside forever. There won't be much."), so nothing else is cut for it.
 """
 
 import math
@@ -59,8 +64,10 @@ PULL_W_IN, PULL_H_IN = 4.0, 1.5       # the hand slot through each front: four f
 PULL_DROP_IN = 2.0                    # from the front's top edge down to the slot (Joel, 2026-12-21)
 NOTCH_W_IN, NOTCH_D_IN = 4.5, 0.75    # the finger notch in the top edge, where a slot has no room above the ramp
 NOTCH_INNER_R_IN, NOTCH_OUTER_R_IN = 0.375, 0.25
-POCKET_REACH_IN = 0.3                 # a side piece's pocket runs no farther than this past its rectangle
 BIN_CORNER_R_IN = 0.25                # a bin's outside corners that show (Joel, 2026-12-21)
+DUST_SLOTS = 4                        # in a row across a bin (Joel, 2026-12-22)
+DUST_SLOT_IN = 0.5                    # each slot's height in the ledge
+DUST_GAP_IN = 1.0                     # the wood between two slots
 LEAST_RAMP_IN = 3.0
 MOST_BINS = 6
 RAMP_DEGREES = (30.0, 80.0)   # the least and most Ramp Angle
@@ -363,6 +370,8 @@ def tilt_dims(cfg):
     d['bin_floors'] = [T + k * (oh + T) for k in range(n)]          # each opening's floor, up from the box's bottom
     d['shelf_bottoms'] = [T + k * (oh + T) + oh for k in range(n - 1)]
 
+    d['dust'] = _dust_slots(d) if cfg.get('TILT_DUST') else []
+
     # --- Where the empty bin's weight sits, to say whether it shuts or stays open by itself.
     d['balance'] = _balance(d)
 
@@ -376,6 +385,17 @@ def tilt_dims(cfg):
         d['warnings'].append("An empty bin is nearly balanced on its pivot and may fall open by itself. "
                              "Enter a lower Ramp Angle or a longer Ledge to carry its weight farther back.")
     return d
+
+
+def _dust_slots(d):
+    """The dust slots across a ledge, as (x0, x1) from its middle: over the width between
+    the side pieces. Empty where a slot would be shorter than twice its height."""
+    inside = d['bin_w'] - 2 * d['T']
+    wide = (inside - (DUST_SLOTS - 1) * DUST_GAP_IN) / DUST_SLOTS
+    if wide < 2 * DUST_SLOT_IN:
+        return []
+    starts = [-inside / 2.0 + k * (wide + DUST_GAP_IN) for k in range(DUST_SLOTS)]
+    return [(x, x + wide) for x in starts]
 
 
 def _polygon_centroid(points):
@@ -433,9 +453,9 @@ def side_pocket(d):
               (d['front'] + ov, d['v_top'] + ov), (d['strip_u'], d['v_top'] + ov),
               _pt(d, s_high, hi_t), _pt(d, hi_t, hi_t), _pt(d, hi_t, d['ledge_run']),
               _pt(d, -T - ov, d['ledge_run']), _pt(d, -T - ov, lo_t), _pt(d, s_low, lo_t)]
-    # Kept within POCKET_REACH_IN of the side piece's own rectangle: the nest leaves 0.5 in between parts.
-    back = min(q[0] for q in d['side']) - POCKET_REACH_IN
-    for a, b, c in ((-1.0, 0.0, -back), (0.0, -1.0, -(d['foot'] - POCKET_REACH_IN))):
+    # Kept within POCKET_OVERRUN_IN of the side piece's own rectangle: the nest leaves 0.5 in between parts.
+    back = min(q[0] for q in d['side']) - POCKET_OVERRUN_IN
+    for a, b, c in ((-1.0, 0.0, -back), (0.0, -1.0, -(d['foot'] - POCKET_OVERRUN_IN))):
         pocket = _clip(pocket, a, b, c)
     return pocket
 
@@ -532,6 +552,18 @@ def front_slot(d, grow=0.0):
     return o
 
 
+def ledge_outline(d):
+    """A bin's ledge, drawn bottom edge up: the edge that stands on the ramp, with the
+    dust slots cut into it where they are on."""
+    w, h, r = d['board_w'], d['ledge'], d['seat']
+    o = Outline()
+    o.add(0, 0)
+    for x0, x1 in d['dust']:
+        o.add(w / 2.0 + x0, 0).add(w / 2.0 + x0, DUST_SLOT_IN, 'round', r)
+        o.add(w / 2.0 + x1, DUST_SLOT_IN, 'round', r).add(w / 2.0 + x1, 0)
+    return o.add(w, 0).add(w, h).add(0, h)
+
+
 def shelf_outline(d):
     """A shelf: its body between the case sides and a through tenon into each side for
     every entry of d['tenons']. Drawn front edge up; the shoulder's corners are cut at
@@ -605,10 +637,9 @@ def generate_tilt_parts(cfg, version, rail_pages=None):
     slot = front_slot(d)
     out.add("BIN_FRONT", d['board_w'], d['door_h'], n, front_outline(d).svg_d(m, m),
             extra=[("HAND_SLOT_WINDOW", [create_path(slot.svg_d(m, m), COLOR_WINDOW)])] if slot else [])
-    for stem, length in (("BIN_RAMP", d['board_len']), ("BIN_LEDGE", d['ledge'])):
-        o = Outline()
-        o.add(0, 0).add(d['board_w'], 0).add(d['board_w'], length).add(0, length)
-        out.add(stem, d['board_w'], length, n, o.svg_d(m, m))
+    ramp = Outline().add(0, 0).add(d['board_w'], 0).add(d['board_w'], d['board_len']).add(0, d['board_len'])
+    out.add("BIN_RAMP", d['board_w'], d['board_len'], n, ramp.svg_d(m, m))
+    out.add("BIN_LEDGE", d['board_w'], d['ledge'], n, ledge_outline(d).svg_d(m, m))
     for stem, mirrored in (("BIN_SIDE_LEFT", True), ("BIN_SIDE_RIGHT", False)):
         (w, h), perimeter, pocket, hole, slot = _side_files(d, mirrored)
         out.add(stem, w, h, n, perimeter, extra=[
@@ -694,6 +725,12 @@ def assembly_notes(cfg, d, version):
     ] + ([
         "  Each hand slot: its rim on both faces of the front, all the way round. The piloted bit follows the slot.",
     ] if d['pull']['slot'] else []) + [
+            "",
+        ]
+    if d['dust']:
+        lines += [
+            "DUST SLOTS",
+            f"  Four slots {DUST_SLOT_IN:g} in high in one long edge of each BIN_LEDGE: that edge stands on the ramp.",
             "",
         ]
     lines += [

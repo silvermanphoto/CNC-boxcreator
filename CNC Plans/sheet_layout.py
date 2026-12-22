@@ -9,7 +9,7 @@ from box_parts import (CONFIG, f, STROKE_WIDTH, COLOR_HOLES, COLOR_RABBETS, COLO
 SHEET_W = 48.0        # every sheet is 48 in wide
 SHEET_H = 48.0        # and starts 48 in long ...
 SHEET_H_LONG = 96.0   # ... growing to a full 48 x 96 in sheet when a part needs it
-PART_GAP = 0.5        # between parts, and from every edge of a sheet
+PART_GAP = 0.5        # between parts, and from every edge of a sheet; a pocket may run POCKET_OVERRUN_IN into it
 SHEET_GAP = 4.0       # between sheets on the master layout's page
 
 
@@ -441,9 +441,9 @@ def outline_box(d, transform):
 
 
 def verify_dimensions(master_svg, config, extra_problems=None):
-    """The layout check quoted in the result dialog. Reads each part's outside cut back
-    from the master layout and fails if a part has geometry off the sheet, if two parts
-    overlap, or if a part's outside cut is more than one outline (CNC-01: a second
+    """The layout check quoted in the result dialog. Reads each part's shapes back
+    from the master layout and fails if a part has geometry off the sheet, if any shape of
+    one part reaches another's, or if a part's outside cut is more than one outline (CNC-01: a second
     outline is stray geometry that cuts a slot through the part). Problems the caller
     found (a part at a sheet edge, a part too big to place) fail it too.
     Returns (passed, report).
@@ -460,14 +460,16 @@ def verify_dimensions(master_svg, config, extra_problems=None):
         return True, "Verification skipped (no master layout to check)."
 
     parts = {}
-    for d, tf, pid in re.findall(
-            r'<path d="([^"]*)" [^>]*transform="([^"]*)" id="(\w+_OUTSIDE_CUTS)"', master_svg):
+    toolpaths = "|".join(name.replace(' ', '_') for name in TOOLPATH_COLORS)
+    for d, tf, part, name in re.findall(
+            rf'<path d="([^"]*)" [^>]*transform="([^"]*)" id="(\w+?)_({toolpaths})"', master_svg):
         n_outlines = d.count("M ")
-        if n_outlines > 1:
-            problems.append(f"{pid} holds {n_outlines} separate outlines; a part's outside cut must be a single outline.")
+        if name == "OUTSIDE_CUTS" and n_outlines > 1:
+            problems.append(f"{part} holds {n_outlines} separate outlines; a part's outside cut must be a single outline.")
         box = outline_box(d, tf)
         if box:
-            parts[pid] = box
+            had = parts.get(part, box)
+            parts[part] = tuple(min(p) for p in zip(had[:2], box[:2])) + tuple(max(p) for p in zip(had[2:], box[2:]))
 
     if not parts and not problems:
         return True, "Verification: no parts found to check."

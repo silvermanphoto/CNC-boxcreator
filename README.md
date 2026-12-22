@@ -51,7 +51,7 @@ never installs anything itself. Settings persist between sessions in
 already exist: choose it with Browse.
 
 The window is one page and never scrolls. At the left are the sizes, the stock and
-the joinery, with a small drawing of the finger joint as it will be cut. At the right
+the joinery. At the right
 are the options, under the face of the box they belong to (or the table styles); an
 option's fields show while it is on. Click the in or mm in a field to see the same
 length in the other unit. What the maker must know, such as a feature left out, is

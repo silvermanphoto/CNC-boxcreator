@@ -17,7 +17,7 @@ import math
 from box_model import (Part, Solid, sliced, clean_ring, rect_ring, circle_ring, _swing, _finger_section,
                        ACROSS, ROUNDOVER_RADIUS)
 from tilt_parts import (PIN_DIA_IN, TILT_SIDE_GAP_IN, side_islands, slot_ring, front_outline, front_slot,
-                        shelf_outline, rail_features)
+                        shelf_outline, rail_features, ledge_outline)
 
 X = (1, 0, 0)
 
@@ -114,7 +114,7 @@ def bin_parts(d, radius, open_degrees=None):
         ramp.nominal = rect_ring(0.0, 0.0, w, d['board_len'])
         sliced(ramp, ramp.nominal, [], radius)
         ledge = Part(f"BIN_LEDGE_{k + 1}", T, 0, pt(-T, 0.0), X, n_box, d_box)
-        ledge.nominal = rect_ring(0.0, 0.0, w, d['ledge'])
+        ledge.nominal = clean_ring(ledge_outline(d).ring())
         sliced(ledge, ledge.nominal, [], radius)
         own += [ramp, ledge]
 

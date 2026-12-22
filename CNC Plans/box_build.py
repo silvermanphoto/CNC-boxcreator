@@ -30,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.80"
+APP_VERSION = "1.83"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -65,6 +65,7 @@ FORM_DEFAULTS = {
     'tilt_ramp_angle': "60",                      # degrees from level, with the bin shut
     'tilt_open_angle': "35",                      # degrees the front tips out
     'tilt_ledge': "4.0", 'tilt_ledge_unit': "in",   # the board across the ramp's low end
+    'tilt_dust_slots': False,                     # slots in the ledge that let the shoes' dirt out of the bin
 }
 
 # What each field is called in the window, for messages about it.
@@ -294,8 +295,7 @@ def config_from_form(values):
     if cells < 3:
         # One finger the full depth: the top and bottom rails are plain planks (CNC-106).
         warnings.append(f"The corners have no fingers: {_label('depth')} ({convert_to_inches(cfg['BOX_DEPTH']):.3f} in) "
-                        f"is less than 1.5 times the {_label('finger_width')}, so each corner is a plain butt joint. "
-                        f"For fingers, enter a {_label('finger_width')} of "
+                        f"is less than 1.5 times the {_label('finger_width')}. Enter a {_label('finger_width')} of "
                         f"{in_finger_unit(cfg['BOX_DEPTH'] / 1.5, up=False)} or less.")
     else:
         # What the bit must enter: the gap between two fingers of a top or bottom rail (a
@@ -327,7 +327,7 @@ def config_from_form(values):
         problem = joint_roundover_problem(cfg)
         if problem:
             warnings.append(f"The joint roundover is left out of the cut files: {problem}. "
-                            f"The joints are cut square, to be rounded by hand.")
+                            f"Round the joints by hand.")
 
     # A hinged lid must clear the side panel opposite its hinge as it starts to open.
     if cfg['HINGED_LID']:
@@ -352,7 +352,7 @@ def config_from_form(values):
             cfg['WINDOW_ENABLED'] = False
             cfg['WINDOW_WIDTH_IN'] = 0.0
             cfg['WINDOW_HEIGHT_IN'] = 0.0
-            warnings.append("Window is enabled but its width/height is blank or zero - window was skipped.")
+            warnings.append("Window left out: its Width or Height is blank or zero.")
         else:
             # A window cannot leave less than 0.25 in of panel on each side (CNC-37: say
             # so when the entered size was reduced).
@@ -411,12 +411,10 @@ def config_from_form(values):
         cfg['HATCH_ENABLED'] = False
     if cfg['HATCH_ENABLED'] and hatch_lid_nests(*rear_hatch_lid_in(cfg), cfg):
         # CNC-13: once the window is cut, the offcut holding a nested lid is loose.
-        warnings.append("The rear access lid is cut from the front window's offcut: cut the "
-                        "lid before the window, or tab the window, so the offcut stays put.")
+        warnings.append("Cut the rear access lid before the window, or tab the window: the lid comes out of its offcut.")
 
     if cfg['TILT_BINS']:
         _tilt_bins_from_form(values, cfg, warnings)
-        warnings.append("The two Blender scripts are left out: they draw the box with a front panel.")
 
     return cfg, warnings
 
@@ -440,10 +438,25 @@ def _tilt_bins_from_form(values, cfg, warnings):
     if cfg['TILT_LEDGE_IN'] < least_ledge - 1e-9:
         raise InputError(f"{_label('tilt_ledge')} ({cfg['TILT_LEDGE_IN']:.3f} in) must be at least "
                          f"{math.ceil(round(least_ledge * 1000, 6)) / 1000:.3f} in, the Stock Thickness plus 0.5 in.")
+    cfg['TILT_DUST'] = bool(values.get('tilt_dust_slots', False))
     dims = tilt_parts.tilt_dims(cfg)
     if dims['problem']:
         raise InputError(dims['problem'])
     warnings.extend(dims['warnings'])
+    if cfg['TILT_DUST'] and not dims['dust']:
+        cfg['TILT_DUST'] = False
+        warnings.append("Dust slots left out: the bins are too narrow. Enter a larger Width.")
+    if not dims['pull']['slot']:
+        # The ramp's top end leaves no room for the hand slot, so the fronts are cut with a
+        # notch. Name the steepest ramp that brings the slot, where one is near.
+        remedy, steep = "", math.ceil(cfg['TILT_RAMP_DEG']) - 1
+        for ramp in range(steep, max(steep - 10, math.ceil(tilt_parts.RAMP_DEGREES[0]) - 1), -1):
+            other = tilt_parts.tilt_dims(dict(cfg, TILT_RAMP_DEG=float(ramp)))
+            if not other['problem'] and other['pull']['slot']:
+                remedy = f"a {_label('tilt_ramp_angle')} of {ramp} degrees or less, "
+                break
+        warnings.append(f"The bin fronts get a notch in the top edge: there is no room for the hand slot. "
+                        f"For the slot, enter {remedy}a larger {_label('height')} or a smaller {_label('depth')}.")
 
 
 # ==============================================================================

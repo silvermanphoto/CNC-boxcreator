@@ -1,5 +1,5 @@
 """The controls the window is built from: measurement fields, choices, switches, buttons,
-info dots, and the two kinds of working drawing (the joint layout and the table styles).
+info dots, and the small drawings of the table styles.
 Each is a Tk canvas drawn with lines and shapes, so it is sharp on a Retina screen, where
 Tk 8.6 cannot show a sharp picture. They all take the keyboard: Tab reaches them, Space or
 Return works them. Nothing here knows about boxes or tables."""
@@ -431,55 +431,6 @@ class Tip:
         if self.label is not None:
             self.label.destroy()
             self.label = None
-
-
-class JointDrawing(tk.Canvas):
-    """The finger joint seen square on: one edge of a rail across the full depth, its
-    fingers up, with the count and spacing the generator will cut. Its width is to
-    proportion; its height is only a sketch. After Codex's specification."""
-
-    W, H = 290, 88
-    MOST = 81               # more cells than this and a run of nine is drawn instead
-
-    def __init__(self, parent):
-        super().__init__(parent, width=self.W, height=self.H, bd=0, highlightthickness=0, bg=parent["bg"])
-
-    def show(self, layout):
-        """`layout` is a form_state.JointLayout, or None while the form cannot be read."""
-        self.delete("all")
-        if layout is None:
-            return
-        left, right, tip, socket, foot = 1, self.W - 1, 5, 30, 42
-        if layout.cells < 3:
-            self.create_rectangle(left, socket - 8, right, foot, fill=BIRCH, outline=BIRCH_EDGE)
-            self._words("Butt joint", "", "No fingers at this depth")
-            return
-        detail = layout.cells > self.MOST
-        cells = 9 if detail else layout.cells
-        cell = (right - left) / cells
-        ease = layout.gap_share * cell / 2.0
-        pts = [left, foot]
-        for k in range(0, cells, 2):
-            a = left + k * cell + (ease if k else 0.0)
-            b = left + (k + 1) * cell - (ease if k < cells - 1 else 0.0)
-            pts += [a, socket, a, tip, b, tip, b, socket]
-        pts += [right, foot]
-        self.create_polygon(pts, fill=BIRCH, outline=BIRCH_EDGE, width=1.25 if cells <= 31 else 1)
-        if detail:          # ends left open: the joint runs on past both
-            for x in (left, right):
-                self.create_line(x, tip - 2, x, foot + 2, fill=self["bg"], width=3)
-        if layout.bit_too_wide:
-            k = cells // 2 if (cells // 2) % 2 else cells // 2 - 1      # the socket nearest the middle
-            a, b = left + k * cell - ease, left + (k + 1) * cell + ease
-            self.create_line(a, tip, a, socket, b, socket, b, tip, fill=ERROR, width=2)
-        self._words(f"{layout.cells} divisions", f"{layout.spacing} spacing",
-                    "Router bit too wide" if layout.bit_too_wide else "Detail of nine divisions" if detail else "",
-                    ERROR if layout.bit_too_wide else MUTED)
-
-    def _words(self, first, right, second, ink=MUTED):
-        self.create_text(0, 59, anchor="w", text=first, font=font(BODY, "bold"), fill=TEXT)
-        self.create_text(self.W - 1, 59, anchor="e", text=right, font=font(), fill=TEXT)
-        self.create_text(0, 79, anchor="w", text=second, font=font(), fill=ink)
 
 
 # The four table styles as small drawings, 64 by 44: each a list of (points, tone), the
