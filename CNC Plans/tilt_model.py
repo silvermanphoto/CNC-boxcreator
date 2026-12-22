@@ -17,7 +17,7 @@ import math
 from box_model import (Part, Solid, sliced, clean_ring, rect_ring, circle_ring, _swing, _finger_section,
                        ACROSS, ROUNDOVER_RADIUS)
 from tilt_parts import (PIN_DIA_IN, TILT_SIDE_GAP_IN, side_islands, slot_ring, front_outline, front_slot,
-                        shelf_outline, rail_features)
+                        shelf_outline, rail_features, n_above, ledge_outline, dust_openings)
 
 X = (1, 0, 0)
 
@@ -30,6 +30,30 @@ def rail_cuts(d):
     cuts = [(circle_ring(x, y, r), 0.0, T, False) for x, y, r in holes]
     cuts += [(rect_ring(x0, y0, x1 - x0, y1 - y0, hole=True), 0.0, T, True) for x0, y0, x1, y1 in mortises]
     return cuts
+
+
+def bottom_cuts(d):
+    """The dust slots through the case's bottom, as sliced's cuts, in the bottom rail's own
+    coordinates (x from the left side's inner face, y back from the front edge)."""
+    mid = d['W'] / 2.0 - d['T']
+    return [(rect_ring(x0 + mid, y0, x1 - x0, y1 - y0, hole=True), 0.0, d['T'], True)
+            for x0, y0, x1, y1 in dust_openings(d, bottom=True)]
+
+
+def _chute(d, name, origin):
+    """The sloped board under a shelf: y down its slope from the shelf, z up from its
+    lower face, both long edges beveled at 45 degrees. Between its slots it runs on to
+    the back panel."""
+    c, T = d['dust']['chute'], d['T']
+    r = math.sqrt(0.5)
+    part = Part(name, T, 0, origin, X, (0, r, -r), (0, r, r))
+    w, h, y = c['w'], c['length'], c['slot_y']
+    part.nominal = rect_ring(0.0, 0.0, w, h)
+    part.solids.append(Solid([clean_ring([(0.0, 0.0), (y, 0.0), (y, T), (T, T)])], 0.0, w, ACROSS))
+    ends = [0.0] + [w / 2.0 + x for slot in c['xs'] for x in slot] + [w]
+    for x0, x1 in zip(ends[::2], ends[1::2]):
+        part.solids.append(Solid([clean_ring([(y, 0.0), (h, 0.0), (h - T, T), (y, T)])], x0, x1, ACROSS))
+    return part
 
 
 HAND_ROUND_STEPS = 6       # layers the model draws the hand slot's rounded rim in, on each face
@@ -67,12 +91,22 @@ def bin_parts(d, radius, open_degrees=None):
     for k, bottom in enumerate(d['shelf_bottoms']):
         shelf = Part(f"BIN_SHELF_{k + 1}", T, 0, (-W / 2.0, -D / 2.0, -H / 2.0 + bottom), X, (0, 1, 0), (0, 0, 1))
         shelf.nominal = clean_ring(shelf_outline(d).ring())
-        sliced(shelf, rect_ring(T, 0.0, W - 2 * T, d['front']), [], radius)
+        cuts = [(rect_ring(x0 + W / 2.0, y0, x1 - x0, y1 - y0, hole=True), 0.0, T, True)
+                for x0, y0, x1, y1 in dust_openings(d)]
+        body = [(T, 0.0), (W - T, 0.0), (W - T, d['front'])]
+        if d['dust'] and n_above(d):
+            for x0, x1 in reversed(d['dust']['xs']):
+                y = d['front'] - d['dust']['h']
+                body += [(W / 2.0 + x1, d['front']), (W / 2.0 + x1, y), (W / 2.0 + x0, y), (W / 2.0 + x0, d['front'])]
+        sliced(shelf, body + [(T, d['front'])], cuts, radius)
         for y0, y1 in d['tenons']:
             section = _finger_section(y0, y1, T, ease, ease, ease, ease)
             shelf.solids.append(Solid([section], 0.0, T, ACROSS))
             shelf.solids.append(Solid([section], W - T, W, ACROSS))
         parts.append(shelf)
+        if d['dust']:
+            c = d['dust']['chute']
+            parts.append(_chute(d, f"BIN_CHUTE_{k + 1}", (-c['w'] / 2.0, y_back - c['top_u'] - T * math.sqrt(2.0), -H / 2.0 + bottom)))
 
     under, above = side_islands(d)
     slot = list(reversed(slot_ring(d)))
@@ -114,7 +148,7 @@ def bin_parts(d, radius, open_degrees=None):
         ramp.nominal = rect_ring(0.0, 0.0, w, d['board_len'])
         sliced(ramp, ramp.nominal, [], radius)
         ledge = Part(f"BIN_LEDGE_{k + 1}", T, 0, pt(-T, 0.0), X, n_box, d_box)
-        ledge.nominal = rect_ring(0.0, 0.0, w, d['ledge'])
+        ledge.nominal = clean_ring(ledge_outline(d).ring())
         sliced(ledge, ledge.nominal, [], radius)
         own += [ramp, ledge]
 

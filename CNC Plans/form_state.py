@@ -14,7 +14,8 @@ from table_parts import FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL, pedestal_dims
 OPTION_FIELDS = {
     'window_enabled': ('window_w', 'window_h'),
     'hinged_lid_enabled': ('lid_gap', 'hinge_side'),
-    'tilt_bins_enabled': ('tilt_bins_count', 'tilt_ramp_angle', 'tilt_open_angle', 'tilt_ledge'),
+    'tilt_bins_enabled': ('tilt_bins_count', 'tilt_ramp_angle', 'tilt_open_angle', 'tilt_ledge',
+                          'tilt_dust_slots'),
     'motor_enabled': ('motor_x_val',),
     'hatch_enabled': ('hatch_width_pct', 'hatch_height_pct', 'hatch_raise'),
     'bottom_hatch_enabled': ('bottom_hatch_w', 'bottom_hatch_x_pct'),

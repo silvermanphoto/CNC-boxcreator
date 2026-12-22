@@ -15,7 +15,14 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   stays open past 37 degrees empty, 44.7 with 9 lb, 47.5 with 16 lb, so at Opens 35 it always falls shut.
   At Opens 52 it stays open to 24 lb. Let go, 9 lb falls 1.4 in (44 in-lb), top edge about 59 in/s.
   A pivot 0.5 in farther back has to rise to 6.75 in and then falls shut from any angle; 1 in does not fit.
-  Swing sampled at 52 degrees: no two parts share a point. Open: Joel's choice of Opens and a damper.
+  Swing sampled at 52 degrees: no two parts share a point.
+- Joel's choices that day: 58 degrees (after measuring the modeled shoes: longest shoe 0.56 in under the slot,
+  level with it at 56) and "52 degrees, plus soft-close". Damper candidate, not bought: ACE MC150MH, one per
+  bin upright under the ramp; its length and speed limit are not confirmed. Weight on an open front that tips
+  the console: about 45 lb empty, 50 lb with 16 lb a bin. It needs a wall anchor.
+- Dust slots (v1.82), his console: ledge slots 8.60 in long (his formula gave 8.95 from the case's width);
+  shelf and bottom openings 2.15 in front to back, 2.48 to 4.64 in from the back panel; sloped board 37.2 x
+  7.97 in before bevels. It nests on 2 sheets of 48 x 96 in with the tighter packing, 3 without.
 
 ## 2026-12-22 — CODEX REVIEW: ten faults in the one-page window fixed (v1.77)
 

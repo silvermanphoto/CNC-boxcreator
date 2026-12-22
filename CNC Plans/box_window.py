@@ -334,6 +334,7 @@ class BoxCreatorApp(tk.Tk):
         self._row(self.bin_rows, 'tilt_ramp_angle', "Ramp Angle", "From level, with the bin shut.", unit="deg")
         self._row(self.bin_rows, 'tilt_open_angle', "Opens", unit="deg")
         self._row(self.bin_rows, 'tilt_ledge', "Ledge", "The board across the low end of the ramp.")
+        self._option(self.bin_rows, 'tilt_dust_slots', "Dust slots")
 
         back, _ = self._section(col, "back", "Back")
         self._option(back, 'cleats_enabled', "French cleats")

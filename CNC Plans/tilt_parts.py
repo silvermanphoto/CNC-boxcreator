@@ -37,6 +37,14 @@ Shape, from Joel's answers of 2026-12-21:
   - The hand slot's rim is rounded 1/8 in on both faces, by hand with the piloted bit
     (Joel, 2026-12-21: "model a gentle 1/8\" roundover for the hand hole"). The model
     draws it; the slot's cut file stays the nominal lozenge.
+
+Dust slots, a switch (Joel, 2026-12-22: "a half inch cutout all the way back so that dust
+or dirt brought in by the shoes has a place to fall through the back, and onto the floor
+underneath the furniture ... a series of about 4 evenly spaced slots"): four slots in each
+ledge's bottom edge, where it meets the ramp, with 1 in of wood between them; openings
+under them in the shelves and the case's bottom; and under each shelf a sloped board that
+carries the dirt of the bin above to the back panel, behind the bin below and its shoes,
+to a second row of slots along the back of the bottom.
 """
 
 import math
@@ -60,6 +68,13 @@ PULL_DROP_IN = 2.0                    # from the front's top edge down to the sl
 NOTCH_W_IN, NOTCH_D_IN = 4.5, 0.75    # the finger notch in the top edge, where a slot has no room above the ramp
 NOTCH_INNER_R_IN, NOTCH_OUTER_R_IN = 0.375, 0.25
 BIN_CORNER_R_IN = 0.25                # a bin's outside corners that show (Joel, 2026-12-21)
+DUST_SLOTS = 4                        # in a row across a bin (Joel, 2026-12-22)
+DUST_SLOT_IN = 0.5                    # each slot's height in the ledge, and its width along the back panel
+DUST_GAP_IN = 1.0                     # the wood between two slots
+DUST_CATCH_IN = 0.3                   # the openings below reach this far past where the dirt falls
+CHUTE_SIDE_IN = 0.1                   # between a sloped board and the side pieces that swing beside it
+CHUTE_END_IN = 0.5                    # wood left at each end of a sloped board's slots
+CHUTE_CLEAR_IN = 0.25                 # between a sloped board and the bin under it, at least
 LEAST_RAMP_IN = 3.0
 MOST_BINS = 6
 RAMP_DEGREES = (30.0, 80.0)   # the least and most Ramp Angle
@@ -362,6 +377,8 @@ def tilt_dims(cfg):
     d['bin_floors'] = [T + k * (oh + T) for k in range(n)]          # each opening's floor, up from the box's bottom
     d['shelf_bottoms'] = [T + k * (oh + T) + oh for k in range(n - 1)]
 
+    d['dust'] = _dust(d) if cfg.get('TILT_DUST') else None
+
     # --- Where the empty bin's weight sits, to say whether it shuts or stays open by itself.
     d['balance'] = _balance(d)
 
@@ -375,6 +392,45 @@ def tilt_dims(cfg):
         d['warnings'].append("An empty bin is nearly balanced on its pivot and may fall open by itself. "
                              "Enter a lower Ramp Angle or a longer Ledge to carry its weight farther back.")
     return d
+
+
+def _dust(d):
+    """The dust slots' sizes. 'xs' are the slots across the box, from its middle; 'drop'
+    is where the dirt comes down through a shelf or the bottom, as (u0, u1); 'back' says
+    that dirt also comes down along the back panel; 'chute' is the sloped board under
+    each shelf, or None with one bin. 'problem' is None or a sentence saying why there is
+    no room for them."""
+    T, P, h = d['T'], d['P'], DUST_SLOT_IN
+    inside = d['bin_w'] - 2 * T
+    wide = (inside - (DUST_SLOTS - 1) * DUST_GAP_IN) / DUST_SLOTS
+    out = {'h': h, 'wide': wide, 'problem': None, 'back': d['n'] > 1, 'chute': None}
+    if wide < 2 * h:
+        out['problem'] = "the bins are too narrow. Enter a larger Width."
+        return out
+    out['xs'] = [(-inside / 2.0 + k * (wide + DUST_GAP_IN), -inside / 2.0 + k * (wide + DUST_GAP_IN) + wide)
+                 for k in range(DUST_SLOTS)]
+    # The dirt leaves over the ramp's low end, through the slot, wherever the bin is in its swing.
+    angles = _swing_angles(d['open_deg'])
+    falls = [_turned(_pt(d, -T, t), P, a)[0] for t in (0.0, h) for a in angles]
+    out['drop'] = (min(falls) - DUST_CATCH_IN, max(falls) + DUST_CATCH_IN)
+    if d['n'] > 1:
+        # Under the shelf at 45 degrees: its top face starts in front of the shelf's slots and
+        # meets the back panel, where its own slots open. Both long edges are beveled at 45.
+        root = math.sqrt(2.0)
+        top_u = out['drop'][1] + DUST_CATCH_IN / 2.0
+        length = top_u * root + 2 * T
+        out['chute'] = {'top_u': top_u, 'length': length, 'w': inside - 2 * CHUTE_SIDE_IN,
+                        'slot_y': length - T - h * root, 'back_v': d['oh'] - top_u}
+        half = out['chute']['w'] / 2.0 - CHUTE_END_IN
+        out['chute']['xs'] = [(max(a, -half), min(b, half)) for a, b in out['xs']]
+        moving = _along(_pt(d, -T, d['ledge']), _pt(d, 0.0, d['ledge'])) + _along(_pt(d, 0.0, 0.0), _pt(d, 0.0, d['ledge'])) \
+            + _along(_pt(d, 0.0, 0.0), _pt(d, d['sole'], 0.0)) + _along((d['door_u'], d['foot']), (d['door_u'], d['oh'] - d['gap']))
+        # How far a point lies under the board's lower face, or under the shelf in front of it.
+        room = min((d['oh'] - top_u - T * root + u - v) / root if u < top_u + T * root else d['oh'] - v
+                   for u, v in (_turned(q, P, a) for q in moving for a in angles))
+        if out['chute']['back_v'] < T * root or room < min(CHUTE_CLEAR_IN, d['gap'] - 1e-6):
+            out['problem'] = "the sloped board under a shelf would touch the bin below. Enter a larger Height or fewer Bins."
+    return out
 
 
 def _polygon_centroid(points):
@@ -531,6 +587,61 @@ def front_slot(d, grow=0.0):
     return o
 
 
+def n_above(d):
+    """Whether some shelf has two bins above it, so dirt also comes down along its back edge."""
+    return d['n'] > 2
+
+
+def ledge_outline(d):
+    """A bin's ledge, drawn bottom edge up: the edge that stands on the ramp, with the
+    dust slots cut into it where they are on."""
+    w, h, r = d['board_w'], d['ledge'], d['seat']
+    o = Outline()
+    o.add(0, 0)
+    if d['dust']:
+        for x0, x1 in d['dust']['xs']:
+            o.add(w / 2.0 + x0, 0).add(w / 2.0 + x0, d['dust']['h'], 'round', r)
+            o.add(w / 2.0 + x1, d['dust']['h'], 'round', r).add(w / 2.0 + x1, 0)
+    return o.add(w, 0).add(w, h).add(0, h)
+
+
+def chute_outline(d):
+    """The sloped board under a shelf as it is cut, before its long edges are beveled:
+    the edge under the shelf up, the slots in the edge at the back panel."""
+    c = d['dust']['chute']
+    w, h, y, r = c['w'], c['length'], c['slot_y'], d['seat']
+    o = Outline()
+    o.add(0, 0).add(w, 0).add(w, h)
+    for x0, x1 in reversed(c['xs']):
+        o.add(w / 2.0 + x1, h).add(w / 2.0 + x1, y, 'round', r)
+        o.add(w / 2.0 + x0, y, 'round', r).add(w / 2.0 + x0, h)
+    return o.add(0, h)
+
+
+def dust_openings(d, bottom=False):
+    """The openings through a shelf, or through the case's bottom, as (x0, y0, x1, y1): x
+    from the box's middle, y back from the case's front edge. The bottom also has the row
+    along the back panel (a shelf's is part of its outline)."""
+    if not d['dust']:
+        return []
+    u0, u1 = d['dust']['drop']
+    rows = [(d['front'] - u1, d['front'] - u0)]
+    if bottom and d['dust']['back']:
+        rows.append((d['front'] - d['dust']['h'], d['front']))
+    return [(x0, y0, x1, y1) for y0, y1 in rows for x0, x1 in d['dust']['xs']]
+
+
+def _openings_body(openings, x_mid, r):
+    """Openings as closed paths, in a drawing whose middle is at `x_mid`."""
+    body = []
+    for x0, y0, x1, y1 in openings:
+        o = Outline()
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            o.add(x + x_mid, y + MARGIN_INCHES, 'round', r)
+        body.append(create_path(o.svg_d(), COLOR_WINDOW))
+    return body
+
+
 def shelf_outline(d):
     """A shelf: its body between the case sides and a through tenon into each side for
     every entry of d['tenons']. Drawn front edge up; the shoulder's corners are cut at
@@ -542,6 +653,11 @@ def shelf_outline(d):
     for y0, y1 in d['tenons']:
         o.add(W - T, y0, 'round', r).add(W, y0).add(W, y1).add(W - T, y1, 'round', r)
     o.add(W - T, depth)
+    if d['dust'] and n_above(d):            # dirt from two bins up comes down along the back panel
+        for x0, x1 in reversed(d['dust']['xs']):
+            y = depth - d['dust']['h']
+            o.add(W / 2.0 + x1, depth).add(W / 2.0 + x1, y, 'round', r)
+            o.add(W / 2.0 + x0, y, 'round', r).add(W / 2.0 + x0, depth)
     o.add(T, depth)
     for y0, y1 in reversed(d['tenons']):
         o.add(T, y1, 'round', r).add(0, y1).add(0, y0).add(T, y0, 'round', r)
@@ -592,7 +708,8 @@ def _side_files(d, mirrored):
 def generate_tilt_parts(cfg, version, rail_pages=None):
     """The bins' cut files. Returns (files, parts, rail_files, dims): every new part
     file, the parts to nest (as table_parts gives them, with a count), the extra files
-    for LEFT_RAIL and RIGHT_RAIL (their pin holes and shelf mortises), and the sizes.
+    for LEFT_RAIL and RIGHT_RAIL (their pin holes and shelf mortises) and, with dust
+    slots, for BOTTOM_RAIL, and the sizes.
     `rail_pages` gives each side rail's page size, so the extra files match its own."""
     d = tilt_dims(cfg)
     m = MARGIN_INCHES
@@ -600,14 +717,18 @@ def generate_tilt_parts(cfg, version, rail_pages=None):
     out = _Collector(version)
 
     if n > 1:
-        out.add("BIN_SHELF", d['W'], d['front'], n - 1, shelf_outline(d).svg_d(m, m))
+        holes = _openings_body(dust_openings(d), d['W'] / 2.0 + m, d['seat'])
+        out.add("BIN_SHELF", d['W'], d['front'], n - 1, shelf_outline(d).svg_d(m, m),
+                extra=[("DUST_SLOT_WINDOW", holes)] if holes else [])
+        if d['dust']:
+            c = d['dust']['chute']
+            out.add("BIN_CHUTE", c['w'], c['length'], n - 1, chute_outline(d).svg_d(m, m))
     slot = front_slot(d)
     out.add("BIN_FRONT", d['board_w'], d['door_h'], n, front_outline(d).svg_d(m, m),
             extra=[("HAND_SLOT_WINDOW", [create_path(slot.svg_d(m, m), COLOR_WINDOW)])] if slot else [])
-    for stem, length in (("BIN_RAMP", d['board_len']), ("BIN_LEDGE", d['ledge'])):
-        o = Outline()
-        o.add(0, 0).add(d['board_w'], 0).add(d['board_w'], length).add(0, length)
-        out.add(stem, d['board_w'], length, n, o.svg_d(m, m))
+    ramp = Outline().add(0, 0).add(d['board_w'], 0).add(d['board_w'], d['board_len']).add(0, d['board_len'])
+    out.add("BIN_RAMP", d['board_w'], d['board_len'], n, ramp.svg_d(m, m))
+    out.add("BIN_LEDGE", d['board_w'], d['ledge'], n, ledge_outline(d).svg_d(m, m))
     for stem, mirrored in (("BIN_SIDE_LEFT", True), ("BIN_SIDE_RIGHT", False)):
         (w, h), perimeter, pocket, hole, slot = _side_files(d, mirrored)
         out.add(stem, w, h, n, perimeter, extra=[
@@ -639,6 +760,12 @@ def generate_tilt_parts(cfg, version, rail_pages=None):
                 body.append(create_path(o.svg_d(), COLOR_WINDOW))
             own[f"{rail}_SHELF_MORTISE_WINDOW.v{version}.svg"] = _svg(f"{rail}_SHELF_MORTISE_WINDOW", page_w, page_h, body)
         rail_files[rail] = own
+    if d['dust']:
+        # In the bottom rail's drawing the body starts at the margin, one stock in from the box's side.
+        name = "BOTTOM_RAIL_DUST_SLOT_WINDOW"
+        page_w, page_h = (rail_pages or {}).get("BOTTOM_RAIL", (d['W'], d['D']))
+        rail_files["BOTTOM_RAIL"] = {f"{name}.v{version}.svg": _svg(
+            name, page_w, page_h, _openings_body(dust_openings(d, bottom=True), d['W'] / 2.0 - T + m, d['seat']))}
     return out.files, out.parts, rail_files, d
 
 
@@ -670,6 +797,11 @@ def assembly_notes(cfg, d, version):
         f"  BIN_RAMP         x{n}   {d['board_w']:.3f} x {d['board_len']:.3f} in",
         f"  BIN_LEDGE        x{n}   {d['board_w']:.3f} x {d['ledge']:.3f} in",
         f"  BIN_SIDE_LEFT    x{n}   and BIN_SIDE_RIGHT x{n}",
+    ]
+    if d['dust'] and n > 1:
+        c = d['dust']['chute']
+        lines.append(f"  BIN_CHUTE        x{n - 1}   {c['w']:.3f} x {c['length']:.3f} in, before its bevels")
+    lines += [
         f"  Dowel, 3/8 in    x{4 * n}   each {pin_len:.2f} in long (two stock thicknesses plus the {TILT_SIDE_GAP_IN:g} in gap)",
         "",
         "ON THE MACHINE",
@@ -695,6 +827,21 @@ def assembly_notes(cfg, d, version):
     ] if d['pull']['slot'] else []) + [
             "",
         ]
+    if d['dust']:
+        lines += [
+            "DUST SLOTS",
+            f"  Four slots {d['dust']['h']:g} in high in each ledge's bottom edge: that edge stands on the ramp.",
+            "  INSIDE WINDOW on BOTTOM_RAIL" + (" and BIN_SHELF" if n > 1 else "") + " is the openings under them.",
+            "  Stand the console on feet, about 1 in or more: with its bottom on the floor the dirt stays under it.",
+        ]
+        if n > 1:
+            c = d['dust']['chute']
+            lines += [
+                "  BIN_CHUTE: bevel both long edges at 45 degrees, so that its top face is the narrower one. Glue the plain",
+                f"    edge to the shelf's underside, its front {c['top_u'] + T * math.sqrt(2.0):.2f} in from the back panel, and the slotted edge to the back",
+                "    panel, top face up and back, centered side to side. Do this before the bins go in.",
+            ]
+        lines.append("")
     lines += [
         "GLUE-UP",
         "  1. The case: the four rails and the back panel as on any box" +

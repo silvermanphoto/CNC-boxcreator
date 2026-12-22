@@ -30,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.81"
+APP_VERSION = "1.82"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -65,6 +65,7 @@ FORM_DEFAULTS = {
     'tilt_ramp_angle': "60",                      # degrees from level, with the bin shut
     'tilt_open_angle': "35",                      # degrees the front tips out
     'tilt_ledge': "4.0", 'tilt_ledge_unit': "in",   # the board across the ramp's low end
+    'tilt_dust_slots': False,                     # slots that let the shoes' dirt fall through to the floor
 }
 
 # What each field is called in the window, for messages about it.
@@ -437,10 +438,21 @@ def _tilt_bins_from_form(values, cfg, warnings):
     if cfg['TILT_LEDGE_IN'] < least_ledge - 1e-9:
         raise InputError(f"{_label('tilt_ledge')} ({cfg['TILT_LEDGE_IN']:.3f} in) must be at least "
                          f"{math.ceil(round(least_ledge * 1000, 6)) / 1000:.3f} in, the Stock Thickness plus 0.5 in.")
+    cfg['TILT_DUST'] = bool(values.get('tilt_dust_slots', False))
+    if cfg['TILT_DUST']:
+        # The slots need the case's bottom, and the sloped boards the back panel.
+        in_way = [name for key, name in (('MOTOR_POCKET_ENABLED', "Motor pocket"), ('BOTTOM_HATCH_ENABLED', "Bottom access panel"),
+                                         ('HATCH_ENABLED', "Rear access panel")) if cfg.get(key)]
+        if in_way:
+            cfg['TILT_DUST'] = False
+            warnings.append(f"Dust slots left out: they need the same wood. Switch off the {' and the '.join(in_way)}.")
     dims = tilt_parts.tilt_dims(cfg)
     if dims['problem']:
         raise InputError(dims['problem'])
     warnings.extend(dims['warnings'])
+    if dims['dust'] and dims['dust']['problem']:
+        cfg['TILT_DUST'] = False
+        warnings.append(f"Dust slots left out: {dims['dust']['problem']}")
     if not dims['pull']['slot']:
         # The ramp's top end leaves no room for the hand slot, so the fronts are cut with a
         # notch. Name the steepest ramp that brings the slot, where one is near.
@@ -495,12 +507,13 @@ def build_all(config, version, warnings=()):
     if tilt:
         # The bins' own parts, and the pin holes and shelf mortises they add to the case sides.
         pages = {}
-        for rail, own in (("LEFT_RAIL", f_left), ("RIGHT_RAIL", f_right)):
+        for rail, own in (("LEFT_RAIL", f_left), ("RIGHT_RAIL", f_right), ("BOTTOM_RAIL", f_bot)):
             size = re.search(r'width="([\d.]+)in"\s+height="([\d.]+)in"', own[f"{rail}_PERIMETER.v{version}.svg"])
             pages[rail] = (float(size.group(1)) - 2 * MARGIN_INCHES, float(size.group(2)) - 2 * MARGIN_INCHES)
         tilt_files, tilt_list, rail_files, tilt_dims = tilt_parts.generate_tilt_parts(CONFIG, version, pages)
         files.update(tilt_files)
-        for own, more in ((f_left, rail_files["LEFT_RAIL"]), (f_right, rail_files["RIGHT_RAIL"])):
+        for own, more in ((f_left, rail_files["LEFT_RAIL"]), (f_right, rail_files["RIGHT_RAIL"]),
+                          (f_bot, rail_files.get("BOTTOM_RAIL", {}))):
             own.update(more)
             files.update(more)
         for p in tilt_list:

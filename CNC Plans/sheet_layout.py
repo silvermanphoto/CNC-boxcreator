@@ -100,6 +100,69 @@ class BinPacker:
         shelf['current_x'] += w + self.gap
 
 
+class TightPacker(BinPacker):
+    """Packing for a set of parts the shelves need one more sheet for: each part goes in
+    the lowest free spot it fits on any sheet, so narrow parts stand beside the wide ones.
+    Same gaps and same placements as BinPacker."""
+
+    def __init__(self, order, gap=PART_GAP):
+        self.order = order
+        super().__init__(gap)
+
+    def add_sheet(self, w, h):
+        super().add_sheet(w, SHEET_H_LONG)
+        # Free spots as (x, y, w, h), counted with the gap that follows a part.
+        self.sheets[-1]['free'] = [(self.gap, self.gap, w - self.gap, SHEET_H_LONG - self.gap)]
+
+    def pack_items(self, items):
+        for item in sorted(items, key=self.order, reverse=True):
+            if any(self._fit_item_in_sheet(sheet, item) for sheet in self.sheets):
+                continue
+            self.add_sheet(SHEET_W, SHEET_H)
+            if not self._fit_item_in_sheet(self.sheets[-1], item):
+                self.sheets.pop()
+                self.unplaced.append(item)
+        for sheet in self.sheets:
+            if all(p['y'] + p['h'] <= SHEET_H - self.gap + 1e-9 for p in sheet['items']):
+                sheet['h'] = SHEET_H
+
+    def _fit_item_in_sheet(self, sheet, item):
+        spots = []
+        for w, h, rotated in {(item['w'], item['h'], False), (item['h'], item['w'], True)}:
+            for x, y, fw, fh in sheet['free']:
+                if w + self.gap <= fw + 1e-9 and h + self.gap <= fh + 1e-9:
+                    spots.append((y + h, x, y, w, h, rotated))
+        if not spots:
+            return False
+        _, x, y, w, h, rotated = min(spots)
+        sheet['items'].append({'item': item, 'x': x, 'y': y, 'w': w, 'h': h, 'rotated': rotated})
+        x1, y1, free = x + w + self.gap, y + h + self.gap, []
+        for fx, fy, fw, fh in sheet['free']:
+            if x >= fx + fw - 1e-9 or x1 <= fx + 1e-9 or y >= fy + fh - 1e-9 or y1 <= fy + 1e-9:
+                free.append((fx, fy, fw, fh))
+                continue
+            free += [spot for spot in ((fx, fy, x - fx, fh), (x1, fy, fx + fw - x1, fh),
+                                       (fx, fy, fw, y - fy), (fx, y1, fw, fy + fh - y1)) if min(spot[2:]) > self.gap + 1e-9]
+        free = sorted(set(free))
+        sheet['free'] = [a for a in free if not any(
+            a != b and b[0] <= a[0] and b[1] <= a[1] and b[0] + b[2] >= a[0] + a[2] - 1e-9
+            and b[1] + b[3] >= a[1] + a[3] - 1e-9 for b in free)]
+        return True
+
+
+def nest(items):
+    """The parts on their sheets: in shelves, unless a tighter packing saves a sheet."""
+    best = BinPacker()
+    best.pack_items(items)
+    if len(best.sheets) > 1:
+        for order in (lambda p: max(p['w'], p['h']), lambda p: p['w'] * p['h'], lambda p: min(p['w'], p['h'])):
+            tight = TightPacker(order)
+            tight.pack_items(items)
+            if len(tight.unplaced) == len(best.unplaced) and len(tight.sheets) < len(best.sheets):
+                best = tight
+    return best
+
+
 def sheet_edge_problems(sheets, margin=PART_GAP):
     """CNC-05, CNC-28: every placed part must lie inside its sheet with `margin` to spare
     on all four sides. Read from the packer's own placements."""
@@ -271,8 +334,7 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
     may name an entry of `svg_contents` in place of their text (the cleats do)."""
     svg_contents = svg_contents or {}
     # 2. NEST THEM
-    packer = BinPacker(gap=PART_GAP)
-    packer.pack_items(parts_to_pack)
+    packer = nest(parts_to_pack)
     if problems is not None:
         problems.extend(sheet_edge_problems(packer.sheets))  # CNC-05
         for item in packer.unplaced:                          # CNC-11
