@@ -256,7 +256,7 @@ def _waterfall_checks(cfg, warnings):
     problem = waterfall_roundover_problem(d)
     if problem:
         warnings.append(f"The joint roundover is left out of the top's cut file: {problem}. "
-                        f"The joints are cut square, to be rounded by hand.")
+                        f"Round the joints by hand.")
     return cfg, warnings
 
 

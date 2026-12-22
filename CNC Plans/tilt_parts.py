@@ -59,7 +59,6 @@ PULL_W_IN, PULL_H_IN = 4.0, 1.5       # the hand slot through each front: four f
 PULL_DROP_IN = 2.0                    # from the front's top edge down to the slot (Joel, 2026-12-21)
 NOTCH_W_IN, NOTCH_D_IN = 4.5, 0.75    # the finger notch in the top edge, where a slot has no room above the ramp
 NOTCH_INNER_R_IN, NOTCH_OUTER_R_IN = 0.375, 0.25
-POCKET_REACH_IN = 0.3                 # a side piece's pocket runs no farther than this past its rectangle
 BIN_CORNER_R_IN = 0.25                # a bin's outside corners that show (Joel, 2026-12-21)
 LEAST_RAMP_IN = 3.0
 MOST_BINS = 6
@@ -433,9 +432,9 @@ def side_pocket(d):
               (d['front'] + ov, d['v_top'] + ov), (d['strip_u'], d['v_top'] + ov),
               _pt(d, s_high, hi_t), _pt(d, hi_t, hi_t), _pt(d, hi_t, d['ledge_run']),
               _pt(d, -T - ov, d['ledge_run']), _pt(d, -T - ov, lo_t), _pt(d, s_low, lo_t)]
-    # Kept within POCKET_REACH_IN of the side piece's own rectangle: the nest leaves 0.5 in between parts.
-    back = min(q[0] for q in d['side']) - POCKET_REACH_IN
-    for a, b, c in ((-1.0, 0.0, -back), (0.0, -1.0, -(d['foot'] - POCKET_REACH_IN))):
+    # Kept within POCKET_OVERRUN_IN of the side piece's own rectangle: the nest leaves 0.5 in between parts.
+    back = min(q[0] for q in d['side']) - POCKET_OVERRUN_IN
+    for a, b, c in ((-1.0, 0.0, -back), (0.0, -1.0, -(d['foot'] - POCKET_OVERRUN_IN))):
         pocket = _clip(pocket, a, b, c)
     return pocket
 

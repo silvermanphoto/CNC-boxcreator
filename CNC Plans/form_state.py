@@ -1,5 +1,5 @@
 """What the window works out from the form besides the piece itself: which fields are in
-play, the size of the finished piece, the joint layout, and the engine's warnings gathered
+play, the size of the finished piece, and the engine's warnings gathered
 by the feature they are about. No Tk and no geometry of its own: every number comes from
 the engine, so what the window says is what the cut files hold."""
 
@@ -8,8 +8,7 @@ from dataclasses import dataclass, field
 
 import box_build
 import table_build
-from box_parts import box_joint
-from table_parts import FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL, pedestal_dims, waterfall_dims
+from table_parts import FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL, pedestal_dims
 
 # The fields that belong to each of the box's options.
 OPTION_FIELDS = {
@@ -103,31 +102,6 @@ def assembled_size(cfg):
     return line
 
 
-@dataclass
-class JointLayout:
-    """The finger joint as the generator will cut it, for the drawing in the left column."""
-    cells: int              # fingers and sockets together, always odd; 1 is a butt joint
-    spacing: str            # one cell's width, in the unit of the Finger Width field
-    gap_share: float        # the Glue Gap as a part of one cell
-    bit_too_wide: bool
-
-
-def joint_layout(cfg, warnings, finger_unit):
-    """The layout for a box or a waterfall bench; None for a piece with no finger joints."""
-    if 'TOTAL_WIDTH' in cfg:
-        cells, cell_mm = box_joint(cfg)
-        gap_mm = cfg['FIT_TOLERANCE']
-    elif cfg['STYLE'] == WATERFALL:
-        d = waterfall_dims(cfg)
-        cells, cell_mm, gap_mm = d['cells'], d['cell'] * 25.4, d['gap'] * 25.4
-    else:
-        return None
-    spacing = f"{plain(cell_mm, 2)} mm" if finger_unit == "mm" else f"{plain(cell_mm / 25.4, 3)} in"
-    too_wide = any(w.startswith("The Router Bit") and ("finger joints" in w or "socket in the corners" in w)
-                   for w in warnings)
-    return JointLayout(cells, spacing, gap_mm / cell_mm, too_wide)
-
-
 # ------------------------------------------------------------------------------
 # The engine's sentences, gathered for the window
 # ------------------------------------------------------------------------------
@@ -148,12 +122,11 @@ _KINDS = (
     (2, r"^The Router Bit ", "Router bit too wide"),
     (3, r"^The corners have no fingers", "No finger joints"),
     (3, r"^(?P<what>[A-Z][a-z -]+?) left out: ", None),
-    (3, r"^Window is enabled but", "Window left out"),
     (4, r"^Window \w+ reduced", "Window made smaller"),
     (4, r"^Window \w+ [\d.]+", "Thin edge around the window"),
     (5, r"^The joint roundover is left out", "Machine roundover left out"),
-    (4, r"^The rear access lid is cut from", "Cut the rear access lid before the window"),
-    (5, r"^The two Blender scripts are left out", "No Blender scripts with bins"),
+    (4, r"^Cut the rear access lid before the window", "Cut the rear access lid before the window"),
+    (3, r"^The bin fronts get a notch", "No hand slot in the bins"),
     (5, r"^An empty bin is nearly balanced", "Bins may fall open"),
 )
 
@@ -161,7 +134,7 @@ _KINDS = (
 def gather(warnings):
     """The engine's warnings as Notices, one for each feature and kind, the gravest first
     and otherwise in the engine's order. Every sentence is kept word for word, less a
-    "left out:" that the title already says."""
+    "left out:" or an opening that the title already says."""
     found = {}
     for warning in warnings:
         rank, title, detail = 5, "", warning
@@ -174,6 +147,8 @@ def gather(warnings):
                     detail = warning[match.end():]
                     detail = detail[0].upper() + detail[1:]
                 break
+        if detail.startswith(title + ", or "):      # the rest of a sentence the title begins
+            detail = "Or " + detail[len(title) + 5:]
         notice = found.setdefault((title or warning), Notice(rank, title or "Note", order=len(found)))
         notice.details.append(detail)
     smaller = found.get("Window made smaller")

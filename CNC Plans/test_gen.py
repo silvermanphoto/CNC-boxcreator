@@ -16,6 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 os.chdir(HERE)
 import cnc_generator as C
+import box_parts
+import sheet_layout
 
 # A representative CONFIG (14x14x2.5", 15.2mm stock, 13x13 window). Mirrors the v134 output.
 BASE = {
@@ -499,7 +501,7 @@ def test_cnc31_layout_check_measures_rectangles():
                 f'transform="translate({x:.4f}, 0.5000) translate(-2.0, -2.0)" id="{pid}_OUTSIDE_CUTS" data-name="OUTSIDE CUTS" />')
     svg = "<svg>\n" + cleat_path("CLEAT_WALL", 0.5) + "\n" + cleat_path("CLEAT_BOX", 31.5) + "\n</svg>"
     ok, report = C.verify_dimensions(svg, {})
-    assert not ok and "CLEAT_WALL_OUTSIDE_CUTS overlaps CLEAT_BOX_OUTSIDE_CUTS" in report, report
+    assert not ok and "CLEAT_WALL overlaps CLEAT_BOX" in report, report
     svg = "<svg>\n" + cleat_path("CLEAT_WALL", 0.5) + "\n" + cleat_path("CLEAT_BOX", 33.0) + "\n</svg>"
     assert C.verify_dimensions(svg, {})[0]
     # In a real layout the cleats' and lids' boxes are their true sizes.
@@ -561,7 +563,7 @@ def test_cnc29_impossible_sizes_are_refused():
     print(f"  PASS [CNC-29] {len(cases)} blank, zero or impossible sizes are refused with the field named")
 
 
-LID_IN_OFFCUT = "The rear access lid is cut from the front window's offcut"    # known before Generate since v1.77
+LID_IN_OFFCUT = "Cut the rear access lid before the window"    # known before Generate since v1.77
 
 
 def test_cnc30_starting_values_keep_the_rear_panel():
@@ -660,10 +662,9 @@ def test_form_state_readouts():
         said = [float(x) for x in re.findall(r"([\d.]+) in", form_state.assembled_size(t))]
         assert abs(said[2] - (hi[2] - lo[2])) < 0.001, (style, said)
         assert abs((said[3] if style == "pedestal" else said[0]) - (hi[0] - lo[0])) < 0.001, (style, said)
-        assert (form_state.joint_layout(t, w, "in") is None) == (style != "waterfall")
     cfg, warnings = C.config_from_form(dict(good, depth="12", stock_thk="15.2", finger_width="15.2"))
-    layout = form_state.joint_layout(cfg, warnings, "mm")
-    assert (layout.cells, layout.spacing, layout.bit_too_wide) == (21, "14.51 mm", False), layout
+    cells, cell_mm = box_parts.box_joint(cfg)
+    assert (cells, round(cell_mm, 2), warnings) == (21, 14.51, []), (cells, cell_mm, warnings)
     # Codex's hard case: 13 warnings at once.
     hard = dict(good, finger_width="5", window_w="41", window_h="41", hatch_width_pct="99", hatch_height_pct="99",
                 hatch_raise="0", bottom_hatch_enabled=True, bottom_hatch_w="40")
@@ -674,9 +675,9 @@ def test_form_state_readouts():
         rest = warning.split(" left out: ")[-1][1:]
         assert any(d.endswith(rest) for n in notices for d in n.details), warning
     assert all(n.title and n.title != "Note" for n in notices) and [n.rank for n in notices] == sorted(n.rank for n in notices)
-    assert form_state.joint_layout(cfg, warnings, "mm").bit_too_wide
+    assert any(n.title == "Router bit too wide for the joint" for n in notices)
     assert form_state.field_named_in("Stock Thickness is not a number: '1.2.3'.", {'stock_thk', 'width'}) == 'stock_thk'
-    print(f"  PASS [Form] assembled sizes match the model, the joint layout is the generator's, and 13 warnings "
+    print(f"  PASS [Form] assembled sizes match the model, and 13 warnings "
           f"are told whole under {len(notices)} titles")
 
 
@@ -703,9 +704,9 @@ def test_codex_review_of_the_one_page_window():
                                       ("54.999999995", "10", "0.375", 5)):
         cfg, warnings = C.config_from_form(dict(good, window_enabled=False, depth=depth, depth_unit="mm",
                                                 finger_width=finger, tool_primary=bit, glue_gap="0"))
-        layout = form_state.joint_layout(cfg, warnings, "mm")
-        assert layout.cells == rail_cells(cfg) == cells, (depth, layout.cells, rail_cells(cfg))
-        assert layout.bit_too_wide == (cfg['BOX_DEPTH'] / cells < cfg['TOOL_D_PRIMARY'])
+        counted = box_parts.box_joint(cfg)[0]
+        assert counted == rail_cells(cfg) == cells, (depth, counted, rail_cells(cfg))
+        assert any("narrowest cut in the finger joints" in w for w in warnings) == (cfg['BOX_DEPTH'] / cells < cfg['TOOL_D_PRIMARY'])
         if depth == "54.999999995":
             continue                    # a hair under the half: no unit but its own can hold it
         there = float(finger) / 25.4
@@ -713,7 +714,7 @@ def test_codex_review_of_the_one_page_window():
             unit = "in" if back == repr(there) else "mm"
             again, _ = C.config_from_form(dict(good, window_enabled=False, depth=depth, depth_unit="mm", glue_gap="0",
                                                finger_width=back, finger_width_unit=unit, tool_primary=bit))
-            assert form_state.joint_layout(again, [], "mm").cells == rail_cells(again) == cells, (depth, back)
+            assert box_parts.box_joint(again)[0] == rail_cells(again) == cells, (depth, back)
 
     # A number shown in another unit than it was typed in is read as it was typed: a square
     # table stays square, and 24 in high through millimeters is the same master layout.
@@ -734,10 +735,18 @@ def test_codex_review_of_the_one_page_window():
     # What Generate warns of is known before it, and each has a title.
     bins = dict(good, width="40", height="33", depth="11.5", tilt_bins_enabled=True)
     nested = dict(good, window_enabled=True, window_w="30", window_h="30", hatch_enabled=True)
-    for values, title in ((bins, "No Blender scripts with bins"), (nested, "Cut the rear access lid before the window")):
+    # The deeper console has no room for the hand slot; the ramp the warning names has.
+    notched = dict(bins, depth="12")
+    for values, title in ((notched, "No hand slot in the bins"), (nested, "Cut the rear access lid before the window")):
         cfg, warnings = C.config_from_form(form_state.values_in_play(values))
         assert list(C.build_all(cfg, "TEST", warnings).warnings) == warnings, warnings
         assert title in [n.title for n in form_state.gather(warnings)], warnings
+
+    cfg, warnings = C.config_from_form(form_state.values_in_play(notched))
+    ramp = re.search(r"Ramp Angle of (\d+) degrees", warnings[0])[1]
+    for angle, told in ((ramp, 0), (str(int(ramp) + 1), 1)):
+        _, warnings = C.config_from_form(form_state.values_in_play(dict(notched, tilt_ramp_angle=angle)))
+        assert len(warnings) == told, (angle, warnings)
 
     # The box with its own cleat, the wall's half hooked into the same space.
     cfg, _ = C.config_from_form(dict(good, cleats_enabled=True))
@@ -868,7 +877,7 @@ def test_cnc102_glue_gap_is_kept_under_half_a_finger():
 
 
 def joint_warnings(values):
-    return [w for w in C.config_from_form(values)[1] if "butt joint" in w or "narrowest cut" in w]
+    return [w for w in C.config_from_form(values)[1] if "have no fingers" in w or "narrowest cut" in w]
 
 
 def test_cnc106_shallow_box_is_named_a_butt_joint():
@@ -2282,7 +2291,7 @@ def test_tilt_bins_off_change_nothing_and_on_build():
     cfg, warnings = C.config_from_form(console_form())
     assert cfg['TILT_BINS']
     on = C.build_all(cfg, "TEST", warnings)
-    assert on.passed and list(on.warnings) == warnings == ["The two Blender scripts are left out: they draw the box with a front panel."], (on.report, on.warnings)
+    assert on.passed and list(on.warnings) == warnings == [], (on.report, on.warnings)
     assert not [n for n in on.files if n.startswith("FRONT_BEZEL") or n.startswith("OPEN_ME")], "front panel or Blender files"
     for stem in ("BIN_SHELF_PERIMETER", "BIN_FRONT_PERIMETER", "BIN_FRONT_HAND_SLOT_WINDOW", "BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER",
                  "BIN_SIDE_LEFT_PERIMETER", "BIN_SIDE_LEFT_POCKETS", "BIN_SIDE_LEFT_HOLES", "BIN_SIDE_LEFT_SLOT_WINDOW",
@@ -2309,6 +2318,20 @@ def test_tilt_bins_off_change_nothing_and_on_build():
     d = TILT.tilt_dims(cfg)
     assert abs(d['overall_depth'] - 11.5) < 1e-6 and abs(d['oh'] - (33 - 3 * d['T']) / 2) < 1e-9
     assert d['sole'] > 12.0, f"only {d['sole']:.2f} in of ramp for a shoe"
+    # A side piece's pocket runs out past its outline: on the master no shape of one part
+    # meets another's (v1.80 left two such pockets across each other in the waste).
+    for values in (console_form(), console_form(depth="12")):
+        nested = C.build_all(C.config_from_form(values)[0], "TEST", [])
+        assert nested.passed, nested.report
+        reach = {}
+        for path, at, name in re.findall(r'<path d="([^"]*)" [^>]*transform="([^"]*)" id="(\w+)"', nested.files[nested.master_key]):
+            part = re.sub(r"_(OUTSIDE_CUTS|HOLE|RABBET|INSIDE_WINDOW|ROUNDOVER)$", "", name)
+            reach.setdefault(part, []).append(sheet_layout.outline_box(path, at))
+        whole = {k: [min(b[0] for b in v), min(b[1] for b in v), max(b[2] for b in v), max(b[3] for b in v)] for k, v in reach.items()}
+        assert len(whole) == len(want)
+        for one, a in whole.items():
+            for other, b in whole.items():
+                assert one == other or max(b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3]) > 0.09, (one, other)
     # The front panel's own options are left out, each with its reason.
     _, w = C.config_from_form(console_form(window_enabled=True, window_w="10", window_h="6", hinged_lid_enabled=True))
     assert any(x.startswith("Window left out") for x in w) and any(x.startswith("Hinged lid left out") for x in w), w
