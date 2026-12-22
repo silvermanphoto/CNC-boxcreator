@@ -8,7 +8,8 @@ flowchart TB
         start["cnc_generator.py<br/>start here"]
         window["box_window.py<br/>one page: Box / Table switch, form,<br/>picture, warnings, Generate"]
         widgets["window_widgets.py<br/>fields, switches, buttons,<br/>the joint and table drawings"]
-        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal, in the preview<br/>and in its own large window;<br/>drag to turn it"]
+        wood["wood_view.py<br/>the Wood view: the graphics card<br/>draws the box as birch plywood<br/>through Metal, in the preview<br/>and in its own large window;<br/>turned, moved and zoomed<br/>as in Blender"]
+        pad["trackpad.py<br/>two-finger swipes and pinches,<br/>read from macOS"]
     end
 
     subgraph engine["THE ENGINE (plain Python, runs without a window)"]
@@ -41,6 +42,7 @@ flowchart TB
     parts -- "part outlines" --> model
     model -- "3D parts" --> wood
     window -- "shows" --> wood
+    pad -- "gestures" --> wood
     window -- "is built from" --> widgets
     window -- "form values" --> state
     tests -- "test boxes" --> model

@@ -3,7 +3,7 @@
 WoodRenderer draws a box_model.Model off screen through Metal, by way of the wgpu
 package, at double size, reduces it and returns a Pillow picture. It opens no window,
 so the tests use it directly. WoodView is the Tk widget that shows those pictures in
-the app and turns the box as the mouse drags it. WoodWindow is the same view in a
+the app and turns, moves and zooms it as Blender does (trackpad.py). WoodWindow is the same view in a
 window of its own, drawn as large as that window is made.
 
 The wood is drawn from each point's place in its own part: how deep it lies in the
@@ -13,9 +13,12 @@ pocket floors and rounded finger edges all come from that one rule.
 """
 
 import math
+import time
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+import trackpad
 
 BACKGROUND = (243, 241, 236)       # the window's warm ground, #f3f1ec (GROUND in window_widgets)
 GROUND = "#%02x%02x%02x" % BACKGROUND
@@ -289,11 +292,23 @@ def zoom_about(zoom, shift, new_zoom, px, py):
     The picture is the fitted view enlarged `zoom` times about its center and then moved
     by `shift`, both measured as the picture runs from -1 at its left and bottom to +1
     at its right and top; (px, py) is the pointer on that scale. The zoom stays between
-    1 and MOST_ZOOM, and the shift never moves the fitted view's edge inside the picture."""
+    1 and MOST_ZOOM. Zooming out brings the fitted view back to the middle: its edge does
+    not come inside the picture, or, where moving the piece had put it there, soon leaves."""
+    asked = new_zoom / zoom
     new_zoom = min(max(new_zoom, 1.0), MOST_ZOOM)
-    reach = new_zoom - 1.0
-    moved = (min(max(p - new_zoom * (p - s) / zoom, -reach), reach) for p, s in ((px, shift[0]), (py, shift[1])))
+    moved = [p - new_zoom * (p - s) / zoom for p, s in ((px, shift[0]), (py, shift[1]))]
+    if asked < 1.0:
+        reach = [max(new_zoom - 1.0, abs(s) * asked ** 4) for s in shift]
+        moved = [min(max(m, -r), r) for m, r in zip(moved, reach)]
     return new_zoom, tuple(moved)
+
+
+def orbit(rotation, across, up):
+    """`rotation` turned as Blender's turntable does: `across` degrees about the piece's own
+    upright, so it never leans, and `up` degrees about the picture's level line."""
+    turned = _turn('x', up) @ rotation @ _UPRIGHT.T @ _turn('y', across) @ _UPRIGHT
+    u, _, v = np.linalg.svd(turned)         # still a rotation after thousands of small turns
+    return u @ v
 
 
 def facing(turn, tilt):
@@ -490,6 +505,7 @@ class WoodRenderer:
         self.floor = False              # the piece stands on a floor and not before a wall
         self.footprint = []             # where it touches that floor: triangles, from the center
         self._targets = {}
+        self._drawn = None              # the last drawing: its scale, rotation, zoom and shift
         self.resize(width, height)
 
     def resize(self, width, height):
@@ -511,6 +527,7 @@ class WoodRenderer:
             for made in target["textures"]:
                 made.destroy()
         self._targets = {}
+        self._drawn = None
         if self.wall is not None:
             self.wall.destroy()
             self.wall = None
@@ -529,10 +546,11 @@ class WoodRenderer:
             t = {"smooth_view": texture("rgba8unorm", use.RENDER_ATTACHMENT, SMOOTHING).create_view(),
                  "smooth_depth": texture("depth32float", use.RENDER_ATTACHMENT, SMOOTHING).create_view(),
                  "picture_view": texture("rgba8unorm", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view(),
-                 "id_view": texture("rg32float", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING).create_view(),
+                 "ids": texture("rg32float", use.RENDER_ATTACHMENT | use.TEXTURE_BINDING | use.COPY_SRC),
                  "id_depth": texture("depth32float", use.RENDER_ATTACHMENT).create_view(),
                  "final": texture("rgba8unorm", use.RENDER_ATTACHMENT | use.COPY_SRC),
                  "textures": made}
+            t["id_view"] = t["ids"].create_view()
             t["seam_group"] = self.device.create_bind_group(layout=self._seam_layout, entries=[
                 {"binding": 0, "resource": {"buffer": self.scene}},
                 {"binding": 1, "resource": t["picture_view"]},
@@ -567,18 +585,44 @@ class WoodRenderer:
         half = math.atan(math.tan(math.radians(FIELD_OF_VIEW) / 2.0) * min(1.0, self.width / self.height))
         return self.radius / math.sin(half) * 1.03
 
+    def seen_at(self, points, rotation):
+        """Where these points, measured from the piece's center, fall in the unzoomed picture
+        (-1 to +1 each way). The center itself always falls in the middle."""
+        seen = np.atleast_2d(points) @ np.asarray(rotation, dtype=np.float64).T
+        f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
+        return f * seen[:, :2] * [self.height / self.width, 1.0] / (self._distance() - seen[:, 2:])
+
     def framing(self, rotation=None, room=0.07):
         """(zoom, shift) for `render` that make the model itself fill the picture at this
         angle, centered, with `room` of the picture's width and height left free on each
         side. The sphere of `_distance` leaves a long or shallow piece small."""
-        rot = start_rotation() if rotation is None else np.asarray(rotation, dtype=np.float64)
-        seen = self.corners @ rot.T
+        at = self.seen_at(self.corners, start_rotation() if rotation is None else rotation)
+        lo, hi = at.min(axis=0), at.max(axis=0)
+        zoom = 2.0 * (1.0 - 2.0 * room) / max(*(hi - lo), 1e-9)
+        return zoom, tuple(-zoom * (hi + lo) / 2.0)
+
+    def wood_near(self, px, py):
+        """The point of the piece, measured from its center, that the last picture shows at
+        (px, py), or nearest to it; None when the picture shows none of the piece."""
+        if self._drawn is None:
+            return None
+        k, rot, zoom, shift = self._drawn
+        across, down = self.width * k, self.height * k
+        data = self.device.queue.read_texture(
+            {"texture": self._targets[k]["ids"], "mip_level": 0, "origin": (0, 0, 0)},
+            {"offset": 0, "bytes_per_row": across * 8, "rows_per_image": down}, (across, down, 1))
+        step = 2 * k                    # every second point is near enough
+        ids = np.frombuffer(data, dtype=np.float32).reshape(down, across, 2)[k::step, k::step]
+        rows, columns = np.nonzero(ids[:, :, 0])
+        if not len(rows):
+            return None
+        x = (columns * step + k + 0.5) * 2.0 / across - 1.0
+        y = 1.0 - (rows * step + k + 0.5) * 2.0 / down
+        nearest = np.argmin(((x - px) * self.width) ** 2 + ((y - py) * self.height) ** 2)
+        away = float(ids[rows[nearest], columns[nearest], 1])
         f = 1.0 / math.tan(math.radians(FIELD_OF_VIEW) / 2.0)
-        away = self._distance() - seen[:, 2]
-        x = f * self.height / self.width * seen[:, 0] / away
-        y = f * seen[:, 1] / away
-        zoom = 2.0 * (1.0 - 2.0 * room) / max(x.max() - x.min(), y.max() - y.min(), 1e-9)
-        return zoom, (-zoom * (x.max() + x.min()) / 2.0, -zoom * (y.max() + y.min()) / 2.0)
+        return np.array([(x[nearest] - shift[0]) * away * self.width / (zoom * f * self.height),
+                         (y[nearest] - shift[1]) * away / (zoom * f), self._distance() - away]) @ rot
 
     def render(self, rotation=None, scale=None, zoom=1.0, shift=(0.0, 0.0)):
         """The loaded box as a Pillow picture, turned by `rotation` (a 3x3 from the box's
@@ -634,6 +678,7 @@ class WoodRenderer:
         draw(encoder, self.id_pipeline, scene, color=target["id_view"], depth=target["id_depth"])   # which part is where
         draw(encoder, self.seam_pipeline, [target["seam_group"]], color=target["final"].create_view())   # the seams
         device.queue.submit([encoder.finish()])
+        self._drawn = (k, rot, zoom, shift)
 
         def read(texture, across, down, channels, mode):
             data = device.queue.read_texture(
@@ -704,11 +749,18 @@ DOUBLE_SIZE_LIMIT = 2_400_000
 
 
 class WoodView(tk.Frame):
-    """The Wood view as a Tk widget. Drag to turn the box any way round; scroll to zoom
-    in on the spot under the pointer; double-click for the last chosen view, whole. With `fills`, the picture is as large as the space the
-    widget is given, and is drawn again whenever that space changes."""
+    """The Wood view as a Tk widget, handled as Blender's 3D view is. Two fingers swiped on
+    the trackpad turn the piece, with Shift they move it, with Command or Ctrl they zoom, and
+    so does a pinch. A mouse turns it by dragging, moves it by dragging with Shift, and zooms
+    with its wheel. Double-click for the last chosen view, whole.
 
-    DEGREES_PER_PIXEL = 0.55            # in the preview's 320 pixel high picture
+    With all of the piece in the picture it turns about its own center, which stays where it
+    is. Closer in, it turns about the wood under the pointer. With `fills`, the picture is as
+    large as the space the widget is given, and is drawn again whenever that space changes."""
+
+    DEGREES_PER_POINT = 0.4             # of a swipe or a drag, as in Blender
+    ZOOM_PER_POINT = 0.005              # of a swipe with Command
+    SAME_SWIPE = 0.15                   # seconds: a longer pause starts a new one
 
     def __init__(self, parent, width=373, height=320, fills=False, face_tile=""):
         """`face_tile` names a prepared face photograph (see make_face_tile); left empty,
@@ -722,15 +774,19 @@ class WoodView(tk.Frame):
         self._photo = ImageTk.PhotoImage(Image.new('RGB', (width, height), BACKGROUND))
         self.label = tk.Label(self, image=self._photo, bd=0, highlightthickness=0, bg=GROUND)
         self.rotation = start_rotation()
-        self.zoom, self.shift = 1.0, (0.0, 0.0)     # the scrolling's own, on top of the fit
-        self.fit = None                 # the size the piece is held at while it is turned
+        self.size, self.place = 1.0, (0.0, 0.0)     # render's zoom and shift: how large, and where the center is
+        self.framed = True              # the whole piece, neither zoomed nor moved
         self.home = start_rotation()    # the angle a double-click returns to
         self.current = False            # the picture is of the last design that could be read (kept by the window)
         self.drawn = False              # some design has been drawn (kept by the window)
-        self.turned = None              # called when a drag begins to turn the piece
-        self._last = None
+        self.turned = None              # called when the piece begins to be turned
+        self._last = None               # where the drag now is
+        self._about = None              # what the piece is being turned about, and where that is in the picture
+        self._side = 1.0                # -1 while the piece is upside down, so it still follows the fingers
+        self._swiped = (0.0, 0, 0)      # when and where the last swipe turned the piece
         self._pending = None            # a drawing waiting for the next idle moment
         self._fitting = None            # a change of size waiting for the window to settle
+        self._watching = None           # the next look at the trackpad, while the pointer is here
         if fills:
             self.pack_propagate(False)
             self.label.place(relx=0.5, rely=0.5, anchor="center")
@@ -741,12 +797,19 @@ class WoodView(tk.Frame):
         self.label.bind("<B1-Motion>", self._drag)
         self.label.bind("<Double-Button-1>", self._reset)
         self.label.bind("<MouseWheel>", self._wheel)
+        self.listening = trackpad.listen()
+        if self.listening:              # Tk says nothing of a pinch, so it is looked for
+            self.label.bind("<Enter>", self._watch)
+            self.label.bind("<Motion>", self._watch)
+            self.label.bind("<Leave>", self._unwatch)
 
     def show(self, model, floor=False):
         """Draw this piece, keeping the angle it is turned to and how close it is. A
         table stands on a `floor`; a box has its shadow on the wall behind it."""
         self.renderer.set_model(model, floor)
-        self.fit = self.renderer.framing(self.rotation)
+        self._about = None
+        if self.framed:
+            self._frame()
         self._redraw()
 
     def look(self, rotation):
@@ -754,48 +817,153 @@ class WoodView(tk.Frame):
         self.home = rotation
         self._reset(None)
 
-    def _framed(self):
-        """The zoom and shift to draw with. The piece keeps its size while it is turned;
-        only an angle at which it would run out of the picture draws it smaller."""
-        free = self.renderer.framing(self.rotation, room=0.04)
-        fit, centered = min((self.fit or free)[0], free[0]), self.renderer.framing(self.rotation)
-        shift = tuple(s * fit / centered[0] for s in centered[1])
-        return self.zoom * fit, tuple(self.zoom * a + b for a, b in zip(shift, self.shift))
+    def _frame(self):
+        self.size, self.place = self.renderer.framing(self.rotation)
+        self.framed = True
+
+    def _outline(self):
+        """The left, bottom and the right, top of the piece in the picture."""
+        at = self.renderer.seen_at(self.renderer.corners, self.rotation) * self.size + self.place
+        return at.min(axis=0), at.max(axis=0)
+
+    def _spot(self, x, y):
+        return 2.0 * x / self.renderer.width - 1.0, 1.0 - 2.0 * y / self.renderer.height
+
+    def _redraw_soon(self):
+        if self._pending is None:           # one drawing per screen refresh, however fast the fingers
+            self._pending = self.after_idle(self._redraw)
+
+    # Turning, moving and zooming: x and y are points in the picture, dx and dy points right and down.
+
+    def _take_hold(self, x, y):
+        """Choose what the piece turns about, for as long as this swipe or drag lasts."""
+        self._side = -1.0 if self.rotation[1, 2] < -1e-9 else 1.0
+        lo, hi = self._outline()
+        point = None
+        if min(*lo, *-hi) < -1.0:           # part of the piece is out of the picture
+            if self._pending is not None:   # the picture on screen is not the last one asked for
+                self.after_cancel(self._pending)
+                self._redraw()
+            point = self.renderer.wood_near(*self._spot(x, y))
+        if point is None:
+            point = np.zeros(3)
+        self._about = point, self.renderer.seen_at(point, self.rotation)[0] * self.size + self.place
+
+    def _orbit(self, dx, dy):
+        if self.turned is not None and (dx or dy):
+            self.turned()
+        k = self.DEGREES_PER_POINT
+        self.rotation = orbit(self.rotation, dx * k * self._side, dy * k)
+        if self.framed:                     # whole when the turn began: kept whole, by drawing it smaller
+            at = self.renderer.seen_at(self.renderer.corners, self.rotation)
+            free = 0.92 - np.sign(at) * self.place
+            self.size = min(self.size, float((free / np.maximum(np.abs(at), 1e-9)).min()))
+        point, held = self._about
+        self.place = tuple(held - self.renderer.seen_at(point, self.rotation)[0] * self.size)
+        self._redraw_soon()
+
+    def _pan(self, dx, dy):
+        """Move the piece with the fingers, never quite out of the picture."""
+        lo, hi = self._outline()
+        moved = np.array([2.0 * dx / self.renderer.width, -2.0 * dy / self.renderer.height])
+        kept = np.minimum(0.4, hi - lo)
+        moved = np.clip(moved, np.minimum(kept - 1.0 - hi, 0.0), np.maximum(1.0 - kept - lo, 0.0))
+        self.place = tuple(self.place + moved)
+        self.framed, self._about = False, None
+        self._redraw_soon()
+
+    def _zoom(self, factor, x, y):
+        """Closer to the spot under the pointer, or away from it until the whole piece shows."""
+        fit, middle = self.renderer.framing(self.rotation)
+        fit = min(fit, self.size)           # turning may have drawn it smaller than that
+        near = self.size / fit
+        off = tuple(p - m * near for p, m in zip(self.place, middle))
+        near, off = zoom_about(near, off, near * factor, *self._spot(x, y))
+        self.size, self.place = near * fit, tuple(o + m * near for o, m in zip(off, middle))
+        self._about = None
+        self.framed = near <= 1.0 and max(map(abs, off)) < 0.01
+        if self.framed:
+            self._frame()
+        self._redraw_soon()
+
+    # What the mouse and the trackpad do.
 
     def _press(self, event):
         self._last = (event.x, event.y)
+        if self.renderer.model is not None:
+            self._take_hold(event.x, event.y)
 
     def _drag(self, event):
         if self._last is None or self.renderer.model is None:
             return
         dx, dy = event.x - self._last[0], event.y - self._last[1]
         self._last = (event.x, event.y)
-        # The same sweep of the mouse across the picture turns the box the same amount
-        # at any size, and less when zoomed in, so a close view stays in hand.
-        k = self.DEGREES_PER_PIXEL * 320.0 / self.renderer.height / self.zoom
-        if self.turned is not None and (dx or dy):
-            self.turned()
-        self.rotation = _turn('x', dy * k) @ _turn('y', dx * k) @ self.rotation
-        if self._pending is None:           # one drawing per screen refresh, however fast the mouse
-            self._pending = self.after_idle(self._redraw)
+        if event.state & 1:                 # Shift
+            self._pan(dx, dy)
+        else:
+            if self._about is None:
+                self._take_hold(event.x, event.y)
+            self._orbit(dx, dy)
 
     def _wheel(self, event):
-        """Scrolling up zooms in on the spot under the pointer; down zooms back out."""
-        if self.renderer.model is not None:
-            steps = event.delta / 120.0 if abs(event.delta) >= 120 else event.delta   # a wheel on Windows counts in 120s
-            steps = min(max(steps, -8.0), 8.0)
-            px = 2.0 * event.x / self.renderer.width - 1.0
-            py = 1.0 - 2.0 * event.y / self.renderer.height
-            self.zoom, self.shift = zoom_about(self.zoom, self.shift, self.zoom * math.exp(0.06 * steps), px, py)
-            if self._pending is None:
-                self._pending = self.after_idle(self._redraw)
-        return "break"      # the form beside the picture must not scroll as well
+        """Tk's word that something scrolled. On a Mac the trackpad's own is used in its place."""
+        if self.listening:
+            self._gestures()
+        elif self.renderer.model is not None:
+            self._zoom_steps(event.delta, event.x, event.y)
+        return "break"
+
+    def _zoom_steps(self, steps, x, y):
+        """A mouse's wheel: up zooms in on the spot under the pointer, down zooms back out."""
+        steps = steps / 120.0 if abs(steps) >= 120 else steps       # a wheel on Windows counts in 120s
+        self._zoom(math.exp(0.06 * min(max(steps, -8.0), 8.0)), x, y)
+
+    def _watch(self, _event=None):
+        if self._watching is None:
+            self._look()
+
+    def _look(self):
+        self._watching = self.after(15, self._look)
+        self._gestures()
+
+    def _unwatch(self, _event=None):
+        if self._watching is not None:
+            self.after_cancel(self._watching)
+            self._watching = None
+
+    def _gestures(self):
+        """Do what the trackpad has said since the last look."""
+        if not trackpad.waiting:
+            return
+        x, y = self.winfo_pointerx() - self.label.winfo_rootx(), self.winfo_pointery() - self.label.winfo_rooty()
+        here = 0 <= x < self.renderer.width and 0 <= y < self.renderer.height
+        while trackpad.waiting:
+            g = trackpad.waiting.popleft()
+            # One left from before the pointer came here was meant for something else.
+            if here and self.renderer.model is not None and time.monotonic() - g.when < 0.5:
+                self._do(g, x, y)
+
+    def _do(self, g, x, y):
+        if g.kind == "orbit":
+            when, at_x, at_y = self._swiped
+            if self._about is None or g.when - when > self.SAME_SWIPE or math.hypot(x - at_x, y - at_y) > 4:
+                self._take_hold(x, y)
+            self._swiped = (g.when, x, y)
+            self._orbit(g.x, g.y)
+        elif g.kind == "pan":
+            self._pan(g.x, g.y)
+        elif g.kind == "zoom":
+            self._zoom(math.exp(self.ZOOM_PER_POINT * g.y), x, y)
+        elif g.kind == "pinch":
+            self._zoom(max(1.0 + g.y, 0.2), x, y)
+        else:
+            self._zoom_steps(g.y, x, y)
 
     def _reset(self, _event):
         self.rotation = self.home
-        self.zoom, self.shift = 1.0, (0.0, 0.0)
+        self._about = None
         if self.renderer.model is not None:
-            self.fit = self.renderer.framing(self.rotation)
+            self._frame()
         self._redraw()
 
     def _resized(self, event):
@@ -813,21 +981,21 @@ class WoodView(tk.Frame):
         self.renderer.resize(width, height)
         self._photo = self._photo_class(Image.new('RGB', (width, height), BACKGROUND))
         self.label.configure(image=self._photo)
-        if self.renderer.model is not None:
-            self.fit = self.renderer.framing(self.rotation)
+        self._about = None
+        if self.renderer.model is not None and self.framed:
+            self._frame()
         self._redraw()
 
     def _redraw(self):
         self._pending = None
         renderer = self.renderer
         if renderer.model is not None:
-            zoom, shift = self._framed()
             double = renderer.width * renderer.height <= DOUBLE_SIZE_LIMIT
             self._photo.paste(renderer.render(self.rotation, scale=2 if double else 1,
-                                              zoom=zoom, shift=shift))
+                                              zoom=self.size, shift=self.place))
 
     def destroy(self):
-        for waiting in (self._pending, self._fitting):
+        for waiting in (self._pending, self._fitting, self._watching):
             if waiting is not None:
                 self.after_cancel(waiting)
         try:

@@ -59,8 +59,10 @@ listed under the picture.
 
 In the middle the picture shows the
 assembled box as Baltic birch plywood, drawn by the graphics card (through
-Metal on a Mac) from the same part outlines the SVG files use, and redrawn as you type. Drag to turn the box;
-scroll to zoom in on the spot under the pointer, up to 12 times;
+Metal on a Mac) from the same part outlines the SVG files use, and redrawn as you type. It is handled
+as Blender's 3D view is: swipe with two fingers to turn the piece, with Shift to move it, with Command or
+Ctrl to zoom, or pinch. With a mouse, drag to turn, drag with Shift to move, and use the wheel to zoom. The
+whole piece turns about its own center; zoomed in (up to 12 times), it turns about the wood under the pointer;
 double-click to return to the last view chosen above the picture. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
 corners for Carbide Create, except at the finger joints of the four rails (see
