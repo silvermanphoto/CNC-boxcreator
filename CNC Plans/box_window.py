@@ -643,10 +643,15 @@ class BoxCreatorApp(tk.Tk):
         except Exception as e:
             self._no_picture(e)
             return
-        if self.wood_view is not None:
-            self.wood_window.view.rotation = self.wood_view.rotation.copy()
+        small, large = self.wood_view, self.wood_window.view
+        if small is not None:
+            large.rotation, large.clock = small.rotation.copy(), small.clock
+        playing = small is not None and small.playing
         self.wood_window.protocol("WM_DELETE_WINDOW", self.close_wood_window)
         self._update_wood()
+        if playing:                         # it goes on in the large picture
+            small.pause()
+            large.play()
 
     def close_wood_window(self):
         """Close the large Wood view. Its graphics device is given back as it goes."""
@@ -764,6 +769,8 @@ class BoxCreatorApp(tk.Tk):
         self._notice_rows(rows, self.notices, True, wrap)
         rows.update_idletasks()
         room = self.center.winfo_height() - 36 - 16 - self.size_label.winfo_reqheight() - LEAST_PICTURE_H
+        if self.wood_view is not None:
+            room -= self.wood_view.play_row
         if self.problem:
             room -= trouble.winfo_reqheight() + 8
         if rows.winfo_reqheight() <= max(room, 60):

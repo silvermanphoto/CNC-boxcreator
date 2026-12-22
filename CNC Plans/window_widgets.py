@@ -114,7 +114,34 @@ class Button(Control):
         if self.focused:
             edge = TEXT if self.kind == "filled" else FOCUS
         rounded(self, 1, 1, self.w - 1, self.h - 1, 6, fill=fill, outline=edge, width=2 if self.focused else 1)
-        self.create_text(self.w / 2, self.h / 2, text=self.text, font=self.face, fill=ink)
+        self.create_text(self.w / 2, self.h / 2, text=self.text, font=self.face, fill=ink, tags="words")
+
+
+class PlayButton(Button):
+    """Play, with its triangle, or Pause, with its two bars, while something is moving."""
+
+    MARK = 24               # the drawing and the space after it
+
+    def __init__(self, parent, command):
+        self.playing = False
+        super().__init__(parent, "Play", command, width=self.MARK + 36 + text_width("Pause", font(BODY, "bold")))
+
+    def show(self, playing):
+        if playing != self.playing:
+            self.playing = playing
+            self.set_text("Pause" if playing else "Play")
+
+    def draw(self):
+        super().draw()
+        x = (self.w - self.MARK - text_width(self.text, self.face)) / 2
+        y = self.h / 2
+        self.coords("words", x + self.MARK, y)
+        self.itemconfigure("words", anchor="w")
+        if self.playing:
+            for left in (x + 1, x + 9):
+                self.create_rectangle(left, y - 7, left + 5, y + 7, fill=ACCENT, outline="")
+        else:
+            self.create_polygon(x + 1, y - 8, x + 1, y + 8, x + 15, y, fill=ACCENT, outline="")
 
 
 class Choice(Control):

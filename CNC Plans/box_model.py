@@ -43,7 +43,8 @@ from utils import MARGIN_INCHES, convert_to_inches
 
 POCKET_DEPTH_FRACTION = 0.5    # motor pockets, of the stock thickness (assumed)
 CSINK_DEPTH_FRACTION = 0.25    # countersinks (assumed)
-LID_OPEN_DEGREES = 30.0        # how far a hinged lid stands open in the picture
+LID_OPEN_DEGREES = 30.0        # how far a hinged lid stands open in the still picture
+LID_SWING_DEGREES = 90.0       # how far Play opens it
 ARC_STEPS_PER_QUARTER = 5      # straight pieces in a 90 degree rounded corner
 _EPS = 1e-6
 
@@ -352,11 +353,24 @@ class Part:
         return any(loft.contains(*local) for loft in self.lofts)
 
 
-class Model:
-    """The assembled box: its parts, the stock and the settings' outer sizes (inches)."""
+class Swing:
+    """Parts that turn together about one line, such as a hinged lid or one tilt-out bin:
+    the names of the parts, a point on the line and its unit direction, the angle from shut
+    to open (signed, as _swing takes it) and how much of it the model shows them open, 0 to 1."""
+    __slots__ = ("names", "pivot", "axis", "degrees", "shown")
 
-    def __init__(self, parts, stock, plies, width, height, depth):
+    def __init__(self, names, pivot, axis, degrees, shown):
+        self.names, self.pivot, self.axis = frozenset(names), pivot, axis
+        self.degrees, self.shown = degrees, shown
+
+
+class Model:
+    """The assembled box: its parts, the stock and the settings' outer sizes (inches), and
+    what of it moves, in the order in which Play opens it."""
+
+    def __init__(self, parts, stock, plies, width, height, depth, swings=()):
         self.parts = parts
+        self.swings = list(swings)
         self.stock = stock
         self.plies = plies
         self.width, self.height, self.depth = width, height, depth
@@ -886,7 +900,7 @@ def _build(cfg):
     radius = convert_to_inches(cfg.get('TOOL_D_PRIMARY', 6.35)) / 2.0
     half = T / 2.0
     pocket = T * POCKET_DEPTH_FRACTION
-    parts = []
+    parts, swings = [], []
     # Tilt-out bins take the front panel's place and add holes and mortises to the two sides.
     tilt = None
     if cfg.get('TILT_BINS'):
@@ -920,6 +934,7 @@ def _build(cfg):
             'right': ((W / 2.0, front, 0.0), (0, 0, 1), 1),
         }[cfg.get('HINGE_SIDE', 'top')]
         _swing(bezel, pivot, axis, turn * LID_OPEN_DEGREES)
+        swings.append(Swing([bezel.name], pivot, axis, turn * LID_SWING_DEGREES, LID_OPEN_DEGREES / LID_SWING_DEGREES))
     if tilt is None:
         parts.append(bezel)
 
@@ -1014,8 +1029,9 @@ def _build(cfg):
 
     if tilt is not None:
         parts += tilt_model.bin_parts(tilt, radius)
+        swings = tilt_model.bin_swings(tilt)
 
-    return Model(parts, T, ply_count(cfg['STOCK_THICKNESS']), W, H, D)
+    return Model(parts, T, ply_count(cfg['STOCK_THICKNESS']), W, H, D, swings)
 
 
 # ==============================================================================

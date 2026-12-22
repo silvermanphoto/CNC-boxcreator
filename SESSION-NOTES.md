@@ -3,6 +3,16 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-22 — PLAY (v1.85)
+
+- Joel: "can movable part models (like hinged lids and tilt-out bin furniture have a Play button under the
+  model to animate the opening and closing like the Blender file does".
+- The order (top bin, then the lower one, then both shut) is from the note on his Blender file under REAL
+  SHOES below; `CNC Shoe Table v6.blend` itself could not be read from the cloud (no Blender path set).
+- My choices, not asked: the lid plays to 90 degrees, 1.4 s a swing, 0.3 s between, 0.9 s standing open and
+  shut; Pause leaves everything where it stands; Enlarge takes the playing over from the small picture.
+- In the container (software drawing) about 4 pictures a second, so its speed there says nothing.
+
 ## 2026-12-22 — THE PICTURE HANDLED AS IN BLENDER (v1.84)
 
 - Joel: "Can the CNC box creator have a better center of rotation and adopt Blender's two finger rotational
