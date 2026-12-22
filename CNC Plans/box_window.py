@@ -423,7 +423,7 @@ class BoxCreatorApp(tk.Tk):
         bar.pack_propagate(False)
         self.view = tk.StringVar(value="perspective")
         self.view_names = {"perspective": "Perspective", "front": "Front", "back": "Back", "bottom": "Bottom"}
-        Choice(bar, self.view, self.view_names, command=self.look, quiet=True).pack(side="left")
+        Choice(bar, self.view, self.view_names, command=self.look, quiet=True).place(x=-14, y=2)     # its first word on the column's edge
         Button(bar, "Enlarge", self.open_wood_window, height=30).pack(side="right")
 
         # From the foot up: the notices, the assembled size, and the picture in what is left.
@@ -654,23 +654,24 @@ class BoxCreatorApp(tk.Tk):
     def _show_joint(self, layout, table):
         block, drawing = self.joints["table" if table else "box"]
         drawing.show(layout)
-        if table:       # only the waterfall bench has finger joints
-            if self.vars['table_style'].get() == "waterfall":
-                block.pack(fill=tk.X)
-            else:
-                block.pack_forget()
+        # Away while the form cannot be read, and for tables with no finger joints.
+        if layout is None:
+            block.pack_forget()
+        else:
+            block.pack(fill=tk.X)
 
     def _notice_rows(self, parent, notices, full, wrap):
-        """Notices as rows: a bold title, and beside or under it what the engine said."""
+        """Notices as rows: a bold title, and under it what the engine said. Labels here
+        need their point of `pady`: Lato's tails reach past the line Tk gives them on a Mac."""
         for notice in notices:
             row = tk.Frame(parent, bg=GROUND)
             row.pack(fill=tk.X, pady=(0, 7 if full else 3))
             if notice.title:
-                tk.Label(row, text=notice.title, font=font(BODY, "bold"), bg=GROUND, fg=WARNING, bd=0, padx=0, pady=0).pack(anchor="w")
+                tk.Label(row, text=notice.title, font=font(BODY, "bold"), bg=GROUND, fg=WARNING, bd=0, padx=0, pady=1).pack(anchor="w")
             if full or not notice.title:
                 for detail in notice.details:
                     tk.Label(row, text=detail, font=font(), bg=GROUND, fg=TEXT, wraplength=wrap, justify="left",
-                             bd=0, padx=0, pady=0).pack(anchor="w")
+                             bd=0, padx=0, pady=1).pack(anchor="w")
 
     def _show_notices(self):
         """What the maker must know, under the picture. In full where that leaves the
@@ -701,7 +702,7 @@ class BoxCreatorApp(tk.Tk):
             self._hide_details()
             return
         rows = tk.Frame(box, bg=GROUND)
-        rows.pack(fill=tk.X)
+        rows.pack(fill=tk.X, pady=(0, 4))
         self._notice_rows(rows, self.notices, True, wrap)
         rows.update_idletasks()
         room = self.center.winfo_height() - 36 - 40 - LEAST_PICTURE_H
@@ -710,13 +711,14 @@ class BoxCreatorApp(tk.Tk):
             return
         rows.destroy()
         head = tk.Frame(box, bg=GROUND)
-        head.pack(side="right", anchor="n")
+        head.pack(side="right", anchor="n", pady=(0, 8))
         Button(head, "Show picture" if self.showing_details else "Show details", self._flip_details, height=30).pack()
         rows = tk.Frame(box, bg=GROUND)
-        rows.pack(side="left", fill=tk.X, expand=True)
-        self._notice_rows(rows, self.notices, False, wrap - 140)
-        if self.showing_details:
+        rows.pack(side="left", fill=tk.X, expand=True, pady=(0, 6))
+        if self.showing_details:        # the titles are over the picture's place, with their sentences
             self._show_details()
+        else:
+            self._notice_rows(rows, self.notices, False, wrap - 140)
 
     def _flip_details(self):
         self.showing_details, self.details_page = not self.showing_details, 0
