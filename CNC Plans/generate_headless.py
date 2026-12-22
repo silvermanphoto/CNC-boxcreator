@@ -14,6 +14,7 @@ import json
 import sys
 
 import box_build
+import form_state
 import table_build
 
 
@@ -25,6 +26,7 @@ def main(argv):
     with open(argv[1], encoding='utf-8') as fh:
         values.update(json.load(fh))
     table = values.get('creator') == "table"
+    values = form_state.values_in_play(values)      # read as the window reads them
     try:
         if table:
             config, warnings = table_build.table_config_from_form(values)

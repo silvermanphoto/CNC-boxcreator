@@ -114,8 +114,10 @@ def create_rect(x, y, w, h, color):
 
 def compute_finger_layout(edge_len_mm, target_width_mm):
     """Calculate finger count and width for symmetrical odd layout."""
-    # Ensure odd number of fingers for symmetry (F-S-F...F or S-F-S...S)
-    count = round(edge_len_mm / target_width_mm)
+    # Ensure odd number of fingers for symmetry (F-S-F...F or S-F-S...S). The quotient is
+    # rounded first: a length that has been to inches and back differs in its last digit,
+    # and at an exact half that digit alone would decide between two layouts.
+    count = round(round(edge_len_mm / target_width_mm, 9))
     if count % 2 == 0:
         count += 1
     actual_width_mm = edge_len_mm / count
@@ -742,6 +744,11 @@ def rear_hatch_layout_in(cfg):
         'fit': fit,
     }
 
+def rear_hatch_lid_in(cfg):
+    """The rear access lid's outer size in inches: its shelf less the Glue Gap."""
+    L = rear_hatch_layout_in(cfg)
+    return L['shelf_w'] - L['fit'], L['shelf_h'] - L['fit']
+
 def hatch_lid_nests(lid_w, lid_h, cfg):
     """CNC-13: whether the rear-hatch lid is cut from the front window's offcut. The window
     is an inside contour, so its bit runs up to one diameter inside the window line; the
@@ -1172,8 +1179,7 @@ def generate_back_panel_parts(version):
         # nominal shelf recess (previously line-to-line -> unassemblable). The shelf/opening
         # cut above stays nominal; only the lid loses material.
         lid_fit = convert_to_inches(CONFIG.get('FIT_TOLERANCE', 0.254))
-        lid_out_w = hatch_lid_w - lid_fit
-        lid_out_h = hatch_lid_h - lid_fit
+        lid_out_w, lid_out_h = rear_hatch_lid_in(CONFIG)
 
         # Use standard MARGIN_INCHES so Master Layout logic works uniformly
         lid_canvas_w = lid_out_w + (2 * MARGIN_INCHES)

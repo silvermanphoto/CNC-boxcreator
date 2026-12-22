@@ -9,7 +9,8 @@ switch on stand-in fields.
 
 Run:  ../venv/bin/python3 test_gen.py     (from the "CNC Plans" folder)
 """
-import os, re, json, copy, sys, math
+import os, re, json, copy, sys, math, tempfile
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -105,6 +106,7 @@ def run_test():
     test_cnc33_unit_switch_tracks_blank_fields()
     test_form_state_reads_only_the_fields_in_play()
     test_form_state_readouts()
+    test_codex_review_of_the_one_page_window()
     test_cnc37_window_warnings_state_what_is_left()
     test_cnc38_form_mistakes_are_plain_sentences()
     test_cnc41_short_box_leaves_cleats_out()
@@ -559,15 +561,18 @@ def test_cnc29_impossible_sizes_are_refused():
     print(f"  PASS [CNC-29] {len(cases)} blank, zero or impossible sizes are refused with the field named")
 
 
+LID_IN_OFFCUT = "The rear access lid is cut from the front window's offcut"    # known before Generate since v1.77
+
+
 def test_cnc30_starting_values_keep_the_rear_panel():
     # CNC-30: the starting values build with the rear access panel in place.
     assert C.FORM_DEFAULTS['hatch_raise'] == "0.27"
     cfg, warnings = C.config_from_form(form(window_w="30", window_h="30"))
-    assert cfg['HATCH_ENABLED'] and warnings == [], warnings
+    assert cfg['HATCH_ENABLED'] and all(w.startswith(LID_IN_OFFCUT) for w in warnings), warnings
     b = C.build_all(cfg, "TEST", warnings)
     assert b.passed, b.report
     assert "BACK_PANEL_HATCH_CUT.vTEST.svg" in b.files and "HATCH_LID.vTEST.svg" in b.files, list(b.files)
-    print("  PASS [CNC-30] the starting values (Raise 0.27 in) keep the rear access panel, with no warnings")
+    print("  PASS [CNC-30] the starting values (Raise 0.27 in) keep the rear access panel")
 
 
 def test_cnc33_unit_switch_tracks_blank_fields():
@@ -674,6 +679,62 @@ def test_form_state_readouts():
     print(f"  PASS [Form] assembled sizes match the model, the joint layout is the generator's, and 13 warnings "
           f"are told whole under {len(notices)} titles")
 
+
+
+def test_codex_review_of_the_one_page_window():
+    """v1.77: faults Codex found in v1.76, each with its own case. The joint drawing, the
+    checks and the rails count the same fingers; warnings are known before Generate; the
+    depth counts the box's cleat; the headless run reads a saved design as the window does."""
+    import form_state, table_build, generate_headless
+    good = {**C.FORM_DEFAULTS, **table_build.TABLE_FORM_DEFAULTS}
+
+    def rail_cells(cfg):
+        """Fingers and sockets along the end of the top rail as it is cut: the long steps
+        of its outline that run along the Depth."""
+        C.CONFIG.clear()
+        C.CONFIG.update(cfg)
+        _, path = C.generate_rail_parts("TOP_RAIL", True, False, "T")
+        at = [tuple(map(float, p)) for p in re.findall(r"[ML] (-?[\d.]+) (-?[\d.]+)", path)]
+        left = min(x for x, _ in at) + cfg['STOCK_THICKNESS'] / 25.4 + 0.01
+        return sum(1 for a, b in zip(at, at[1:] + at[:1]) if a[0] < left and b[0] < left and abs(a[1] - b[1]) > 0.05)
+
+    # A Depth that is an exact half number of fingers: 13.5 of them, and 5.5.
+    for depth, finger, bit, cells in (("125.55", "9.3", "0.375", 15), ("70.4", "12.8", "0.25", 7)):
+        cfg, warnings = C.config_from_form(dict(good, window_enabled=False, depth=depth, depth_unit="mm",
+                                                finger_width=finger, tool_primary=bit, glue_gap="0"))
+        layout = form_state.joint_layout(cfg, warnings, "mm")
+        assert layout.cells == rail_cells(cfg) == cells, (depth, layout.cells, rail_cells(cfg))
+        assert layout.bit_too_wide == (bit == "0.375")
+        there = float(finger) / 25.4
+        for back in (repr(there), repr(there * 25.4)):      # shown in inches, and back
+            unit = "in" if back == repr(there) else "mm"
+            again, _ = C.config_from_form(dict(good, window_enabled=False, depth=depth, depth_unit="mm", glue_gap="0",
+                                               finger_width=back, finger_width_unit=unit, tool_primary=bit))
+            assert form_state.joint_layout(again, [], "mm").cells == rail_cells(again) == cells, (depth, back)
+
+    # What Generate warns of is known before it, and each has a title.
+    bins = dict(good, width="40", height="33", depth="11.5", tilt_bins_enabled=True)
+    nested = dict(good, window_enabled=True, window_w="30", window_h="30", hatch_enabled=True)
+    for values, title in ((bins, "No Blender scripts with bins"), (nested, "Cut the rear access lid before the window")):
+        cfg, warnings = C.config_from_form(form_state.values_in_play(values))
+        assert list(C.build_all(cfg, "TEST", warnings).warnings) == warnings, warnings
+        assert title in [n.title for n in form_state.gather(warnings)], warnings
+
+    # The box with its own cleat, the wall's half hooked into the same space.
+    cfg, _ = C.config_from_form(dict(good, cleats_enabled=True))
+    lo, hi = C.build_model(cfg).bounds()
+    said = [float(x) for x in re.findall(r"([\d.]+) in", form_state.assembled_size(cfg))]
+    assert cfg['CLEATS_ENABLED'] and abs(said[3] - (hi[1] - lo[1])) < 0.001 and said[2] < said[3], said
+
+    # A mistake left in a field of an option that is off.
+    with tempfile.TemporaryDirectory() as folder:
+        saved = Path(folder) / "saved.json"
+        saved.write_text(json.dumps(dict(good, motor_enabled=False, motor_x_val="1.2.3")))
+        out = Path(folder) / "out"
+        out.mkdir()
+        assert generate_headless.main(["", str(saved), str(out)]) == 0 and list(out.iterdir())
+    print("  PASS [Form] one finger count everywhere, warnings before Generate, cleats in the depth, hidden mistakes "
+          "harmless without the window too")
 
 
 def test_cnc37_window_warnings_state_what_is_left():
@@ -1672,7 +1733,8 @@ def test_hinged_lid_cut():
 
     gap = 0.08
     on_cfg, warnings = C.config_from_form(form(hinged_lid_enabled=True, lid_gap=str(gap), hinge_side="left", **base))
-    assert on_cfg['HINGED_LID'] and on_cfg['HINGE_SIDE'] == "left" and not warnings, warnings
+    assert on_cfg['HINGED_LID'] and on_cfg['HINGE_SIDE'] == "left"
+    assert all(w.startswith(LID_IN_OFFCUT) for w in warnings), warnings
     on = C.build_all(on_cfg, "TEST")
     assert on.passed, on.report
     changed = {name for name in off.files if off.files[name] != on.files[name]}
@@ -2199,9 +2261,9 @@ def test_tilt_bins_off_change_nothing_and_on_build():
     assert C.build_all(idle_cfg, "TEST").files == off.files, "a bin field changed a file with the bins switched off"
 
     cfg, warnings = C.config_from_form(console_form())
-    assert cfg['TILT_BINS'] and not warnings, warnings
+    assert cfg['TILT_BINS']
     on = C.build_all(cfg, "TEST", warnings)
-    assert on.passed and list(on.warnings) == ["The two Blender scripts are left out: they draw the box with a front panel."], (on.report, on.warnings)
+    assert on.passed and list(on.warnings) == warnings == ["The two Blender scripts are left out: they draw the box with a front panel."], (on.report, on.warnings)
     assert not [n for n in on.files if n.startswith("FRONT_BEZEL") or n.startswith("OPEN_ME")], "front panel or Blender files"
     for stem in ("BIN_SHELF_PERIMETER", "BIN_FRONT_PERIMETER", "BIN_FRONT_HAND_SLOT_WINDOW", "BIN_RAMP_PERIMETER", "BIN_LEDGE_PERIMETER",
                  "BIN_SIDE_LEFT_PERIMETER", "BIN_SIDE_LEFT_POCKETS", "BIN_SIDE_LEFT_HOLES", "BIN_SIDE_LEFT_SLOT_WINDOW",

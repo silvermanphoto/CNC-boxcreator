@@ -19,7 +19,7 @@ from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_ro
                        compute_finger_layout,
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
-                       generate_combined_visualization, hatch_lid_nests,
+                       generate_combined_visualization, hatch_lid_nests, rear_hatch_lid_in,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
 from sheet_layout import _part, generate_master_carbide_layout, verify_dimensions
 import tilt_parts
@@ -30,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.76"
+APP_VERSION = "1.77"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -409,9 +409,14 @@ def config_from_form(values):
     for problem in validate_rear_hatch(cfg):
         warnings.append("Rear access panel left out: " + problem)
         cfg['HATCH_ENABLED'] = False
+    if cfg['HATCH_ENABLED'] and hatch_lid_nests(*rear_hatch_lid_in(cfg), cfg):
+        # CNC-13: once the window is cut, the offcut holding a nested lid is loose.
+        warnings.append("The rear access lid is cut from the front window's offcut: cut the "
+                        "lid before the window, or tab the window, so the offcut stays put.")
 
     if cfg['TILT_BINS']:
         _tilt_bins_from_form(values, cfg, warnings)
+        warnings.append("The two Blender scripts are left out: they draw the box with a front panel.")
 
     return cfg, warnings
 
@@ -474,11 +479,6 @@ def build_all(config, version, warnings=()):
 
     f_back, geom_back = generate_back_panel_parts(version)
     files.update(f_back)
-    lid = geom_back.get('hatch')
-    if lid and hatch_lid_nests(lid['lid_w'], lid['lid_h'], CONFIG):
-        # CNC-13: once the window is cut, the offcut holding a nested lid is loose.
-        warnings.append("The rear access lid is cut from the front window's offcut: cut the "
-                        "lid before the window, or tab the window, so the offcut stays put.")
 
     f_cleats, cleat_data = generate_french_cleats(version)
     files.update(f_cleats)
@@ -500,7 +500,6 @@ def build_all(config, version, warnings=()):
                 name = p['id'] if p['count'] == 1 else f"{p['id']}_{i + 1}"
                 extra_parts.append(_part(name, p['files'], p['w'], p['h']))
         files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = tilt_parts.assembly_notes(CONFIG, tilt_dims, version)
-        warnings.append("The two Blender scripts are left out: they draw the box with a front panel.")
 
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
     master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,

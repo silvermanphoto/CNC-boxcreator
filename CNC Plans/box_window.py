@@ -89,8 +89,12 @@ class BoxCreatorApp(tk.Tk):
         # convert from. Synced once the saved settings have loaded.
         self.last_units = {}
         # Numbers known more closely than the field shows them, after a change of unit:
-        # field -> (what the field shows, the number in full). See typed().
+        # field -> (what the field shows, the number in full, the number and unit it was
+        # typed as). See typed(). Any other change to the field forgets the entry, so it
+        # is made after the field is set.
         self.exact = {}
+        for key in self.unit_map:
+            self.vars[key].trace_add('write', lambda *_, k=key: self.exact.pop(k, None))
 
         self.load_settings()
         self.setup_ui()
@@ -134,10 +138,15 @@ class BoxCreatorApp(tk.Tk):
                         # Handle StringVar (default)
                         else:
                             shown = str(val)
+                            in_full = None
                             if key in self.unit_map and len(shown.partition('.')[2]) > 6:
-                                shown = rounded_number(float(shown))    # saved in full after a change of unit
-                                self.exact[key] = (shown, str(val))
+                                try:                                    # saved in full after a change of unit
+                                    shown, in_full = rounded_number(float(shown)), shown
+                                except ValueError:
+                                    pass                                # a mistake, kept as it was typed
                             self.vars[key].set(shown)
+                            if in_full is not None:
+                                self.exact[key] = (shown, in_full, None)
                 print(f"Loaded settings from {self.settings_file}")
             except Exception as e:
                 print(f"Failed to load settings: {e}")
@@ -166,6 +175,7 @@ class BoxCreatorApp(tk.Tk):
         self.wood_view = self.wood_window = None
         self._wood_pending = False
         self.notices, self.problem = [], ""
+        self.old_design = False             # the form cannot be read: picture and notices are of the last that could
         self._saying = self._say_again = False
         self.bad_field = None               # the field a mistake is in
 
@@ -257,7 +267,8 @@ class BoxCreatorApp(tk.Tk):
         self._row(col, 'height', "Height")
         self._row(col, 'depth', "Depth",
                   "Front to back along the sides, top and bottom. The front and back panels each stand half the "
-                  "stock's thickness proud of it, so the assembled box is one stock thickness deeper.")
+                  "stock's thickness proud of it. Tilt-out bins shut flush instead. French cleats hold the box one stock "
+                  "thickness off the wall. The assembled size under the picture counts all of this.")
         self._heading(col, "Material", 10)
         self._stock_rows(col, 'stock_thk', 'tool_primary', 'glue_gap')
         self._heading(col, "Joinery", 10)
@@ -403,7 +414,8 @@ class BoxCreatorApp(tk.Tk):
 
     def _table_style_changed(self):
         """A new table style: its fields, its note and, while the sizes are still the last
-        style's starting ones, its own starting sizes."""
+        style's starting ones, its own starting sizes. A size that was hidden and is no
+        style's starting one was typed for this style earlier, and stays."""
         old, new = self._table_style_shown, self.vars['table_style'].get()
         self._table_style_shown = new
         starts_old = table_build.STYLE_STARTS.get(old, {})
@@ -411,7 +423,11 @@ class BoxCreatorApp(tk.Tk):
                         for k, val in starts_old.items())
         if untouched:
             for k, val in table_build.STYLE_STARTS.get(new, {}).items():
-                self.vars[k].set(val)
+                starting = {starts[k] for starts in table_build.STYLE_STARTS.values() if k in starts}
+                if k in starts_old or (self.typed(k).strip() in starting and self.vars[k + '_unit'].get() == "in"):
+                    self.vars[k].set(val)
+                    self.vars[k + '_unit'].set("in")
+                    self.last_units[k] = "in"
         self._show_table_rows()
         self._schedule_wood()
 
@@ -512,7 +528,7 @@ class BoxCreatorApp(tk.Tk):
 
     def handle_unit_toggle(self, val_key, unit_var):
         """Convert a field's number when its unit changes. The number is kept in full, so
-        there and back gives the number that was typed. A field that cannot be read keeps
+        there and back gives the number as it was typed. A field that cannot be read keeps
         the unit it had: a change would say something about a number that is not there."""
         new_unit = unit_var.get()
         old_unit = self.last_units.get(val_key, new_unit)
@@ -520,7 +536,9 @@ class BoxCreatorApp(tk.Tk):
             return
         shown = self.vars[val_key].get()
         known = self.exact.get(val_key)
-        text = (known[1] if known and known[0] == shown else shown).strip()
+        text, typed_as = shown.strip(), None
+        if known and known[0] == shown:
+            text, typed_as = known[1].strip(), known[2]
         try:
             value = float(text) if text else None
         except ValueError:
@@ -531,10 +549,16 @@ class BoxCreatorApp(tk.Tk):
         self.last_units[val_key] = new_unit
         if value is None:
             return
-        value = value * 25.4 if new_unit == "mm" else value / 25.4
-        shown = rounded_number(value)
-        self.exact[val_key] = (shown, repr(value))
+        if typed_as is None:
+            typed_as = (text, old_unit)
+        if typed_as[1] == new_unit:
+            full = typed_as[0]
+            shown = full if len(full.partition('.')[2]) <= 6 else rounded_number(float(full))
+        else:
+            full = repr(value * 25.4 if new_unit == "mm" else value / 25.4)
+            shown = rounded_number(float(full))
         self.vars[val_key].set(shown)
+        self.exact[val_key] = (shown, full, typed_as)
 
     # --------------------------------------------------------------------------
     # The live picture and what is said under it
@@ -608,8 +632,8 @@ class BoxCreatorApp(tk.Tk):
     def _update_wood(self):
         """Read the form and show everything that follows from it: the picture, here and in
         the large window, the assembled size, the joint layout and the notices. A mistake
-        in the form keeps the last good piece on screen, names the mistake and marks its
-        field, and leaves the numbers out."""
+        in the form keeps the last good piece and its notices on screen, names the mistake
+        and marks its field, and leaves the numbers out."""
         self._wood_pending = False
         large = self.wood_window
         views = [v for v in (self.wood_view, large.view if large is not None else None) if v is not None]
@@ -617,21 +641,18 @@ class BoxCreatorApp(tk.Tk):
         used = form_state.values_in_play(values)
         table = self.creator() == "table"
         layout, bad = None, None
-        self.problem, self.notices = "", []
+        self.problem = ""
         self.size_line.set("")
+        config = None
         try:
             if table:
                 config, warnings = table_build.table_config_from_form(used)
             else:
                 config, warnings = box_build.config_from_form(used)
-            if views:
-                model = table_model.build_table_model(config) if table else box_model.build_model(config)
-                for view in views:
-                    view.show(model, shadow=0.45 if table else 1.0)
+            self.notices = form_state.gather(warnings)
             self.size_line.set("Assembled:  " + form_state.assembled_size(config))
             finger_unit = used['table_finger_width_unit' if table else 'finger_width_unit']
             layout = form_state.joint_layout(config, warnings, finger_unit)
-            self.notices = form_state.gather(warnings)
             if config.get('BOTTOM_HATCH_ENABLED'):
                 self.notices.append(form_state.Notice(9, "", [self.bottom_hatch_span(config)]))
         except box_build.InputError as e:
@@ -639,10 +660,17 @@ class BoxCreatorApp(tk.Tk):
             hidden = form_state.fields_out_of_play(values)
             own = {k for k in self.fields if k not in hidden and k.startswith('table_') == table}
             bad = form_state.field_named_in(self.problem, own)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            self.problem = f"The {self.creator()} could not be drawn: {e}"
+        # Drawn last and on its own: a picture that fails takes no warning with it.
+        self.old_design = config is None
+        if config is not None and views:
+            try:
+                model = table_model.build_table_model(config) if table else box_model.build_model(config)
+                for view in views:
+                    view.show(model, floor=table)
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                self.problem = f"The {self.creator()} could not be drawn: {e}"
         self.bad_field = bad
         for key, measure in self.fields.items():
             measure.mark(key == bad)
@@ -665,13 +693,15 @@ class BoxCreatorApp(tk.Tk):
         need their point of `pady`: Lato's tails reach past the line Tk gives them on a Mac."""
         for notice in notices:
             row = tk.Frame(parent, bg=GROUND)
-            row.pack(fill=tk.X, pady=(0, 7 if full else 3))
+            row.pack(fill=tk.X, pady=(0, 12 if full else 3))
             if notice.title:
-                tk.Label(row, text=notice.title, font=font(BODY, "bold"), bg=GROUND, fg=WARNING, bd=0, padx=0, pady=1).pack(anchor="w")
+                count = f"  ({len(notice.details)})" if len(notice.details) > 1 and not full else ""
+                tk.Label(row, text=notice.title + count, font=font(BODY, "bold"), bg=GROUND, fg=WARNING, bd=0, padx=0, pady=1,
+                         wraplength=wrap, justify="left").pack(anchor="w")
             if full or not notice.title:
-                for detail in notice.details:
+                for n, detail in enumerate(notice.details):
                     tk.Label(row, text=detail, font=font(), bg=GROUND, fg=TEXT, wraplength=wrap, justify="left",
-                             bd=0, padx=0, pady=1).pack(anchor="w")
+                             bd=0, padx=0, pady=1).pack(anchor="w", pady=(6 if n else 0, 0))
 
     def _show_notices(self):
         """What the maker must know, under the picture. In full where that leaves the
@@ -694,31 +724,37 @@ class BoxCreatorApp(tk.Tk):
             child.destroy()
         box.configure(height=1)
         if self.problem:
-            tk.Label(box, text=self.problem, font=font(BODY, "bold"), bg=GROUND, fg=ERROR, wraplength=wrap,
-                     justify="left", bd=0, padx=0).pack(anchor="w")
-            if self.wood_view is not None and self.wood_view.renderer.model is not None:
-                tk.Label(box, text="The picture shows the last valid design.", font=font(), bg=GROUND, fg=TEXT,
-                         bd=0, padx=0).pack(anchor="w", pady=(2, 8))
-            self._hide_details()
-            return
+            trouble = tk.Frame(box, bg=GROUND)
+            trouble.pack(fill=tk.X, pady=(0, 8))
+            tk.Label(trouble, text=self.problem, font=font(BODY, "bold"), bg=GROUND, fg=ERROR, wraplength=wrap,
+                     justify="left", bd=0, padx=0, pady=1).pack(anchor="w")
+            if self.old_design and self.wood_view is not None and self.wood_view.renderer.model is not None:
+                tk.Label(trouble, text="The picture and notes are of the last valid design." if self.notices else
+                         "The picture shows the last valid design.", font=font(), bg=GROUND, fg=TEXT,
+                         bd=0, padx=0, pady=1).pack(anchor="w")
         rows = tk.Frame(box, bg=GROUND)
         rows.pack(fill=tk.X, pady=(0, 4))
         self._notice_rows(rows, self.notices, True, wrap)
         rows.update_idletasks()
         room = self.center.winfo_height() - 36 - 40 - LEAST_PICTURE_H
+        if self.problem:
+            room -= trouble.winfo_reqheight() + 8
         if rows.winfo_reqheight() <= max(room, 60):
             self._hide_details()
             return
         rows.destroy()
         head = tk.Frame(box, bg=GROUND)
         head.pack(side="right", anchor="n", pady=(0, 8))
-        Button(head, "Show picture" if self.showing_details else "Show details", self._flip_details, height=30).pack()
+        count = sum(len(n.details) for n in self.notices if n.title)
+        button = Button(head, "Show picture" if self.showing_details else f"Show all {count} warnings" if count > 1
+                        else "Show details", self._flip_details, height=30)
+        button.pack()
         rows = tk.Frame(box, bg=GROUND)
-        rows.pack(side="left", fill=tk.X, expand=True, pady=(0, 6))
+        rows.pack(side="left", fill=tk.X, expand=True, pady=(0, 12))
         if self.showing_details:        # the titles are over the picture's place, with their sentences
             self._show_details()
         else:
-            self._notice_rows(rows, self.notices, False, wrap - 140)
+            self._notice_rows(rows, self.notices, False, wrap - button.winfo_reqwidth() - 16)
 
     def _flip_details(self):
         self.showing_details, self.details_page = not self.showing_details, 0

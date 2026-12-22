@@ -32,6 +32,7 @@ flowchart TB
     joel --> start --> window
     window -- "form values" --> build
     cli -- "settings file" --> build
+    cli -- "settings file" --> state
     tests -- "test settings" --> build
     build -- "settings" --> parts
     parts -- "part outlines" --> layout

@@ -3,16 +3,30 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-22 — CODEX REVIEW: ten faults in the one-page window fixed (v1.77)
+
+- Joel asked for the review himself (his tap on "Yes, review the v1.76 window"). Exchange 4f5086b9.
+  Codex's verdict: keep the design, fix the number and warning faults first. All ten held up.
+- Codex's cases, now in `test_codex_review_of_the_one_page_window`: Depth 125.55 mm with Finger Width
+  9.3 mm (window 13 divisions, rails 15); Depth 70.4 mm with 12.8 mm (7 became 5 after a unit click);
+  the nested lid and the Blender scripts warned of only after Generate; 1.2.3 in a hidden Motor X.
+  The faults that need a window (retyped number, saved mistake, table style units, failed picture,
+  Tab to Motor X) were driven by a script in the cloud and have no test in the suite.
+- Sweep of the layout change: 275,000 mm sizes and 4,437 inch sizes; 78 and 4 give another count, all
+  exact halves, such as 27.75 in deep with 0.5 in fingers (55 before, 57 now).
+- v1.76 passed the whole suite on Joel's Mac when it was quiet. The model takes about 33 ms there alone
+  and 47 ms inside the suite, against a limit of 50: a busy Mac can miss it.
+
 ## 2026-12-22 — ONE PAGE: the window redesigned with Codex (v1.76)
 
 - Joel asked for a design consultation with Codex, readable whole in his Team Chat. Exchange
   6076bb34, three of its four messages used. Codex answered the first two and declined the third,
   which asked it to judge pictures of the built window: by Joel's rules it reviews Claude's work only
-  when Joel asks for that himself. So no one but Claude has judged the built window.
+  when Joel asks for that himself. He did later that day: see the entry above.
 - From Codex: options grouped by the face they belong to, in sections of fixed height; bins as a
   choice against the front panel; Shrink Lid Fit moved out of Window, since it sets the back panel's
   rim too; the joint drawing; the assembled size; full precision through a unit switch; the order of
-  the warnings; a floor-contact shadow for tables (not built: tables get a fainter wall shadow).
+  the warnings; a floor-contact shadow for tables (built in v1.77).
 - Claude's side where they differed: one click on the unit in place of a menu; no renaming (Codex
   suggested Panel fit for Shrink Lid Fit, Stretcher height and Back rail height for Apron Height; the
   names are Joel's to change); no Fit button; one warm ground in place of white cards, which Codex
@@ -23,7 +37,7 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
 - Tk 8.6.13 on Joel's Mac: ("Cormorant Garamond", n, "bold") is the Bold; "Cormorant Garamond SemiBold"
   falls back to Regular; Lato has no Semibold there.
 - `make diagrams` was not run (its tool is on the Mac); `architecture.mmd` is updated.
-- Open: a floor-contact shadow for tables; `Generate`'s result still comes in a Mac dialog.
+- Open: `Generate`'s result still comes in a Mac dialog.
 
 ## 2026-12-21 — BUILD WOOD VIEW: CNC SHOE TABLE FILE, LEGIBLE TYPE (v1.74, v1.75)
 

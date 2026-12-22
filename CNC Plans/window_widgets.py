@@ -302,12 +302,13 @@ class Measure(Control):
         rounded(self, 1, 1, w - 1, h - 1, 6, fill="", outline=edge, width=thick, tags="look")
         if self.focused and self.toggle:
             rounded(self, s, 2, w - 2, h - 2, 5, fill="", outline=FOCUS, width=2, tags="look")
-        # What a blank field stands for, over the entry until it is typed in.
+        # What a blank field stands for, until it is typed in. The entry steps aside for
+        # it but stays on screen: Tab passes over a hidden one.
         if self.blank and not typing and not self.variable.get().strip():
-            self.itemconfigure("entry", state="hidden")
+            self.itemconfigure("entry", width=8)
             self.create_text(s - 10, h / 2, anchor="e", text=self.blank, font=font(BODY + 1), fill=MUTED, tags="look")
         else:
-            self.itemconfigure("entry", state="normal")
+            self.itemconfigure("entry", width=s - 16)
 
 
 class PathField(Control):

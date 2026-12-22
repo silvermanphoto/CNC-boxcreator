@@ -64,15 +64,19 @@ def plain(value, digits=3):
 
 
 def assembled_size(cfg):
-    """The finished piece's outside sizes as one line. Moving pieces count as shut and the
-    wall's cleat is not part of the box."""
+    """The finished piece's outside sizes as one line, moving pieces shut. With French
+    cleats the depth on the wall is given too: the box's cleat stands one stock thickness
+    behind the back panel, and the wall's cleat hooks into the same space."""
     if 'TOTAL_WIDTH' in cfg:
         stock, depth = cfg['STOCK_THICKNESS'] / 25.4, cfg['BOX_DEPTH'] / 25.4
         # The rails are as deep as Depth; the front and back panels each stand half the
         # stock proud of them. Bins shut flush with the rails' front edges.
         depth += stock / 2.0 if cfg.get('TILT_BINS') else stock
         w, h = cfg['TOTAL_WIDTH'] / 25.4, cfg['TOTAL_HEIGHT'] / 25.4
-        return f"{plain(w)} in wide  ×  {plain(h)} in high  ×  {plain(depth)} in deep"
+        line = f"{plain(w)} in wide  ×  {plain(h)} in high  ×  {plain(depth)} in deep"
+        if cfg.get('CLEATS_ENABLED'):
+            line += f",  {plain(depth + stock)} in with cleats"
+        return line
     line = f"{plain(cfg['LENGTH_IN'])} in long  ×  {plain(cfg['WIDTH_IN'])} in wide  ×  {plain(cfg['HEIGHT_IN'])} in high"
     if cfg['STYLE'] == PEDESTAL:
         line += f",  feet {plain(pedestal_dims(cfg)['spread'])} in across"
@@ -128,6 +132,8 @@ _KINDS = (
     (4, r"^Window \w+ reduced", "Window made smaller"),
     (4, r"^Window \w+ [\d.]+", "Thin edge around the window"),
     (5, r"^The joint roundover is left out", "Machine roundover left out"),
+    (4, r"^The rear access lid is cut from", "Cut the rear access lid before the window"),
+    (5, r"^The two Blender scripts are left out", "No Blender scripts with bins"),
     (5, r"^An empty bin is nearly balanced", "Bins may fall open"),
 )
 

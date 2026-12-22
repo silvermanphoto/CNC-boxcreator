@@ -15,7 +15,7 @@ pocket floors and rounded finger edges all come from that one rule.
 import math
 
 import numpy as np
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 BACKGROUND = (243, 241, 236)       # the window's warm ground, #f3f1ec (GROUND in window_widgets)
 GROUND = "#%02x%02x%02x" % BACKGROUND
@@ -23,6 +23,7 @@ SHADOW_MAP = 2048                  # the key light's depth picture, in pixels ea
 FIELD_OF_VIEW = 24.0               # degrees, top to bottom
 START_TURN, START_TILT = 24.0, 15.0   # the opening angle: the front nearly facing, left side and top showing
 WALL_LIGHT = (0.160, 0.240, 0.957)    # toward the lamp that throws the shadow on the wall: a short, soft shadow
+FLOOR_SHADE_REACH = 16             # how far the shade around a foot on the floor spreads, in points
 SMOOTHING = 4                      # samples per pixel along every edge
 # The background's color under each strength of wall shadow, 0 to 255, for red, green and blue.
 _SHADED_GROUND = [[int(ground * (1.0 - strength / 255.0 * tint) + 0.5) for strength in range(256)]
@@ -486,7 +487,8 @@ class WoodRenderer:
         self.model = None
         self.count = 0
         self.wall = None
-        self.shadow_strength = 1.0      # of the shadow on the wall behind the piece
+        self.floor = False              # the piece stands on a floor and not before a wall
+        self.footprint = []             # where it touches that floor: triangles, from the center
         self._targets = {}
         self.resize(width, height)
 
@@ -532,8 +534,9 @@ class WoodRenderer:
             self._targets[scale] = t
         return self._targets[scale]
 
-    def set_model(self, model):
-        """Load a box. Its triangles go to the graphics card once; turning it is then cheap."""
+    def set_model(self, model, floor=False):
+        """Load a piece. Its triangles go to the graphics card once; turning it is then
+        cheap. With `floor` it stands on a floor, and is shaded there and not on a wall."""
         data = model.mesh()
         if self.corners_buffer is not None:
             self.corners_buffer.destroy()
@@ -545,6 +548,11 @@ class WoodRenderer:
         self.radius = float(np.linalg.norm(hi - lo)) / 2.0
         self.corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
                                  for z in (lo[2], hi[2])]) - self.center
+        self.floor = floor
+        self.footprint = []
+        if floor:
+            faces = data[:, :3].reshape(-1, 3, 3)
+            self.footprint = faces[(faces[:, :, 2] < lo[2] + 0.01).all(axis=1)] - self.center
         self.model = model
 
     def _distance(self):
@@ -553,7 +561,7 @@ class WoodRenderer:
         half = math.atan(math.tan(math.radians(FIELD_OF_VIEW) / 2.0) * min(1.0, self.width / self.height))
         return self.radius / math.sin(half) * 1.03
 
-    def framing(self, rotation=None, room=0.09):
+    def framing(self, rotation=None, room=0.07):
         """(zoom, shift) for `render` that make the model itself fill the picture at this
         angle, centered, with `room` of the picture's width and height left free on each
         side. The sphere of `_distance` leaves a long or shallow piece small."""
@@ -635,13 +643,32 @@ class WoodRenderer:
         if k > 1:
             drawn = drawn.reduce(k)
         red, green, blue, cover = drawn.split()
-        shade = read(self.wall, w, h, 1, "L").filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
-        if self.shadow_strength != 1.0:
-            shade = shade.point([int(v * self.shadow_strength + 0.5) for v in range(256)])
+        if self.floor:
+            shade = self._floor_shade(rot, proj, dist)
+        else:
+            shade = read(self.wall, w, h, 1, "L").filter(ImageFilter.GaussianBlur(max(w, h) * 0.030))
         ground = Image.merge("RGB", [shade.point(table) for table in _SHADED_GROUND])
         bare = ImageChops.invert(cover)
         ground = ImageChops.multiply(ground, Image.merge("RGB", (bare, bare, bare)))
         return ImageChops.add(Image.merge("RGB", (red, green, blue)), ground)
+
+    def _floor_shade(self, rot, proj, dist):
+        """The soft dark patch around each spot where the piece meets the floor, darkest
+        against the foot and gone FLOOR_SHADE_REACH points away. Seen from below the
+        floor there is none."""
+        shade = Image.new("L", (self.width, self.height), 0)
+        if rot[2, 2] <= 0.02 or not len(self.footprint):
+            return shade
+        seen = self.footprint.reshape(-1, 3) @ rot.T - [0.0, 0.0, dist]
+        clip = np.column_stack([seen, np.ones(len(seen))]) @ proj.T
+        at = np.column_stack([(clip[:, 0] / clip[:, 3] + 1.0) * self.width / 2.0,
+                              (1.0 - clip[:, 1] / clip[:, 3]) * self.height / 2.0]).reshape(-1, 3, 2)
+        pen = ImageDraw.Draw(shade)
+        for a, b, c in at:
+            corners = [tuple(a), tuple(b), tuple(c)]
+            pen.polygon(corners, fill=255)
+            pen.line(corners + corners[:1], fill=255, width=FLOOR_SHADE_REACH // 2, joint="curve")
+        return shade.filter(ImageFilter.GaussianBlur(FLOOR_SHADE_REACH / 3.0))
 
     def release(self):
         """Give back everything held on the graphics card, the device included."""
@@ -706,11 +733,10 @@ class WoodView(tk.Frame):
         self.label.bind("<Double-Button-1>", self._reset)
         self.label.bind("<MouseWheel>", self._wheel)
 
-    def show(self, model, shadow=1.0):
+    def show(self, model, floor=False):
         """Draw this piece, keeping the angle it is turned to and how close it is. A
-        table stands on a floor, so it is given a fainter shadow on the wall behind it."""
-        self.renderer.shadow_strength = shadow
-        self.renderer.set_model(model)
+        table stands on a `floor`; a box has its shadow on the wall behind it."""
+        self.renderer.set_model(model, floor)
         self.fit = self.renderer.framing(self.rotation)
         self._redraw()
 
