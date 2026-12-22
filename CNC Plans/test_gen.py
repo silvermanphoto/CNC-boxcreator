@@ -153,7 +153,7 @@ def run_test():
     test_tilt_bins_off_change_nothing_and_on_build()
     test_tilt_bins_cut_files_mirror_and_have_no_dogbones()
     test_tilt_bins_swing_without_touching()
-    test_tilt_bins_dust_slots_reach_the_floor()
+    test_tilt_bins_dust_slots_in_the_ledge()
     test_tilt_bins_refuse_what_cannot_be_built()
 
     print("ALL ACCEPTANCE TESTS PASSED")
@@ -2511,67 +2511,40 @@ def test_tilt_bins_swing_without_touching():
           f"openings, none of {wood} sampled points of wood lies in two parts, and the stop pin meets its slot's ends")
 
 
-def test_tilt_bins_dust_slots_reach_the_floor():
-    """Dust slots off change nothing. On: four slots with 1 in between them in each ledge,
-    openings under them in the shelf and the bottom, and a sloped board under the shelf.
-    Dirt let fall anywhere in the swing meets no wood but that board and the lower ledge's
-    sloping top edge on its way to the floor, and no two parts share a point."""
-    import random, box_model
+def test_tilt_bins_dust_slots_in_the_ledge():
+    """Dust slots off change nothing. On: four slots with 1 in between them along the edge
+    of each ledge that stands on the ramp, through the ledge wherever the bin is in its
+    swing, and no other part changes."""
+    import box_model
     bins = dict(depth="12", stock_thk="0.5984", stock_unit="in", finger_width="15.2", tilt_ramp_angle="58", tilt_open_angle="52")
     plain = C.build_all(C.config_from_form(console_form(**bins))[0], "TEST", [])
     cfg, warnings = C.config_from_form(console_form(tilt_dust_slots=True, **bins))
     build = C.build_all(cfg, "TEST", warnings)
     assert build.passed and not warnings, (build.report, warnings)
-    changed = {k.split(".v")[0] for k in build.files if build.files[k] != plain.files.get(k)}
-    assert changed == {"BIN_LEDGE_PERIMETER", "BIN_SHELF_DUST_SLOT_WINDOW", "BIN_CHUTE_PERIMETER", "BOTTOM_RAIL_DUST_SLOT_WINDOW",
-                       "MASTER_LAYOUT_COMBINED_vTEST.svg", "TILT_BINS_ASSEMBLY_NOTES"}, changed
-    # The sloped board takes no third sheet: narrow parts stand beside the wide ones.
-    assert 'width="100.0000in"' in build.files[build.master_key][:300]
+    assert set(build.files) == set(plain.files)
+    changed = {k.split(".v")[0] for k in build.files if build.files[k] != plain.files[k]}
+    assert changed == {"BIN_LEDGE_PERIMETER", "MASTER_LAYOUT_COMBINED_vTEST.svg", "TILT_BINS_ASSEMBLY_NOTES"}, changed
     d = TILT.tilt_dims(cfg)
-    dust, T, H, D = d['dust'], d['T'], d['H'], d['D']
-    assert len(dust['xs']) == 4 and dust['h'] == 0.5
-    assert all(abs(b[0] - a[1] - 1.0) < 1e-9 for a, b in zip(dust['xs'], dust['xs'][1:]))
-    assert abs(dust['xs'][-1][1] - dust['xs'][0][0] - (d['bin_w'] - 2 * T)) < 1e-9
-    y_back = D / 2 - T / 2
-    fixed = [p for p in box_model.build_model(cfg).parts if not p.name.startswith("BIN_") or "SHELF" in p.name or "CHUTE" in p.name or "_PIN_" in p.name]
-    x = sum(dust['xs'][0]) / 2
-    rnd = random.Random(8)
-    for angle in (0.0, 13.0, 26.0, 39.0, 52.0):
-        for low in (0.0, angle):
-            moving = [p for p in TILT_MODEL.bin_parts(d, d['bit'] / 2, [low, angle])
-                      if p.name.startswith("BIN_") and not any(w in p.name for w in ("SHELF", "CHUTE", "_PIN_"))]
-            parts = fixed + moving
-            met = lambda u, z: {p.name for p in parts if p.contains(x, y_back - u, z)}
-            for k in range(2):
-                floor = -H / 2 + d['bin_floors'][k]
-                u, v = TILT._turned(TILT._pt(d, -T - 0.02, 0.05), d['P'], low if k == 0 else angle)
-                path = [met(u, floor + v - 0.05 * j) for j in range(int((v + (T if k == 0 else T + 2.5)) / 0.05))]
-                hit = set().union(*path)
-                assert hit == (set() if k == 0 else {"BIN_CHUTE_1"}), (angle, low, k, hit)
-            z = -H / 2 + d['bin_floors'][0] + dust['chute']['back_v']
-            down = set().union(*(met(0.05, z - 0.05 * j) for j in range(int((dust['chute']['back_v'] + T) / 0.05))))
-            assert not down, (angle, low, down)
-            clash = []
-            boxes = [(p, p.bounds()) for p in parts]
-            for _ in range(5000):
-                pt = (rnd.uniform(-20, 20), y_back - rnd.uniform(-0.3, 7.0), rnd.uniform(-H / 2, H / 2))
-                inside = [p.name for p, (a, b) in boxes if all(a[j] <= pt[j] <= b[j] for j in range(3)) and p.contains(*pt)]
-                if len(inside) > 1:
-                    clash.append((pt, inside))
-            assert not clash, (angle, low, clash[:2])
-    # What takes the same wood leaves them out, with the switches to turn off.
-    for on, name in (("motor_enabled", "Motor pocket"), ("hatch_enabled", "Rear access panel")):
-        c, w = C.config_from_form(console_form(tilt_dust_slots=True, **{**bins, on: True}))
-        assert not c['TILT_DUST'] and any("Dust slots left out" in s and name in s for s in w), w
-    # Three bins: dirt from the top one also passes along the back of the lower shelf. One bin: no sloped board.
-    for n, height in (("3", "48"), ("1", "18")):
-        c, w = C.config_from_form(console_form(tilt_dust_slots=True, tilt_bins_count=n, height=height))
-        made = C.build_all(c, "TEST", w)
-        assert c['TILT_DUST'] and made.passed and not any("Dust" in s for s in w), (n, w, made.report)
-        assert ("BIN_CHUTE_PERIMETER.vTEST.svg" in made.files) == (n == "3")
-        box_model.build_model(c)
-    print("  PASS [Bins] dust slots: 4 of 1/2 in in each ledge; at 5 angles the dirt of both bins has a clear way "
-          "to the floor, and no two parts share a point")
+    slots, T = d['dust'], d['T']
+    assert len(slots) == 4
+    assert all(abs(b[0] - a[1] - 1.0) < 1e-9 for a, b in zip(slots, slots[1:]))
+    assert abs(slots[-1][1] - slots[0][0] - (d['bin_w'] - 2 * T)) < 1e-9
+    for angle in (0.0, 26.0, 52.0):
+        parts = [p for p in TILT_MODEL.bin_parts(d, d['bit'] / 2, [angle, angle]) if p.name.startswith("BIN_LEDGE")]
+        assert len(parts) == 2
+        for k, ledge in enumerate(parts):
+            def wood(x, up):
+                u, v = TILT._turned(TILT._pt(d, -T / 2, up), d['P'], angle)
+                return ledge.contains(x, d['D'] / 2 - T / 2 - u, -d['H'] / 2 + d['bin_floors'][k] + v)
+            for x0, x1 in slots:
+                assert not any(wood(x, up) for x in (x0 + 0.2, (x0 + x1) / 2, x1 - 0.2) for up in (0.02, 0.25, 0.48)), (angle, k)
+                assert wood((x0 + x1) / 2, 0.52), (angle, k)
+            assert all(wood((a[1] + b[0]) / 2, 0.25) for a, b in zip(slots, slots[1:])), (angle, k)
+    box_model.build_model(cfg)
+    # A box too narrow for four slots leaves them out and says so.
+    c, w = C.config_from_form(console_form(tilt_dust_slots=True, width="8"))
+    assert not c['TILT_DUST'] and any("Dust slots left out" in s for s in w), w
+    print("  PASS [Bins] dust slots: 4 of 1/2 in in each ledge, open at 3 angles of the swing; no other part changes")
 
 
 def test_tilt_bins_refuse_what_cannot_be_built():

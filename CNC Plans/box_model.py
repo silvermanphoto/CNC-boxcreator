@@ -945,8 +945,6 @@ def _build(cfg):
             cuts.append((rect_ring(sx - m, sy - m, sw, sh, hole=True), half, T, True))
             for cx, cy, r in _circles(hatch):
                 cuts.append((circle_ring(cx - m, cy - m, r), 0.0, half, False))
-        if tilt is not None and name == "BOTTOM_RAIL":
-            cuts += tilt_model.bottom_cuts(tilt)
         if horizontal:
             # With no glue gap the two rails' rounded corners never meet, so this rail's
             # corners run the stock's full thickness and the box's inside corner is whole.

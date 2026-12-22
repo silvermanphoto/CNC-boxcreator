@@ -20,9 +20,8 @@ measurements with their conditions, Joel's decisions and reasons, what was tried
   level with it at 56) and "52 degrees, plus soft-close". Damper candidate, not bought: ACE MC150MH, one per
   bin upright under the ramp; its length and speed limit are not confirmed. Weight on an open front that tips
   the console: about 45 lb empty, 50 lb with 16 lb a bin. It needs a wall anchor.
-- Dust slots (v1.82), his console: ledge slots 8.60 in long (his formula gave 8.95 from the case's width);
-  shelf and bottom openings 2.15 in front to back, 2.48 to 4.64 in from the back panel; sloped board 37.2 x
-  7.97 in before bevels. It nests on 2 sheets of 48 x 96 in with the tighter packing, 3 without.
+- Dust slots (v1.83), his console: four slots 8.60 x 0.5 in in each ledge (his formula gave 8.95 from the
+  case's width). v1.82 carried the dirt on to the floor and needed feet; he turned the feet down.
 
 ## 2026-12-22 — CODEX REVIEW: ten faults in the one-page window fixed (v1.77)
 
