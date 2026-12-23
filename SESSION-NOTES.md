@@ -3,6 +3,19 @@
 Newest entry first. Each entry holds what a later session cannot rebuild from the code or git:
 measurements with their conditions, Joel's decisions and reasons, what was tried and failed, what is open.
 
+## 2026-12-23 — FOUR REVIEW FINDINGS SETTLED (v1.86)
+
+- Joel, on the summary of CNC-40, 26, 39 and 44: "1-3 yes and you choose but RESOLVE the blender decision".
+- Which Blender script he uses, read from his files: `OUTSIDE_TOP_RAIL` and `OUTSIDE_FRONT_BEZEL`, the names
+  OPEN_ME_IN_TRIVISION gives its parts, are in the TriVision files v19, v20 (Feb to June 2026) and v21 (July);
+  `Box_Top_Rail`, the other's name, is in none of the five files looked at (v15, v16, v19 to v21).
+- Both run in Blender 5.3.1 (bpy, no window) on a 24 x 18 x 6 in box: OPEN_ME_IN_BLENDER stopped at the first
+  cleat (`create_french_cleat` is not defined) and set the scene to Cycles, inches and exposure 4;
+  OPEN_ME_IN_TRIVISION ran, but drew cleats on a box without them, 2 in too high and one behind the other
+  instead of hooked, and never drew an access panel. All of that is fixed in the one that is left.
+- Compared with v1.85 on four boxes, only the motor's files, the bottom lid's and the script differ; with a
+  number typed in Motor X no cut file differs.
+
 ## 2026-12-22 — PLAY (v1.85)
 
 - Joel: "can movable part models (like hinged lids and tilt-out bin furniture have a Play button under the

@@ -54,7 +54,7 @@ BOTTOM_HATCH_HOLE_INSET_IN = 0.25       # from the lip's outer edge to the hole'
 NEMA17_BODY_MM = 42.5                   # square body, with clearance
 NEMA17_CORNER_R_MM = 4.0
 NEMA17_MOUNT_SPACING_MM = 31.0          # hole pattern, square
-NEMA17_MOUNT_HOLE_DIA_MM = 3.5          # M3 clearance, through
+NEMA17_MOUNT_HOLE_DIA_MM = 3.4          # M3 screw clearance, through; the rail's and the lid's (CNC-39)
 NEMA17_WIRE_CHANNEL_IN = 0.5            # 0.5" x 0.5" wiring channel off the body's top edge
 # CNC-12: the bottom rail's motor pocket takes the same body size (it was 42.0 mm, with no
 # clearance). Its center hole must clear the motor's front boss: the 17HM19-2004S datasheet
@@ -891,8 +891,7 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
         offset = pattern_in / 2.0
         hole_locs = [(-offset, -offset), (offset, -offset), (-offset, offset), (offset, offset)]
         for dx, dy in hole_locs:
-            # Motor screw holes, 3.4 mm. (The bottom lid's are 3.5 mm: review finding CNC-39.)
-            mount_r = convert_to_inches(1.7) 
+            mount_r = convert_to_inches(NEMA17_MOUNT_HOLE_DIA_MM / 2.0)
             holes_elements.append(create_circle(ax + motor_x_in + dx, ay + motor_y_in + dy, mount_r, COLOR_HOLES))
             
         holes_elements.append(create_svg_footer())

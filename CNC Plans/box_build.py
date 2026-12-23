@@ -25,12 +25,12 @@ from sheet_layout import _part, generate_master_carbide_layout, verify_dimension
 import tilt_parts
 
 # The app's name, shown in the window's title and heading and written into the generated
-# Blender scripts.
+# Blender script.
 APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.85"
+APP_VERSION = "1.86"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -48,7 +48,7 @@ FORM_DEFAULTS = {
     'window_h': "", 'window_h_unit': "in",
     'cleats_enabled': True,
     'motor_enabled': True,
-    'motor_x_val': "",                            # millimeters; blank = automatic
+    'motor_x_val': "",                            # millimeters; blank = the middle
     'hatch_enabled': True,
     'hatch_width_pct': "50.0",
     'hatch_height_pct': "33.0",
@@ -213,7 +213,7 @@ def config_from_form(values):
     front_rim_in = rim_width_in + lid_gap_in
     cfg['FRONT_RIM_WIDTH_IN'] = front_rim_in
     cfg['BACK_RIM_WIDTH_IN'] = rim_width_in
-    # The Blender scripts still read the older form, stock minus rim.
+    # The Blender script still reads the older form, stock minus rim.
     cfg['FRONT_RABBET_WIDTH'] = stock_thk_in - front_rim_in
     cfg['BACK_RABBET_WIDTH'] = stock_thk_in - rim_width_in
     cfg['FRONT_RABBET_DEPTH'] = stock_thk_in / 2.0
@@ -380,16 +380,14 @@ def config_from_form(values):
         cfg['WINDOW_WIDTH_IN'] = 0.0
         cfg['WINDOW_HEIGHT_IN'] = 0.0
 
-    # Frame width beside the window, in meters, for the Blender scripts.
+    # Frame width beside the window, in meters, for the Blender script.
     cfg['FRONT_RIM_WIDTH_M'] = (total_w_in - cfg.get('WINDOW_WIDTH_IN', 0)) / 2 * 0.0254
 
     # Motor pocket position along the bottom rail, in millimeters from the rail's outer
-    # end. Blank falls back to 0.4155 of the inside width: an unsourced legacy fraction,
-    # kept so existing output does not move (review finding CNC-40). A value that is not
-    # a number stops the run (CNC-38).
-    inside_width_mm = cfg['TOTAL_WIDTH'] - (2 * cfg['STOCK_THICKNESS'])
+    # end. Blank is the middle of the rail (CNC-40: it was 0.4155 of the inside width, 3.9 in
+    # off the middle of a 40 in box). A value that is not a number stops the run (CNC-38).
     user_x = str(values['motor_x_val']).strip()
-    cfg['MOTOR_POCKET_X'] = _number(values, 'motor_x_val') if user_x else 0.4155 * inside_width_mm
+    cfg['MOTOR_POCKET_X'] = _number(values, 'motor_x_val') if user_x else cfg['TOTAL_WIDTH'] / 2.0
 
     # A feature that does not fit is left out of this run and the dialog says why.
     for problem in validate_motor_pocket(cfg):
@@ -523,9 +521,7 @@ def build_all(config, version, warnings=()):
 
     files[f"VISUALIZATION_COMBINED_RAILS.v{version}.svg"] = generate_combined_visualization(version, rail_paths)
     if not tilt:
-        # The Blender scripts draw the box with its front panel, so they are left out with bins.
-        files[f"OPEN_ME_IN_BLENDER.v{version}.py"] = blender_generator.generate_blender_script(
-            version, CONFIG, rail_paths, geom_front, geom_back)
+        # The Blender script draws the box with its front panel, so it is left out with bins.
         files[f"OPEN_ME_IN_TRIVISION_v{version}.py"] = blender_generator.generate_trivision_script(
             version, CONFIG, rail_paths, geom_front, geom_back)
 
@@ -584,7 +580,7 @@ def write_output(out_dir, build, config):
         with open(full_path, 'w', encoding='utf-8') as fh:
             fh.write(content)
         # A green Finder label on the two files to open first.
-        if "OPEN_ME_IN_BLENDER" in fname or "MASTER_LAYOUT_COMBINED" in fname or "TILT_BINS_ASSEMBLY_NOTES" in fname:
+        if "OPEN_ME_IN_TRIVISION" in fname or "MASTER_LAYOUT_COMBINED" in fname or "TILT_BINS_ASSEMBLY_NOTES" in fname:
             set_mac_label(str(full_path.absolute()), 6)
     with open(out_dir / "config.json", "w", encoding='utf-8') as fh:
         json.dump(config, fh, indent=4)
