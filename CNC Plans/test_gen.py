@@ -2037,7 +2037,8 @@ import table_parts as TP
 
 
 def table_form(**changes):
-    return dict(TB.TABLE_FORM_DEFAULTS, **changes)
+    """The four-leg table at its starting sizes (the form starts on the A-frame)."""
+    return {**TB.TABLE_FORM_DEFAULTS, 'table_style': "four_leg", **TB.STYLE_STARTS["four_leg"], **changes}
 
 
 def table_error(values):

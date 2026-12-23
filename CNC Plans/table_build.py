@@ -24,9 +24,9 @@ from table_parts import (ROUNDOVER_RADIUS, generate_table_parts, table_dims, bra
 # The table form's fields: name -> starting value, as box_build.FORM_DEFAULTS. Every
 # name starts with table_, so the box's and the table's fields share one settings file.
 TABLE_FORM_DEFAULTS = {
-    'table_style': FOUR_LEG,                                # one of table_parts.STYLES
-    'table_length': "42.0", 'table_length_unit': "in",
-    'table_width': "24.0", 'table_width_unit': "in",
+    'table_style': A_FRAME,                                 # one of table_parts.STYLES
+    'table_length': "46.0", 'table_length_unit': "in",
+    'table_width': "28.0", 'table_width_unit': "in",
     'table_height': "30.0", 'table_height_unit': "in",
     'table_stock': "18.0", 'table_stock_unit': "mm",        # 3/4 in Baltic birch measures about 18 mm
     'table_tool': "0.25",                                   # router bit, always inches
@@ -47,24 +47,24 @@ TABLE_FIELD_LABELS = {
 
 # The fields each style reads, for the window to show; the rest are hidden.
 STYLE_FIELDS = {
-    FOUR_LEG: ('table_length', 'table_width', 'table_height', 'table_overhang', 'table_corner_r',
-               'table_apron_h', 'table_braces'),
     A_FRAME: ('table_length', 'table_width', 'table_height', 'table_overhang', 'table_corner_r',
               'table_apron_h'),
     WATERFALL: ('table_length', 'table_width', 'table_height', 'table_apron_h', 'table_finger_width'),
     PEDESTAL: ('table_length', 'table_width', 'table_height', 'table_corner_r'),
+    FOUR_LEG: ('table_length', 'table_width', 'table_height', 'table_overhang', 'table_corner_r',
+               'table_apron_h', 'table_braces'),
 }
 
 # Each style's starting sizes; every part of each fits a 48 in sheet on a 4 x 4 ft machine. Choosing a style in the window moves the size fields to
 # these only while they still hold the starting sizes of the style left behind.
 STYLE_STARTS = {
-    FOUR_LEG: {'table_length': "42.0", 'table_width': "24.0", 'table_height': "30.0", 'table_overhang': "1.5",
-               'table_corner_r': "0.5", 'table_apron_h': "4.0"},
     A_FRAME: {'table_length': "46.0", 'table_width': "28.0", 'table_height': "30.0", 'table_overhang': "1.5",
               'table_corner_r': "0.5", 'table_apron_h': "4.0"},
     WATERFALL: {'table_length': "44.0", 'table_width': "14.0", 'table_height': "18.0", 'table_apron_h': "3.0",
                 'table_finger_width': "1.0"},
     PEDESTAL: {'table_length': "10.0", 'table_width': "10.0", 'table_height': "24.0", 'table_corner_r': "5.0"},
+    FOUR_LEG: {'table_length': "42.0", 'table_width': "24.0", 'table_height': "30.0", 'table_overhang': "1.5",
+               'table_corner_r': "0.5", 'table_apron_h': "4.0"},
 }
 
 
@@ -108,7 +108,7 @@ def _config_from_form(values):
     """Turn the table form's values into (settings, warnings). A table that cannot be
     built raises InputError naming the field; a corner brace that does not fit is left
     out with a warning."""
-    style = values.get('table_style', FOUR_LEG)
+    style = values.get('table_style', A_FRAME)
     if style not in STYLES:
         raise InputError(f"Style is '{style}'. Choose one of: {', '.join(STYLE_NAMES.values())}.")
     for name in ('table_length', 'table_width', 'table_height', 'table_stock', 'table_tool', 'table_apron_h'):

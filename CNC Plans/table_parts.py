@@ -45,11 +45,13 @@ from utils import MARGIN_INCHES
 # other two from the picker of eight styles the same day.
 # The small sofa-side table (a top of 6 to 12 in for a drink, a phone or a remote) was
 # asked for the same day; Joel kept the cross-lap pedestal and rejected a C-table.
+# On 2026-12-23 Joel set the order: A-frame trestles first and the starting style,
+# four legs with aprons last.
 FOUR_LEG, A_FRAME, WATERFALL = "four_leg", "a_frame", "waterfall"
 PEDESTAL = "pedestal"
-STYLES = (FOUR_LEG, A_FRAME, WATERFALL, PEDESTAL)
+STYLES = (A_FRAME, WATERFALL, PEDESTAL, FOUR_LEG)
 STYLE_NAMES = {FOUR_LEG: "Four legs with aprons", A_FRAME: "A-frame trestles", WATERFALL: "Waterfall bench",
-               PEDESTAL: "Cross-lap pedestal (small)"}
+               PEDESTAL: "Cross-lap pedestal"}
 
 LEG_LAYERS = 3                  # stock thicknesses in a leg, each way
 TENON_SHOULDER_IN = 0.5         # wood left under each mortise, above the apron's lower edge
