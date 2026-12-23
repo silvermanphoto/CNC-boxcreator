@@ -16,7 +16,7 @@ Table Creator, chosen by the Box / Table switch at the top of the window:
   table_build.py    table form values -> settings, every output file, the output folder
   table_parts.py    the table's parts: top, laminated leg layers, aprons, corner braces
   table_model.py    the table as 3D parts, for the Wood view
-blender_generator.py writes the 3D preview scripts; utils.py holds shared constants;
+blender_generator.py writes the Blender script; utils.py holds shared constants;
 wood_view.py draws the Wood view for the window.
 
 Everything in the engine is re-exported below, so a script or test that does
@@ -34,8 +34,8 @@ from box_model import build_model, ply_count, triangulate, round_inside_corners 
 
 
 def _get_blender_generator():
-    from blender_generator import generate_blender_script, generate_trivision_script
-    return generate_blender_script, generate_trivision_script
+    from blender_generator import generate_trivision_script
+    return generate_trivision_script
 
 
 def ensure_dependencies():

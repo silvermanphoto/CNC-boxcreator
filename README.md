@@ -25,8 +25,9 @@ Each run writes a versioned output folder (`Box SVGs vNNN/`) containing:
   no text.
 - **`config.json`** — the exact parameters that produced the run, so any output
   set can be regenerated or audited later.
-- **A Blender mockup script** (`OPEN_ME_IN_BLENDER.*.py`) that assembles the cut
-  parts into a 3D preview of the finished box.
+- **A Blender script** (`OPEN_ME_IN_TRIVISION_*.py`) that adds the assembled box to
+  the Blender scene that is open, in a collection of its own, and leaves the scene's
+  lights and units alone.
 
 ## Running it
 
@@ -198,7 +199,7 @@ CNC Plans/                   the live generator, its output sets, and
   box_parts.py               the geometry of every part
   sheet_layout.py            nesting on 48-inch sheets, the master layout
                              and the layout check
-  blender_generator.py       writes the Blender and TriVision scripts
+  blender_generator.py       writes the Blender script
   box_model.py               the assembled box in 3D, for the Wood view
   utils.py                   shared measurements and helpers
   generate_headless.py       the command-line run

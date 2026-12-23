@@ -67,6 +67,9 @@ Blender viewport `clip_start` is now 0.001m per SPEC-008 (was 0.01m). SPEC-009 s
 exposure 2.5, but `blender_generator.py` sets 4.0; this is flagged in-code and left for a
 deliberate decision (update the spec or set the code to 2.5) rather than changed silently.
 
+Closed 2026-12-23 (v1.86, CNC-44): the script that set the exposure is gone; the one that is left
+adds the box to the open scene and leaves its exposure alone.
+
 ### SPEC-005: Material Appearance - Baltic Birch
 
 - **Date**: 2026-01-24

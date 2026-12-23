@@ -57,5 +57,10 @@ CNC Plans/cnc_generator_settings.json
 # Vectric's Box Creator gadget, kept on disk for reference only.
 PROJECT CLOSET/Box_Creator copied from Vetric app/
 
+# === Output sets (CNC-26) ===
+# What Generate writes; the sets kept in MASTER CNC FILE/ and TestOutputV11/ stay tracked.
+CNC Plans/Box SVGs v*/
+CNC Plans/Table SVGs v*/
+
 # Blender sketches of pieces not yet built into the app
 Sketches/

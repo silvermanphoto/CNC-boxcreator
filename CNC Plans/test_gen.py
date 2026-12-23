@@ -100,6 +100,8 @@ def run_test():
     test_cnc13_nesting_clearance()
     test_cnc14_cleat_holes_symmetric()
     test_cnc19_preview_hatch_matches_cut()
+    test_cnc39_cnc40_motor_holes_and_center()
+    test_cnc44_one_blender_script()
     test_cnc28_sheet_margins()
     test_cnc31_layout_check_measures_rectangles()
     test_cnc34_page_spans_every_sheet()
@@ -274,7 +276,7 @@ def test_cnc02_bottom_hatch():
     assert abs(lw - (sw - fit)) < 2e-4 and abs(lh - (sh - fit)) < 2e-4 and abs((px - lx) - 0.6) < 2e-4
     lid_c = circles(lid)
     lid_holes = [c for c in lid_c if abs(c[2] - 0.1) < 2e-4]
-    mount = [c for c in lid_c if abs(c[2] - 1.75 / 25.4) < 2e-4]
+    mount = [c for c in lid_c if abs(c[2] - 1.7 / 25.4) < 2e-4]
     assert len(lid_holes) == 4 and len(mount) == 4, lid_c
     dx, dy = sx + fit / 2 - lx, sy + fit / 2 - ly      # lid centered in the shelf
     for (hx, hy, _), (qx, qy, _) in zip(holes, lid_holes):
@@ -990,16 +992,15 @@ def test_cnc42_finder_label_takes_the_path_as_an_argument():
     print("  PASS [CNC-42] the Finder label script receives the path as an argument")
 
 
-def blender_scripts(cfg):
-    """The Blender and TriVision preview scripts for cfg, generated in memory."""
+def blender_script(cfg):
+    """The Blender script for cfg, generated in memory."""
     C.CONFIG.clear(); C.CONFIG.update(cfg)
     rails = {k: C.generate_rail_parts(n, hz, m, "T")[1] for k, n, hz, m in (
         ("TOP", "TOP_RAIL", True, False), ("BOTTOM", "BOTTOM_RAIL", True, True),
         ("LEFT", "LEFT_RAIL", False, False), ("RIGHT", "RIGHT_RAIL", False, False))}
     _, gf = C.generate_front_bezel_parts("T")
     _, gb = C.generate_back_panel_parts("T")
-    gen_blender, gen_trivision = C._get_blender_generator()
-    return gen_blender("T", C.CONFIG, rails, gf, gb), gen_trivision("T", C.CONFIG, rails, gf, gb)
+    return C._get_blender_generator()("T", C.CONFIG, rails, gf, gb)
 
 
 def test_cnc14_cleat_holes_symmetric():
@@ -1017,8 +1018,8 @@ def test_cnc14_cleat_holes_symmetric():
     cleat_x = sorted(x - 2.0 for x, _, _ in circles(fc["CLEAT_BOX_HOLES_THROUGH.vT.svg"]))
     panel_from_back = sorted(W - (x - 2.0) - start for x, _ in gb["holes"])   # panel seen from its other face
     assert len(cleat_x) == 4 and all(abs(a - b) < 2e-4 for a, b in zip(panel_from_back, cleat_x)), (panel_from_back, cleat_x)
-    _, trivision = blender_scripts(cfg)
-    assert "hole_pcts = [0.05, 0.3333333333333333, 0.6666666666666666, 0.95]" in trivision
+    script = blender_script(cfg)
+    assert "hole_pcts = [0.05, 0.3333333333333333, 0.6666666666666666, 0.95]" in script
     print("  PASS [CNC-14] cleat and back-panel holes symmetric (5 %, 1/3, 2/3, 95 %) and meet when mirrored")
 
 
@@ -1032,8 +1033,8 @@ def test_cnc19_preview_hatch_matches_cut():
                 "HATCH_WIDTH_PCT": 50.0, "HATCH_HEIGHT_PCT": 33.0, "HATCH_RAISE_IN": 3.0,
                 "BOTTOM_HATCH_ENABLED": True, "BOTTOM_HATCH_WIDTH": 3.0 * 25.4,
                 "BOTTOM_HATCH_HEIGHT": C.BOTTOM_HATCH_HEIGHT_IN * 25.4, "BOTTOM_HATCH_X_PCT": 50.0})
-    main, _ = blender_scripts(cfg)
-    compile(main, "OPEN_ME_IN_BLENDER", "exec")
+    main = blender_script(cfg)
+    compile(main, "OPEN_ME_IN_TRIVISION", "exec")
     val = lambda k: float(re.search(r"'" + k + r"': ([-\d.e]+)", main).group(1))
     fb, _ = C.generate_back_panel_parts("T")
     (ox, oy, ow, oh), _shelf = rects(fb["BACK_PANEL_HATCH_CUT.vT.svg"])
@@ -1042,14 +1043,56 @@ def test_cnc19_preview_hatch_matches_cut():
     assert abs(val("REAR_HATCH_OPEN_W_M") - ow * 0.0254) < 5e-6 and abs(val("REAR_HATCH_OPEN_H_M") - oh * 0.0254) < 5e-6
     assert abs(val("REAR_HATCH_OPEN_BOTTOM_M") - (2.0 + 14.0 - (oy + oh)) * 0.0254) < 5e-6
     assert "glue_gap = 0.0005" not in main
-    # The preview called create_hatch_lid without defining it, so it stopped at the first
-    # access panel; and the bottom rail's outline came back as the motor pocket's.
-    assert main.index("def create_hatch_lid") < main.index("def create_shadowbox_assembly")
+    # The bottom rail's outline came back as the motor pocket's.
     _, with_hatch = C.generate_rail_parts("BOTTOM_RAIL", True, True, "T")
     C.CONFIG["BOTTOM_HATCH_ENABLED"] = False
     _, without = C.generate_rail_parts("BOTTOM_RAIL", True, True, "T")
     assert with_hatch == without, "the bottom rail's outline changed when the access panel was switched on"
-    print("  PASS [CNC-19] preview uses the entered glue gap, the 0.64/0.6 in lips and the cut rear opening")
+    print("  PASS [CNC-19] the Blender script uses the entered glue gap, the 0.64/0.6 in lips and the cut rear opening")
+
+
+def test_cnc44_one_blender_script():
+    # CNC-44: one Blender script, the one that adds the box to the open scene. Every name it
+    # calls is defined in it (the script taken out stopped at the first cleat, undefined),
+    # and it is told which of the cleats and access panels this box has.
+    import ast, builtins
+    form = dict(C.FORM_DEFAULTS, width="24", height="18", depth="6", window_w="20", window_h="14")
+    for cleats, rear, bottom in ((True, True, False), (False, False, True), (False, False, False)):
+        cfg, warnings = C.config_from_form(dict(form, cleats_enabled=cleats, hatch_enabled=rear, hatch_width_pct="50",
+                                                hatch_height_pct="33", hatch_raise="0.5", motor_enabled=False,
+                                                bottom_hatch_enabled=bottom, bottom_hatch_w="6"))
+        files = C.build_all(cfg, "T", warnings).files
+        assert [n for n in files if n.endswith(".py")] == ["OPEN_ME_IN_TRIVISION_vT.py"], sorted(files)
+        tree = ast.parse(files["OPEN_ME_IN_TRIVISION_vT.py"])
+        defined = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        imported = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        called = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        assert called <= defined | imported | set(dir(builtins)), called - defined
+        for key, on in (("CLEATS_ENABLED", cleats), ("HATCH_ENABLED", rear), ("BOTTOM_HATCH_ENABLED", bottom)):
+            assert f"'{key}': {on}," in files["OPEN_ME_IN_TRIVISION_vT.py"], (key, on)
+    print("  PASS [CNC-44] one Blender script; it draws the cleats and access panels the box has, and no others")
+
+
+def test_cnc39_cnc40_motor_holes_and_center():
+    # CNC-40: with Motor X blank the motor sits in the middle of the box; a number typed is
+    # kept. CNC-39: its four screw holes are 3.4 mm in the rail and in the bottom lid.
+    for width, glue in (("40", "0.5"), ("24", "0"), ("14", "0.2")):
+        form = dict(C.FORM_DEFAULTS, width=width, height="18", depth="6", glue_gap=glue, glue_gap_unit="mm", window_enabled=False,
+                    cleats_enabled=False, hatch_enabled=False, motor_enabled=True)
+        for typed in ("", "100"):
+            cfg, warnings = C.config_from_form(dict(form, motor_x_val=typed))
+            files = C.build_all(cfg, "T", warnings).files
+            (px, _, pw, _), = rects(files["BOTTOM_RAIL_POCKETS.vT.svg"])
+            ends = [float(x) for x in re.findall(r"[ML] ([-\d.]+) [-\d.]+", files["BOTTOM_RAIL_PERIMETER.vT.svg"])]
+            low, high = min(ends), max(ends)
+            want = (low + high) / 2 if not typed else low + 100 / 25.4
+            assert abs(px + pw / 2 - want) < 2e-3 + float(glue) / 25.4 * bool(typed), (width, typed, px + pw / 2, want)
+            radii = sorted(r for _, _, r in circles(files["BOTTOM_RAIL_HOLES.vT.svg"]))[:4]
+            assert all(abs(2 * r * 25.4 - 3.4) < 6e-3 for r in radii), radii
+    cfg, warnings = C.config_from_form(dict(form, width="24", motor_enabled=False, bottom_hatch_enabled=True, bottom_hatch_w="6"))
+    lid = C.build_all(cfg, "T", warnings).files["BOTTOM_RAIL_HATCH_LID.vT.svg"]
+    assert sum(abs(2 * r * 25.4 - 3.4) < 6e-3 for _, _, r in circles(lid)) == 4, circles(lid)
+    print("  PASS [CNC-39, CNC-40] motor in the middle when Motor X is blank; 3.4 mm screw holes in the rail and the lid")
 
 
 # ==============================================================================
@@ -2413,7 +2456,7 @@ def console_form(**changes):
 
 def test_tilt_bins_off_change_nothing_and_on_build():
     """Switched off (the starting value), the bins' fields change no file. Switched on,
-    the front panel and the Blender scripts are left out, the bins' parts and the case
+    the front panel and the Blender script are left out, the bins' parts and the case
     sides' pin holes and shelf mortises are in the files and the master layout under
     their toolpath names, and the layout check passes."""
     assert C.FORM_DEFAULTS['tilt_bins_enabled'] is False

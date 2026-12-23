@@ -1,5 +1,5 @@
 """
-Constants and helpers shared by the JLS CNC Box Creator's engine and its Blender scripts.
+Constants and helpers shared by the JLS CNC Box Creator's engine and its Blender script.
 """
 
 MARGIN_INCHES = 2.0    # 2" margin on all sides
