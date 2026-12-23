@@ -391,7 +391,7 @@ class BoxCreatorApp(tk.Tk):
 
     def _table_right(self, col):
         self._heading(col, "Style")
-        for key in table_build.STYLE_FIELDS:
+        for key in table_build.STYLES:
             row = tk.Frame(col, bg=GROUND)
             row.pack(fill=tk.X, pady=(0, 4))
             StyleRow(row, RIGHT_W - 30, self.vars['table_style'], key, table_build.STYLE_NAMES[key],
@@ -410,7 +410,7 @@ class BoxCreatorApp(tk.Tk):
     def _show_table_rows(self):
         """Show the fields the chosen style reads, in the form's order."""
         style = self.vars['table_style'].get()
-        wanted = table_build.STYLE_FIELDS.get(style, table_build.STYLE_FIELDS["four_leg"])
+        wanted = table_build.STYLE_FIELDS.get(style, table_build.STYLE_FIELDS["a_frame"])
         for row in self.table_rows.values():
             row.pack_forget()
         for key, row in self.table_rows.items():
