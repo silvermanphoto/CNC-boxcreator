@@ -678,6 +678,15 @@ def validate_motor_pocket(cfg):
     if pocket > clear + 1e-9:
         return [f'the {pocket:.3f}" motor pocket is wider than the {clear:.3f}" of bottom rail '
                 f'left clear between the front and back panels.']
+    # CNC-101: it must also lie along the rail body, between the corner fingers. Same origin
+    # as generate_rail_parts: Motor X is millimeters from the box's outer left face, one stock
+    # thickness left of the rail body.
+    rail_w = convert_to_inches(cfg['TOTAL_WIDTH']) - 2 * stock
+    m_c = convert_to_inches(cfg.get('MOTOR_POCKET_X', 0)) - stock
+    if m_c - pocket / 2.0 < -1e-9 or m_c + pocket / 2.0 > rail_w + 1e-9:
+        return [f'it would span {m_c - pocket / 2.0:.3f}" to {m_c + pocket / 2.0:.3f}" along a bottom rail '
+                f'that is {rail_w:.3f}" long inside the box. Motor X is millimeters from the box\'s '
+                f'outer left face.']
     return []
 
 def validate_bottom_hatch(cfg):
@@ -770,7 +779,8 @@ def validate_rear_hatch(cfg):
     """CNC-10: problems that make the rear access panel unbuildable, as plain sentences for
     the dialog; empty when it fits or is switched off. Its shelf must keep
     REAR_HATCH_EDGE_CLEAR_IN of solid wood inside the back panel's edge rebate on every
-    side, and must not cross the row of cleat screw holes a third of the way down."""
+    side, and must stay clear of the hanging cleat, centered on a screw row a third of the
+    way down (CNC-103)."""
     if not cfg.get('HATCH_ENABLED', False):
         return []
     L = rear_hatch_layout_in(cfg)
@@ -804,10 +814,13 @@ def validate_rear_hatch(cfg):
         problems.append(near(top, 'top') + f'. Lower Raise Panel by {need - top:.3f}" or reduce Height %.')
     if cfg.get('CLEATS_ENABLED', True):
         row = height_in * 2.0 / 3.0            # the cleat screw holes, from the bottom edge
-        reach = BACK_PANEL_CLEAT_HOLE_R_IN + REAR_HATCH_EDGE_CLEAR_IN
+        # CNC-103: the box cleat is CLEAT_HEIGHT_IN high and centered on its screw row, so it
+        # covers half its height either side of the row; the lid must clear the whole body.
+        reach = CLEAT_HEIGHT_IN / 2.0 + REAR_HATCH_EDGE_CLEAR_IN
         if L['shelf_bottom'] - reach < row < L['shelf_bottom'] + L['shelf_h'] + reach:
-            problems.append(f'it crosses the row of cleat screw holes {height_in / 3.0:.3f}" below the top '
-                            f'of the back panel, where the hanging cleat is screwed on.')
+            problems.append(f'it would sit under the hanging cleat, which is screwed on {height_in / 3.0:.3f}" '
+                            f'below the top of the back panel and covers {CLEAT_HEIGHT_IN / 2.0:g}" above and '
+                            f'below that line; keep the lid {REAR_HATCH_EDGE_CLEAR_IN}" clear of it.')
     return problems
 
 def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):

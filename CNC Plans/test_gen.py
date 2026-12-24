@@ -116,7 +116,9 @@ def run_test():
     test_cnc41_short_box_leaves_cleats_out()
     test_cnc32_bottom_panel_errors_surface()
     test_cnc35_failed_run_leaves_no_folder()
+    test_cnc101_motor_x_stays_on_the_rail()
     test_cnc102_glue_gap_is_kept_under_half_a_finger()
+    test_cnc103_rear_panel_clears_the_cleat_body()
     test_cnc106_shallow_box_is_named_a_butt_joint()
     test_cnc106_router_bit_is_checked_against_the_joint()
     test_cnc106_finger_width_has_a_floor()
@@ -357,8 +359,9 @@ def test_cnc06_bottom_rail_checks():
     assert any("overlaps the motor pocket" in m for m in C.validate_bottom_hatch(on_hatch))
     clear_of_hatch = dict(deep, MOTOR_POCKET_ENABLED=True, MOTOR_POCKET_X=(0.9 * rail_w + stock_in) * 25.4)
     assert C.validate_bottom_hatch(clear_of_hatch) == []
-    assert C.validate_motor_pocket(dict(saved, MOTOR_POCKET_ENABLED=True)) == []          # 42 mm in 1.902"
-    assert C.validate_motor_pocket(dict(saved, MOTOR_POCKET_ENABLED=True, BOX_DEPTH=2.0 * 25.4))
+    centered = dict(saved, MOTOR_POCKET_ENABLED=True, MOTOR_POCKET_X=7.0 * 25.4)   # the form's blank Motor X
+    assert C.validate_motor_pocket(centered) == []          # 42 mm in 1.902"
+    assert C.validate_motor_pocket(dict(centered, BOX_DEPTH=2.0 * 25.4))
     print("  PASS [CNC-06] saved settings rejected (4.595 in needed, 1.902 in clear); deep box, rail ends and motor pocket checked")
 
 
@@ -382,8 +385,12 @@ def test_cnc10_rear_hatch_checks():
     assert len(low) == 1 and '0.140" into' in low[0] and 'at least 0.265"' in low[0], low
     assert V(dict(base, HATCH_RAISE_IN=0.265)) == []
     assert any("at the top" in m for m in V(dict(base, HATCH_RAISE_IN=9.0)))
-    cleats = dict(base, CLEATS_ENABLED=True)     # screw row 4.667" below the top
-    assert V(cleats) == [] and any("cleat screw holes" in m for m in V(dict(cleats, HATCH_RAISE_IN=5.0)))
+    # CNC-103: the 4" cleat is centered on its screw row 4.667" below the top, so its body
+    # starts 7.333" up; the lid's top (raise + 4.558") must stay 0.125" under that.
+    cleats = dict(base, CLEATS_ENABLED=True)
+    assert V(dict(cleats, HATCH_RAISE_IN=2.6)) == []
+    for raise_in in (2.7, 3.0, 5.0):
+        assert any("under the hanging cleat" in m for m in V(dict(cleats, HATCH_RAISE_IN=raise_in))), raise_in
     assert any("opening would be" in m for m in V(dict(base, HATCH_WIDTH_PCT=4.0)))
     assert V(dict(base, HATCH_ENABLED=False, HATCH_WIDTH_PCT=99.0)) == []
     # Joel's January v131 settings (12 x 24", 85 %): the lip ends 0.002" from the rebate.
@@ -861,6 +868,36 @@ def test_cnc35_failed_run_leaves_no_folder():
         assert os.listdir(tmp) == [], os.listdir(tmp)
         assert C.next_version(out) == 1
     print("  PASS [CNC-35] a run that fails leaves no folder and does not use up the number")
+
+
+def test_cnc101_motor_x_stays_on_the_rail():
+    # CNC-101: Motor X is checked along the bottom rail, between the corner fingers.
+    for x in ("16", "10", "2000", "-50"):
+        cfg, warnings = C.config_from_form(form(motor_x_val=x))
+        assert any(w.startswith("Motor pocket left out") and "along a bottom rail" in w for w in warnings), (x, warnings)
+        b = C.build_all(cfg, "TEST", warnings)
+        assert b.passed and not any("BOTTOM_RAIL_POCKETS" in f or "BOTTOM_RAIL_HOLES" in f for f in b.files), x
+    cfg, warnings = C.config_from_form(form())          # blank: the middle of the rail
+    assert not any("Motor pocket" in w for w in warnings), warnings
+    b = C.build_all(cfg, "TEST", warnings)
+    assert b.passed and any("BOTTOM_RAIL_POCKETS" in f for f in b.files)
+    # The layout check fails a hole moved outside its part's outline.
+    svg = b.files[b.master_key]
+    m = re.search(r'(<path d=")([^"]*)(" [^>]*id="BOTTOM_HOLE")', svg)
+    assert m, "no bottom rail hole path in the master layout"
+    bad = svg.replace(m.group(0), m.group(1) + m.group(2) + " M -30 -30 h 0.2 v 0.2 h -0.2 z" + m.group(3), 1)
+    ok, report = C.verify_dimensions(bad, C.CONFIG)
+    assert not ok and "reach outside its outline" in report, report
+    print("  PASS [CNC-101] Motor X 16, 10, 2000 and -50 leave the pocket out; blank builds it; a stray hole fails the layout check")
+
+
+def test_cnc103_rear_panel_clears_the_cleat_body():
+    # CNC-103: 40 in box, Raise 0.27 in: Height % 60 reaches under the cleat, 55 does not.
+    for pct, cleats, kept in (("60", True, False), ("55", True, True), ("60", False, True)):
+        cfg, warnings = C.config_from_form(form(hatch_height_pct=pct, cleats_enabled=cleats))
+        left_out = any(w.startswith("Rear access panel left out") for w in warnings)
+        assert left_out != kept and cfg['HATCH_ENABLED'] == kept, (pct, cleats, warnings)
+    print("  PASS [CNC-103] the rear access panel is kept clear of the cleat's whole body")
 
 
 def test_cnc102_glue_gap_is_kept_under_half_a_finger():
@@ -1929,7 +1966,8 @@ def test_hinged_lid_cut():
     front panel's plug is cut smaller by the Lid Gap on every side; its outline, the back
     panel and every other part stay as they were, and the layout check still passes."""
     import box_model
-    base = dict(width="14", height="10", depth="5", window_w="10", window_h="6")
+    # Cleats off: on a 10 in box the 4 in cleat covers the starting rear access panel (CNC-103).
+    base = dict(width="14", height="10", depth="5", window_w="10", window_h="6", cleats_enabled=False)
     off_cfg, _ = C.config_from_form(form(**base))
     assert off_cfg['HINGED_LID'] is False and off_cfg['FRONT_RIM_WIDTH_IN'] == off_cfg['BACK_RIM_WIDTH_IN']
     off = C.build_all(off_cfg, "TEST")

@@ -445,7 +445,8 @@ def verify_dimensions(master_svg, config, extra_problems=None):
     from the master layout and fails if a part has geometry off the sheet, if any shape of
     one part reaches another's, or if a part's outside cut is more than one outline (CNC-01: a second
     outline is stray geometry that cuts a slot through the part). Problems the caller
-    found (a part at a sheet edge, a part too big to place) fail it too.
+    found (a part at a sheet edge, a part too big to place) fail it too, and so does any
+    shape of a part that reaches outside that part's outside cut (CNC-101).
     Returns (passed, report).
 
     A lid nested in the front window carries a numbered id (..._OUTSIDE_CUTS_<n>) and is
@@ -460,6 +461,8 @@ def verify_dimensions(master_svg, config, extra_problems=None):
         return True, "Verification skipped (no master layout to check)."
 
     parts = {}
+    outlines = {}       # each part's outside cut alone
+    features = []       # (part, toolpath, box) for every other shape
     toolpaths = "|".join(name.replace(' ', '_') for name in TOOLPATH_COLORS)
     for d, tf, part, name in re.findall(
             rf'<path d="([^"]*)" [^>]*transform="([^"]*)" id="(\w+?)_({toolpaths})"', master_svg):
@@ -470,6 +473,20 @@ def verify_dimensions(master_svg, config, extra_problems=None):
         if box:
             had = parts.get(part, box)
             parts[part] = tuple(min(p) for p in zip(had[:2], box[:2])) + tuple(max(p) for p in zip(had[2:], box[2:]))
+            if name == "OUTSIDE_CUTS":
+                outlines[part] = box
+            else:
+                features.append((part, name, box))
+
+    # CNC-101: a hole, pocket, rebate, window or score that reaches past its own part's
+    # outside cut is cut into a neighbor or into bare sheet. A pocket that runs out through
+    # an edge may pass it by POCKET_OVERRUN_IN, as the table and bin parts draw them.
+    from table_parts import POCKET_OVERRUN_IN
+    for part, name, box in features:
+        o = outlines.get(part)
+        tol = POCKET_OVERRUN_IN + 1e-4 if name == "RABBET" else 1e-4
+        if o and (box[0] < o[0] - tol or box[1] < o[1] - tol or box[2] > o[2] + tol or box[3] > o[3] + tol):
+            problems.append(f"{part}'s {name.replace('_', ' ').lower()} shapes reach outside its outline.")
 
     if not parts and not problems:
         return True, "Verification: no parts found to check."
