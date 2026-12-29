@@ -711,7 +711,7 @@ def assembly_notes(cfg, d, version):
         f"  BIN_SIDE_LEFT    x{n}   and BIN_SIDE_RIGHT x{n}",
         f"  Dowel, 3/8 in    x{4 * n}   each {pin_len:.2f} in long (two stock thicknesses plus the {TILT_SIDE_GAP_IN:g} in gap)",
         "",
-        "ON THE MACHINE",
+        "ON THE MACHINE (names in capitals are the master layout's toolpaths; each is also a file of its own, TOOLPATH_...)",
         "  Case sides (LEFT_RAIL, RIGHT_RAIL): outside face up, as always. Each now carries HOLE circles for the",
         "    pins" + (" and INSIDE WINDOW mortises for the shelf tenons" if n > 1 else "") + ", all cut through.",
         "  BIN_SIDE_LEFT and BIN_SIDE_RIGHT: inner face up. RABBET is one pocket, half the stock deep, for the",

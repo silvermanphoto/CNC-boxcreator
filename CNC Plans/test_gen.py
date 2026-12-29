@@ -78,8 +78,8 @@ def run_test():
     assert any("BACK" in k for k in part_boxes(svg, "_RABBET")), "C2: no BACK rabbet path"
     print("  PASS [hatch+cleats] C2: back hatch opening and shelf routed to distinct toolpaths")
 
-    # H2: cleat countersinks route to a pocket (RABBET) path, not the through-HOLE path.
-    assert any("CLEAT" in k for k in part_boxes(svg, "_RABBET")), "H2: no cleat pocket path"
+    # H2: cleat countersinks route to a pocket path of their own, not the through-HOLE path.
+    assert len(part_boxes(svg, "_COUNTERSINK")) == 2, "H2: no cleat pocket path"
     print("  PASS [hatch+cleats] H2: cleat countersinks in a pocket path")
 
     # M1: the real layout verifier agrees the master is clean.
@@ -97,6 +97,7 @@ def run_test():
     test_cnc203_pedestal_seats_under_its_top()
     test_cnc208_bench_sockets_are_one_glue_gap_wider()
     test_cnc209_parts_past_the_machine_reach_are_named()
+    test_cnc206_one_layout_for_each_toolpath()
     test_cnc05_sheet_edges()
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
@@ -448,6 +449,35 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
         notes = [text for name, text in b.files.items() if name.endswith(".txt")]
         assert all((said[0] in text) if said else "router reaches" not in text for text in notes), notes
     print(f"  PASS [CNC-209] parts past 48.7 in are named in one warning and in the notes: {len(cases)} designs")
+
+
+def test_cnc206_one_layout_for_each_toolpath():
+    # CNC-206: beside the master, one file for each toolpath in it, holding that toolpath's
+    # elements exactly as the master does, on the same page and with the same sheet edges.
+    both = dict(depth="8", bottom_hatch_enabled=True, bottom_hatch_w="4", bottom_hatch_x_pct="15")
+    builds = [C.build_all(C.config_from_form(form(**changes))[0], "T") for changes in ({}, both, dict(window_w="30", window_h="30"))]
+    builds += [TB.build_table(TB.table_config_from_form(style_form(style))[0], "T") for style in TB.STYLE_STARTS]
+    shape = re.compile(r'<(?:path|rect|circle)\b[^>]*data-name="([^"]*)"[^>]*>')
+    total = 0
+    for b in builds:
+        master = b.files[b.master_key]
+        want = {}
+        for m in shape.finditer(master):
+            want.setdefault(m.group(1), []).append(m.group(0))
+        own = {name: text for name, text in b.files.items() if name.startswith("TOOLPATH_")}
+        assert set(own) == {f"TOOLPATH_{name.replace(' ', '_')}.vT.svg" for name in want}, (sorted(own), sorted(want))
+        pages, edges = {re.search(r"<svg [^>]*>", master).group(0)}, set()
+        for name, elements in want.items():
+            text = own[f"TOOLPATH_{name.replace(' ', '_')}.vT.svg"]
+            found = [(m.group(1), m.group(0)) for m in shape.finditer(text)]
+            assert [e for n, e in found if n != "SHEET EDGE"] == elements, name
+            edges.add(tuple(e for n, e in found if n == "SHEET EDGE"))
+            pages.add(re.search(r"<svg [^>]*>", text).group(0))
+        assert len(pages) == 1 and len(edges) == 1 and len(next(iter(edges))) >= 1, (pages, edges)
+        total += len(own)
+    cleats = [k for k in part_boxes(builds[0].files["TOOLPATH_COUNTERSINK.vT.svg"], "")]
+    assert cleats == ["CLEAT_WALL_COUNTERSINK", "CLEAT_BOX_COUNTERSINK"], cleats
+    print(f"  PASS [CNC-206] {len(builds)} designs: {total} one-toolpath files hold the master's shapes, each once, on its page")
 
 
 def test_cnc05_sheet_edges():
@@ -2181,7 +2211,7 @@ def test_hinged_lid_cut():
     assert on.passed, on.report
     changed = {name for name in off.files if off.files[name] != on.files[name]}
     cut_files = {name for name in changed if name.endswith(".svg") and "VISUALIZATION" not in name}
-    assert cut_files == {"FRONT_BEZEL_RABBETS.vTEST.svg", on.master_key}, f"cut files that changed: {sorted(cut_files)}"
+    assert cut_files == {"FRONT_BEZEL_RABBETS.vTEST.svg", "TOOLPATH_RABBET.vTEST.svg", on.master_key}, f"cut files that changed: {sorted(cut_files)}"
     (_, off_plug), (on_outer, on_plug) = (box_model._rects(b.files["FRONT_BEZEL_RABBETS.vTEST.svg"])[:2] for b in (off, on))
     assert abs(on_outer[2] - 14) < 1e-4 and abs(on_outer[3] - 10) < 1e-4, f"the lid's outline is {on_outer[2]} x {on_outer[3]}"
     for i, name in enumerate(("left edge", "top edge")):
@@ -2714,9 +2744,9 @@ def test_tilt_bins_off_change_nothing_and_on_build():
                  "LEFT_RAIL_PIN_HOLES_THROUGH", "LEFT_RAIL_SHELF_MORTISE_WINDOW",
                  "RIGHT_RAIL_PIN_HOLES_THROUGH", "RIGHT_RAIL_SHELF_MORTISE_WINDOW"):
         assert f"{stem}.vTEST.svg" in on.files, stem
-    # Everything but the front panel, the side rails' additions and the master is as it was.
+    # Everything but the front panel, the side rails' additions and the layouts is as it was.
     for name, text in off.files.items():
-        if name in on.files and name != off.master_key:
+        if name in on.files and name != off.master_key and not name.startswith("TOOLPATH_"):
             assert on.files[name] == text, f"{name} changed when the bins were switched on"
     ids = set(re.findall(r'id="([^"]+)"', on.files[on.master_key]))
     want = {"BACK", "TOP", "BOTTOM", "LEFT", "RIGHT", "BIN_SHELF"}
@@ -2937,7 +2967,7 @@ def test_tilt_bins_dust_slots_in_the_ledge():
     assert build.passed and not warnings, (build.report, warnings)
     assert set(build.files) == set(plain.files)
     changed = {k.split(".v")[0] for k in build.files if build.files[k] != plain.files[k]}
-    assert changed == {"BIN_LEDGE_PERIMETER", "MASTER_LAYOUT_COMBINED_vTEST.svg", "TILT_BINS_ASSEMBLY_NOTES"}, changed
+    assert changed == {"BIN_LEDGE_PERIMETER", "MASTER_LAYOUT_COMBINED_vTEST.svg", "TOOLPATH_OUTSIDE_CUTS", "TILT_BINS_ASSEMBLY_NOTES"}, changed
     d = TILT.tilt_dims(cfg)
     slots, T = d['dust'], d['T']
     assert len(slots) == 4

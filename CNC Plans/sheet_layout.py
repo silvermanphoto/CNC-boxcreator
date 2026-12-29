@@ -141,6 +141,7 @@ TOOLPATH_COLORS = {
     "HOLE": "#00ffff",
     "RABBET": "#00ff00",
     "RABBET OTHER FACE": "#ff8000",     # half the stock deep, cut after the part is turned over (CNC-201)
+    "COUNTERSINK": "#9900ff",           # the cleats' screw heads: a quarter of the stock deep, not half (CNC-206)
     "INSIDE WINDOW": "#ff0000",
     "SCORE": "#ffe500",
     "ROUNDOVER": "#0066ff",     # contour with no offset, 1/8 in deep, pilotless 1/8 in roundover bit
@@ -156,7 +157,8 @@ def toolpath_for_file(fname):
     if "PERIMETER" in fname: return "OUTSIDE CUTS"
     if "HATCH_LID" in fname: return "OUTSIDE CUTS"
     if "HOLES_THROUGH" in fname: return "HOLE"
-    if "HOLES_CSINK" in fname: return "RABBET"
+    if fname.startswith("CLEAT_") and "HOLES_CSINK" in fname: return "COUNTERSINK"
+    if "HOLES_CSINK" in fname: return "RABBET"      # a table's counterbores, half the stock deep
     if "HOLES" in fname: return "HOLE"
     if "RABBETS" in fname: return "RABBET"
     if "POCKETS" in fname: return "RABBET"
@@ -279,14 +281,24 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     parts_to_pack.extend(extra_parts)
 
     svg_contents = cleat_data.get('svg_contents', {}) if cleat_data else {}
-    svg = nest_and_write(parts_to_pack, f"MASTER_LAYOUT_COMBINED_v{version}", svg_contents, problems)
-    return {f"MASTER_LAYOUT_COMBINED_v{version}.svg": svg}
+    svg, by_toolpath = nest_and_write(parts_to_pack, f"MASTER_LAYOUT_COMBINED_v{version}", svg_contents, problems)
+    return {f"MASTER_LAYOUT_COMBINED_v{version}.svg": svg, **toolpath_files(by_toolpath, version)}
+
+
+def toolpath_files(by_toolpath, version):
+    """The one-toolpath layouts of nest_and_write under their file names."""
+    return {f"TOOLPATH_{name.replace(' ', '_')}.v{version}.svg": svg for name, svg in by_toolpath.items()}
 
 
 def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
     """Nest the parts (each made by _part) on their sheets and write the master layout
-    as one flat SVG, returned as text. Shared by the box and the table. A part's files
-    may name an entry of `svg_contents` in place of their text (the cleats do)."""
+    as one flat SVG. Shared by the box and the table. A part's files may name an entry of
+    `svg_contents` in place of their text (the cleats do).
+
+    Returns (master, by_toolpath): the layout's text, and for each toolpath in it a layout
+    of that toolpath's shapes alone. Carbide Create appears to drop the master's names and
+    colors on import, so each of these can go on a layer of its own (CNC-206). All have the master's
+    page and positions, and one outline of each sheet, which is not cut, to line them up."""
     svg_contents = svg_contents or {}
     # 2. NEST THEM
     packer = BinPacker(gap=PART_GAP)
@@ -312,10 +324,13 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
         canvas_h = max(canvas_h, sheet['h'])
         current_x += sheet['w'] + SHEET_GAP
 
-    lines = []
-    lines.append(f'<?xml version="1.0" encoding="UTF-8"?>')
-    lines.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{f(canvas_w)}in" height="{f(canvas_h)}in" viewBox="0 0 {f(canvas_w)} {f(canvas_h)}">')
-    lines.append(f'  <title>{title}</title>')
+    def page(title):
+        return [f'<?xml version="1.0" encoding="UTF-8"?>',
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="{f(canvas_w)}in" height="{f(canvas_h)}in" viewBox="0 0 {f(canvas_w)} {f(canvas_h)}">',
+                f'  <title>{title}</title>']
+
+    lines = page(title)
+    shapes = {name: [] for name in TOOLPATH_COLORS}     # each toolpath's elements, as written in the master
 
     for s_idx, sheet in enumerate(packer.sheets):
         sheet_x_offset = sheet_offsets[s_idx]
@@ -339,7 +354,7 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
             buffered = {name: [] for name in TOOLPATH_COLORS}
             for fname, content in part['files'].items():
                 if isinstance(content, str) and content in svg_contents:
-                    content = svg_contents[content]
+                    fname, content = content, svg_contents[content]
                 file_toolpath = toolpath_for_file(fname)
                 if not file_toolpath:
                     continue
@@ -373,6 +388,7 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
                 obj_id = f"{part['id']}_{name.replace(' ', '_')}"
                 style = f'fill="none" stroke="{TOOLPATH_COLORS[name]}" stroke-width="{STROKE_WIDTH}"'
                 lines.append(f'    <path d="{combined_d}" {style} transform="{tf}" id="{obj_id}" data-name="{name}" />')
+                shapes[name].append(lines[-1])
 
             # A rear access lid nested in the window, centered in it. Its shapes are
             # written one by one, numbered, so the layout check can tell them from the
@@ -399,11 +415,16 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
                     obj_id = f"{part['id']}_{name.replace(' ', '_')}_{element_counts[name]}"
                     style = f' fill="none" stroke="{TOOLPATH_COLORS[name]}" stroke-width="{STROKE_WIDTH}"'
                     lines.append(line.replace("/>", f'{style} id="{obj_id}" data-name="{name}" />'))
+                    shapes[name].append(lines[-1])
 
             lines.append('  </g>')
 
     lines.append('</svg>')
-    return "\n".join(lines)
+    edges = [f'    <rect x="{f(x)}" y="{f(0)}" width="{f(sheet["w"])}" height="{f(sheet["h"])}" fill="none" '
+             f'stroke="#000000" stroke-width="{STROKE_WIDTH}" id="SHEET_EDGE_{i}" data-name="SHEET EDGE" />'
+             for i, (x, sheet) in enumerate(zip(sheet_offsets, packer.sheets), 1)]
+    by_toolpath = {name: "\n".join(page(name) + edges + own + ['</svg>']) for name, own in shapes.items() if own}
+    return "\n".join(lines), by_toolpath
 
 
 def path_points(d):

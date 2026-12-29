@@ -22,7 +22,11 @@ Each run writes a versioned output folder (`Box SVGs vNNN/`) containing:
   (auto-rotated for best fit, expandable to 48×96). Each part's paths are grouped
   under its name, and each path's color and name give the toolpath to apply:
   outside cut, hole, rabbet pocket, rabbet pocket in the other face, inside window
-  cut or score. The layout carries no text.
+  cut, countersink or score. The layout carries no text.
+- **One layout per toolpath** (`TOOLPATH_*.svg`) — the master's shapes for that
+  toolpath alone, on the same page and in the same places, with a black outline of
+  each sheet to line them up. Import each onto a layer of its own if your CAM package
+  drops the master's names and colors. The sheet outline is not a cut.
 - **`config.json`** — the exact parameters that produced the run, so any output
   set can be regenerated or audited later.
 - **A Blender script** (`OPEN_ME_IN_TRIVISION_*.py`) that adds the assembled box to

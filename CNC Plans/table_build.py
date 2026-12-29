@@ -12,7 +12,7 @@ import math
 import re
 
 from box_build import Build, InputError, require_output_folder, set_mac_label
-from sheet_layout import _part, nest_and_write, reach_notes, reach_warnings, verify_dimensions
+from sheet_layout import _part, nest_and_write, reach_notes, reach_warnings, toolpath_files, verify_dimensions
 from table_parts import (ROUNDOVER_RADIUS, generate_table_parts, table_dims, brace_problem, LEG_LAYERS,
                          LEAST_APRON_SPAN_IN, LEAST_TENON_HEIGHT_IN, LEAST_LEG_BELOW_APRON_IN,
                          TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN, STYLES, STYLE_NAMES,
@@ -287,7 +287,7 @@ def _a_frame_notes(cfg, d, version, sheets_report):
         f"  2  STRETCHER          {d['stretcher_len']:.3f} x {d['A']:.3f} in, through tenons {TRESTLE_TENON_PROUD_IN} in proud",
         f"  2  TOP_CLEAT          {1.5:.3f} x {d['cleat_len']:.3f} in, three counterbored screw holes each",
         "",
-        "TOOLPATHS (the master layout's data-names)",
+        "TOOLPATHS (the master layout's data-names; each is also a file of its own, TOOLPATH_...)",
         "  OUTSIDE CUTS   every outline, through the stock, with tabs",
         "  INSIDE WINDOW  each trestle panel's window and its two mortises, through",
         "  RABBET         the cleats' counterbores, half the stock deep",
@@ -324,7 +324,7 @@ def _waterfall_notes(cfg, d, version, sheets_report):
         f"  1  BACK_RAIL          {d['rail_len']:.3f} x {d['A']:.3f} in",
         f"  The corners have {d['cells']} fingers of {d['cell']:.3f} in across the depth.",
         "",
-        "TOOLPATHS (the master layout's data-names)",
+        "TOOLPATHS (the master layout's data-names; each is also a file of its own, TOOLPATH_...)",
         "  OUTSIDE CUTS  every outline, through the stock, with tabs",
         "  RABBET        each side's rail pocket, half the stock deep",
         *(["  ROUNDOVER     the top's joints: Contour, No Offset, 0.125 in deep, with a 1/8 in radius",
@@ -357,7 +357,7 @@ def _pedestal_notes(cfg, d, version, sheets_report):
         f"  1  PEDESTAL_PANEL_B   {d['spread']:.3f} x {d['Hp']:.3f} in, slotted from the bottom, runs along the Width",
         f"  The feet spread {d['spread']:.3f} in, wider than the top, so a drink stays upright.",
         "",
-        "TOOLPATHS (the master layout's data-names)",
+        "TOOLPATHS (the master layout's data-names; each is also a file of its own, TOOLPATH_...)",
         "  OUTSIDE CUTS  every outline, through the stock, with tabs",
         "  RABBET        the top's cross-shaped pocket, half the stock deep",
         "  No dogbones. Every inside corner at a joint is cut at 1/8 in radius, and the edge that",
@@ -401,7 +401,7 @@ def _four_leg_notes(cfg, d, version, sheets_report):
         lines.append("  4  CORNER_BRACE       two counterbored screw holes each")
     lines += [
         "",
-        "TOOLPATHS (the master layout's data-names)",
+        "TOOLPATHS (the master layout's data-names; each is also a file of its own, TOOLPATH_...)",
         "  OUTSIDE CUTS  every outline, through the stock, with tabs",
         "  RABBET        the aprons' brace pockets and the braces' counterbores, half the stock deep",
         "  HOLE          the braces' screw holes, through",
@@ -454,7 +454,8 @@ def build_table(cfg, version, warnings=()):
             to_pack.append(_part(name, p['files'], p['w'], p['h']))
     problems = []
     master_key = f"TABLE_MASTER_LAYOUT_v{version}.svg"
-    files[master_key] = nest_and_write(to_pack, f"TABLE_MASTER_LAYOUT_v{version}", problems=problems)
+    files[master_key], by_toolpath = nest_and_write(to_pack, f"TABLE_MASTER_LAYOUT_v{version}", problems=problems)
+    files.update(toolpath_files(by_toolpath, version))
     passed, report = verify_dimensions(files[master_key], cfg, extra_problems=problems)
     files[f"TABLE_ASSEMBLY_NOTES.v{version}.txt"] = assembly_notes(cfg, d, version, report) + reach_notes(warnings)
     return Build(files, master_key, warnings, problems, passed, report)
