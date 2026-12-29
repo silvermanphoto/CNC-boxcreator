@@ -96,6 +96,7 @@ def run_test():
     test_cnc201_back_panel_is_cut_from_both_faces()
     test_cnc203_pedestal_seats_under_its_top()
     test_cnc208_bench_sockets_are_one_glue_gap_wider()
+    test_cnc209_parts_past_the_machine_reach_are_named()
     test_cnc05_sheet_edges()
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
@@ -416,6 +417,36 @@ def test_cnc208_bench_sockets_are_one_glue_gap_wider():
                 for fw in fingers:
                     assert abs(s - fw - gap) < 3e-4, (gap, sockets, fingers)
     print("  PASS [CNC-208] each of the bench's sockets is wider than its finger by the Glue Gap")
+
+
+def test_cnc209_parts_past_the_machine_reach_are_named():
+    # CNC-209: a part the bit cannot cut end to end without moving the sheet is named in one
+    # warning; the layout check still passes. Which parts is checked on the master layout.
+    import form_state
+    named = {"FRONT": "front panel", "BACK": "back panel", "TOP": "top rail", "BOTTOM": "bottom rail", "LEFT": "left rail",
+             "RIGHT": "right rail", "BACK_PANEL_HATCH_LID": "rear access lid", "BOTTOM_HATCH_LID": "bottom access lid"}
+    bins = dict(width="60", height="40", depth="11.5", stock_thk="18", tilt_bins_enabled=True)
+    cases = [(C, form(), 0), (C, form(width="50"), 4), (C, form(width="48.4"), 0), (C, form(width="48.4", tool_primary="0.5"), 4),
+             (C, form(width="90", hatch_width_pct="60"), 5), (C, form(**bins), 7), (C, form(width="24", height="90"), 4)]
+    cases += [(TB, style_form(style), 0) for style in TB.STYLE_STARTS]
+    cases += [(TB, style_form("four_leg", table_length="60", table_width="30", table_height="30"), 2)]
+    for module, values, count in cases:
+        cfg, warnings = (module.config_from_form if module is C else module.table_config_from_form)(values)
+        b = C.build_all(cfg, "T", warnings) if module is C else TB.build_table(cfg, "T", warnings)
+        bit = cfg['TOOL_D_PRIMARY'] / 25.4 if module is C else cfg['TOOL_D_IN']
+        long = set()
+        for pid, (x0, y0, x1, y1) in part_boxes(b.files[b.master_key]).items():
+            if max(x1 - x0, y1 - y0) + bit > 48.7:
+                pid = pid[:-len("_OUTSIDE_CUTS")]
+                long.add(named.get(pid) or re.sub(r"_\d+$", "", pid).lower().replace("_", " "))
+        said = [w for w in b.warnings if w.startswith("Parts longer than the router reaches: ")]
+        assert len(said) == bool(count) and len(long) == count and b.passed, (long, b.warnings, b.report)
+        if said:
+            assert set(said[0].split(": ")[1].split(". The bit")[0].split(", ")) == long, (said, long)
+            assert "Parts longer than the router reaches" in [n.title for n in form_state.gather(warnings)]
+        notes = [text for name, text in b.files.items() if name.endswith(".txt")]
+        assert all((said[0] in text) if said else "router reaches" not in text for text in notes), notes
+    print(f"  PASS [CNC-209] parts past 48.7 in are named in one warning and in the notes: {len(cases)} designs")
 
 
 def test_cnc05_sheet_edges():

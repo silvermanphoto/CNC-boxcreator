@@ -11,6 +11,7 @@ SHEET_H = 48.0        # and starts 48 in long ...
 SHEET_H_LONG = 96.0   # ... growing to a full 48 x 96 in sheet when a part needs it
 PART_GAP = 0.5        # between parts, and from every edge of a sheet; a pocket may run POCKET_OVERRUN_IN into it
 SHEET_GAP = 4.0       # between sheets on the master layout's page
+MACHINE_REACH_IN = 48.7     # how far the bit travels each way on Joel's Shapeoko 5 Pro 4 x 4
 
 
 class BinPacker:
@@ -98,6 +99,22 @@ class BinPacker:
         sheet['items'].append({'item': item, 'x': shelf['current_x'], 'y': shelf['y'],
                                'w': w, 'h': h, 'rotated': rotated})
         shelf['current_x'] += w + self.gap
+
+
+def reach_warnings(sizes, bit_in):
+    """A sentence naming the parts too long to cut with the sheet in one place, as a list of
+    one, or an empty list (CNC-209). `sizes` holds (name, width, height) in inches. A warning
+    and not a layout problem: a long part can still be cut by sliding the sheet."""
+    long = [name for name, w, h in sizes if max(w, h) + bit_in > MACHINE_REACH_IN + 1e-9]
+    if not long:
+        return []
+    return [f"Parts longer than the router reaches: {', '.join(long)}. The bit travels {MACHINE_REACH_IN:g} in, and its "
+            f"own width comes out of that. Move the sheet partway through the cut, or enter a smaller size."]
+
+
+def reach_notes(warnings):
+    """The same sentence for the end of the shop notes."""
+    return "".join(f"\n{w}\n" for w in warnings if w.startswith("Parts longer than the router reaches"))
 
 
 def sheet_edge_problems(sheets, margin=PART_GAP):

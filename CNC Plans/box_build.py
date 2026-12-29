@@ -20,8 +20,9 @@ from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_ro
                        generate_front_bezel_parts, generate_rail_parts,
                        generate_back_panel_parts, generate_french_cleats,
                        generate_combined_visualization, hatch_lid_nests, rear_hatch_lid_in,
+                       bottom_hatch_lid_size_in,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
-from sheet_layout import _part, generate_master_carbide_layout, verify_dimensions
+from sheet_layout import _part, generate_master_carbide_layout, reach_notes, reach_warnings, verify_dimensions
 import tilt_parts
 
 # The app's name, shown in the window's title and heading and written into the generated
@@ -30,7 +31,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.93"
+APP_VERSION = "1.94"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -420,7 +421,25 @@ def config_from_form(values):
     if cfg['TILT_BINS']:
         _tilt_bins_from_form(values, cfg, warnings)
 
+    warnings.extend(reach_warnings(_part_sizes(cfg), convert_to_inches(cfg['TOOL_D_PRIMARY'])))
     return cfg, warnings
+
+
+def _part_sizes(cfg):
+    """(name, width, height) in inches of every part the master layout nests, but the
+    cleats, which are never over CLEAT_MAX_LEN_IN."""
+    w, h, d = (convert_to_inches(cfg[key]) for key in ('TOTAL_WIDTH', 'TOTAL_HEIGHT', 'BOX_DEPTH'))
+    sizes = [("back panel", w, h), ("top rail", w, d), ("bottom rail", w, d), ("left rail", h, d), ("right rail", h, d)]
+    if cfg['TILT_BINS']:
+        _, parts, _, _ = tilt_parts.generate_tilt_parts(cfg, "SIZES")
+        sizes += [(p['id'].lower().replace('_', ' '), p['w'], p['h']) for p in parts]
+    else:
+        sizes.insert(0, ("front panel", w, h))
+    if cfg['HATCH_ENABLED']:
+        sizes.append(("rear access lid", *rear_hatch_lid_in(cfg)))
+    if cfg['BOTTOM_HATCH_ENABLED']:
+        sizes.append(("bottom access lid", *bottom_hatch_lid_size_in(cfg)))
+    return sizes
 
 
 def _tilt_bins_from_form(values, cfg, warnings):
@@ -516,7 +535,8 @@ def build_all(config, version, warnings=()):
             for i in range(p['count']):
                 name = p['id'] if p['count'] == 1 else f"{p['id']}_{i + 1}"
                 extra_parts.append(_part(name, p['files'], p['w'], p['h']))
-        files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = tilt_parts.assembly_notes(CONFIG, tilt_dims, version)
+        files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = (
+            tilt_parts.assembly_notes(CONFIG, tilt_dims, version) + reach_notes(warnings))
 
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
     master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,

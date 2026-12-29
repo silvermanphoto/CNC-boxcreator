@@ -678,11 +678,12 @@ def generate_front_bezel_parts(version):
     
     return files, geometry_data
 
-def bottom_hatch_lid_size_in():
+def bottom_hatch_lid_size_in(cfg=None):
     """Outer size (inches) of the bottom-hatch lid: opening plus the lip on each side, less
     the fit clearance (H7). Shared by the rail generator and the master layout's packing."""
-    bh_w_in = convert_to_inches(CONFIG.get('BOTTOM_HATCH_WIDTH', 0))
-    gg_in = convert_to_inches(CONFIG.get('FIT_TOLERANCE', 0.5))
+    cfg = CONFIG if cfg is None else cfg
+    bh_w_in = convert_to_inches(cfg.get('BOTTOM_HATCH_WIDTH', 0))
+    gg_in = convert_to_inches(cfg.get('FIT_TOLERANCE', 0.5))
     return (bh_w_in + 2 * BOTTOM_HATCH_FLANGE_IN - gg_in,
             BOTTOM_HATCH_HEIGHT_IN + 2 * BOTTOM_HATCH_FLANGE_IN - gg_in)
 

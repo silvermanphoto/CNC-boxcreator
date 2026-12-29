@@ -12,7 +12,7 @@ import math
 import re
 
 from box_build import Build, InputError, require_output_folder, set_mac_label
-from sheet_layout import _part, nest_and_write, verify_dimensions
+from sheet_layout import _part, nest_and_write, reach_notes, reach_warnings, verify_dimensions
 from table_parts import (ROUNDOVER_RADIUS, generate_table_parts, table_dims, brace_problem, LEG_LAYERS,
                          LEAST_APRON_SPAN_IN, LEAST_TENON_HEIGHT_IN, LEAST_LEG_BELOW_APRON_IN,
                          TENON_SHOULDER_IN, BRACE_COUNTERBORE_DIA_IN, STYLES, STYLE_NAMES,
@@ -101,6 +101,8 @@ def table_config_from_form(values):
         warnings.append(f"The {_label('table_tool')} ({cfg['TOOL_D_IN']:.4g} in) is wider than 1/4 in, so it leaves the "
                         f"joints' corners larger than the 1/8 in roundover that seats in them. "
                         f"Use a 1/4 in bit or smaller.")
+    _, parts, _ = generate_table_parts(cfg, "SIZES")
+    warnings.extend(reach_warnings([(p['id'].lower().replace('_', ' '), p['w'], p['h']) for p in parts], cfg['TOOL_D_IN']))
     return cfg, warnings
 
 
@@ -454,7 +456,7 @@ def build_table(cfg, version, warnings=()):
     master_key = f"TABLE_MASTER_LAYOUT_v{version}.svg"
     files[master_key] = nest_and_write(to_pack, f"TABLE_MASTER_LAYOUT_v{version}", problems=problems)
     passed, report = verify_dimensions(files[master_key], cfg, extra_problems=problems)
-    files[f"TABLE_ASSEMBLY_NOTES.v{version}.txt"] = assembly_notes(cfg, d, version, report)
+    files[f"TABLE_ASSEMBLY_NOTES.v{version}.txt"] = assembly_notes(cfg, d, version, report) + reach_notes(warnings)
     return Build(files, master_key, warnings, problems, passed, report)
 
 

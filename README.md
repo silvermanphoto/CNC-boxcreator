@@ -122,6 +122,8 @@ a number) stops the run with one sentence naming the field, and nothing is
 written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
+A part longer than the 48.7 inches a Shapeoko 5 Pro 4 x 4 can reach is named in a
+warning: move the sheet partway through its cut, or enter a smaller size.
 
 **Rear access panel.** The back panel is cut from both faces. Cut its edge step,
 opening, holes and outline with the inside face up. Then turn the panel about its own

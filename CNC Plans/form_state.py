@@ -121,6 +121,7 @@ _KINDS = (
     (2, r"^The Router Bit .*(finger joints|socket in the corners)", "Router bit too wide for the joint"),
     (5, r"^The Router Bit .*wider than 1/4 in", "Router bit wider than 1/4 in"),
     (2, r"^The Router Bit ", "Router bit too wide"),
+    (2, r"^Parts longer than the router reaches", "Parts longer than the router reaches"),
     (3, r"^The corners have no fingers", "No finger joints"),
     (3, r"^(?P<what>[A-Z][a-z -]+?) left out: ", None),
     (4, r"^Window \w+ reduced", "Window made smaller"),
@@ -153,6 +154,8 @@ def gather(warnings):
             detail = "Or " + detail[len(title) + 5:]
         elif detail.startswith(title + ". "):
             detail = detail[len(title) + 2:]
+        elif detail.startswith(title + ": "):
+            detail = detail[len(title) + 2].upper() + detail[len(title) + 3:]
         notice = found.setdefault((title or warning), Notice(rank, title or "Note", order=len(found)))
         notice.details.append(detail)
     smaller = found.get("Window made smaller")
