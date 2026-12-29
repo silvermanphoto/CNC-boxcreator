@@ -2959,7 +2959,7 @@ def test_tilt_bins_refuse_what_cannot_be_built():
              (dict(tilt_ramp_angle="75", depth="6", height="60"), "there is no room for the ramp"),
              (dict(height="30", depth="9", tilt_ramp_angle="35", tilt_open_angle="20"),      # CNC-205
               "at a Ramp Angle of 35 degrees the ramp runs into the pivot pin. Enter a steeper Ramp Angle or a larger Depth."),
-             (dict(tilt_ramp_angle="80", tilt_ledge="1.3", depth="5.5", height="80"), "no room under the ramp for the stop pin's slot")]
+             (dict(tilt_ramp_angle="80", tilt_ledge="1.3", depth="6", height="80"), "no room under the ramp for the stop pin's slot")]
     for changes, sentence in cases:
         said = input_error(console_form(**changes))
         assert sentence in said, (changes, said)

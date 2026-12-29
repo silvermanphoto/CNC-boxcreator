@@ -280,6 +280,13 @@ def tilt_dims(cfg):
         return fail(f"Tilt-out bins do not fit: at a Ramp Angle of {ramp_deg:g} degrees the ramp rises "
                     f"{fv + under * sin:.2f} in and each opening is {oh:.2f} in high. Enter a lower Ramp Angle, "
                     f"a larger Height or fewer Bins.")
+    # The pivot's hole must pass under the ramp's groove in the side piece, which is the
+    # stock less half the Glue Gap below the ramp's face (CNC-205).
+    below = -((pu - fu) * nv[0] + (pv - fv) * nv[1])     # the pivot, square off the ramp's face
+    if below - T - g / 2.0 < hole_r + PIVOT_WOOD_IN - 1e-9:
+        steeper = "a steeper Ramp Angle or " if ramp_deg < RAMP_DEGREES[1] else ""
+        return fail(f"Tilt-out bins do not fit: at a Ramp Angle of {ramp_deg:g} degrees the ramp runs into the "
+                    f"pivot pin. Enter {steeper}a larger Depth.")
     d.update(P=P, F=F, board_len=board_len, sole=sole, reach=reach, ramp_top=ramp_top)
 
     # --- The side piece. It is as large as the swing lets it be (Joel, 2026-12-21: "raise
