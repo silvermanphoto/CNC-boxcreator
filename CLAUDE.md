@@ -1,6 +1,6 @@
 # JLS CNC Box Creator — Project Notes
 
-> Open findings waiting on Joel. From the 2026-09 review (~/.claude/overseer/reviews/2026-09/CNC-boxcreator.md): CNC-16, CNC-24, CNC-25, CNC-27. Mention them to Joel at the start of each session; delete this line once none are open.
+> Open review findings: ~/.claude/overseer/reviews/2026-09/CNC-boxcreator.md (CNC-16, CNC-24, CNC-25, CNC-27); ~/.claude/overseer/reviews/2026-12/CNC-boxcreator.md. Read this when the task touches the code they cover, or when Joel asks what is open. Do not raise them otherwise. Delete this line once none are open.
 
 ## Working on the generator
 - Live code, all in `CNC Plans/`: `cnc_generator.py` (start file, opens the window), `box_window.py` (the window), `window_widgets.py` (its controls, drawn on Tk canvases), `form_state.py` (which fields are in play, the readouts, the warnings gathered by feature; no Tk), `wood_view.py` (the Wood view's drawing, window side), `box_build.py` (form values to settings, settings to files, files to disk), `box_parts.py` (part geometry), `sheet_layout.py` (nesting, master layout, layout check), `box_model.py` (the assembled box in 3D for the Wood view, engine side), `blender_generator.py`, `utils.py`. Table Creator (since v1.69): `table_build.py` (form to settings, files, the `Table SVGs vN` folder), `table_parts.py` (the table's part outlines, dogbones), `table_model.py` (the table in 3D, built from `box_model`'s `Part` and `sliced`); the master layout of both comes from `sheet_layout.nest_and_write`. Tilt-out bins (since v1.72), an option of the box: `tilt_parts.py` (sizes, the pivot and stop pins, fit checks, part files, shop notes) and `tilt_model.py` (the bins in 3D). The map is `docs/diagrams/architecture.mmd`; after changing it or the structure it shows, run `make diagrams` and `make diagrams-check` from the project root. The January `CNC GENERATOR - CARBIDE-OPTIMIZED v1.2x.py` monoliths and the two `cnc_v1_1x.py` copies are archived in `CNC Plans/ARCHIVED PYTHON CODE/`; do not edit them.
@@ -76,5 +76,3 @@ Rules:
 5. Rule 2 overrides the global rule that databases are committed: never
    commit a database (.db, .sqlite, .sqlite3) to this public repo; ask Joel
    where it should be backed up instead.
-
-> Open findings from the 2026-12 code review: ~/.claude/overseer/reviews/2026-12/CNC-boxcreator.md. Mention them to Joel at the start of each session; delete this line once none are open.
