@@ -662,22 +662,26 @@ def pedestal_problem(d):
 def pedestal_panel(d, slot_from_top, waist, seats=True):
     """A panel of the X. The slot's two end corners are cut at the seat radius; the
     other panel's slot end, its edges rounded over by hand, sits in them. `seats` false
-    leaves them square (the model, where they are hidden in the crossing)."""
+    leaves them square (the model, where they are hidden in the crossing). The side
+    edges stand upright where they sit in the top's pocket: sloping all the way up, they
+    were wider than its arms below the very top and stopped the X short (CNC-203)."""
     S, Hp, r, g, T = d['spread'], d['Hp'], d['seat'] if seats else 0.0, d['gap'], d['T']
     Y = lambda v: Hp - v          # noqa: E731
     f, ah = PEDESTAL_FOOT_IN, d['arch_h']
     half = (T + g) / 2
     c = S / 2
     ar = min(ah * 0.8, (c - half - f) * 0.5)
+    seat_v = Hp - T / 2 - 1 / 32
     o = Outline().add(0, Y(0)).add(f, Y(0)).add(f, Y(ah), 'round', ar)
     if not slot_from_top:
         top = Hp / 2 + g / 2
         o.add(c - half, Y(ah)).add(c - half, Y(top), 'round', r).add(c + half, Y(top), 'round', r).add(c + half, Y(ah))
-    o.add(S - f, Y(ah), 'round', ar).add(S - f, Y(0)).add(S, Y(0)).add(c + waist / 2, Y(Hp))
+    o.add(S - f, Y(ah), 'round', ar).add(S - f, Y(0)).add(S, Y(0))
+    o.add(c + waist / 2, Y(seat_v)).add(c + waist / 2, Y(Hp))
     if slot_from_top:
         bot = Hp / 2 - g / 2
         o.add(c + half, Y(Hp)).add(c + half, Y(bot), 'round', r).add(c - half, Y(bot), 'round', r).add(c - half, Y(Hp))
-    return o.add(c - waist / 2, Y(Hp))
+    return o.add(c - waist / 2, Y(Hp)).add(c - waist / 2, Y(seat_v))
 
 
 def pedestal_pocket(d):

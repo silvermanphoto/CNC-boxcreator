@@ -94,6 +94,7 @@ def run_test():
     test_cnc04_nested_lid_routing()
     test_cnc202_cnc207_access_lids()
     test_cnc201_back_panel_is_cut_from_both_faces()
+    test_cnc203_pedestal_seats_under_its_top()
     test_cnc05_sheet_edges()
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
@@ -366,6 +367,27 @@ def test_cnc201_back_panel_is_cut_from_both_faces():
     b = C.build_all(cfg, "T", warnings)
     assert "OTHER_FACE" not in b.files[b.master_key] and not any(w.startswith(TURN_BACK_OVER) for w in b.warnings)
     print("  PASS [CNC-201] the lid's recess in the back panel is its own toolpath, with the warning to turn the panel over")
+
+
+def test_cnc203_pedestal_seats_under_its_top():
+    # CNC-203: each panel of the X is no wider, half a stock below its top edge, than the
+    # arm of the pocket it sits in.
+    for changes in ({}, dict(table_length="12", table_width="6", table_height="22", table_corner_r="1")):
+        cfg, _ = TB.table_config_from_form(style_form("pedestal", **changes))
+        files = TB.build_table(cfg, "T").files
+
+        def points(stem):
+            return C.box_model.path_points(re.search(r'<path d="([^"]*)"', files[stem + ".vT.svg"]).group(1))
+
+        pocket = points("TABLE_TOP_POCKETS")
+        for panel, axis in (("A", 0), ("B", 1)):
+            arm = max(p[axis] for p in pocket) - min(p[axis] for p in pocket)
+            ring = points(f"PEDESTAL_PANEL_{panel}_PERIMETER")
+            y = min(p[1] for p in ring) + cfg['STOCK_IN'] / 2
+            xs = [x0 + (x1 - x0) * (y - y0) / (y1 - y0) for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1])
+                  if (y0 > y) != (y1 > y)]
+            assert max(xs) - min(xs) <= arm + 1e-9, (changes, panel, max(xs) - min(xs), arm)
+    print("  PASS [CNC-203] the pedestal's X goes the full half stock into the pocket under its top")
 
 
 def test_cnc05_sheet_edges():
