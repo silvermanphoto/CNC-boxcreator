@@ -123,6 +123,7 @@ TOOLPATH_COLORS = {
     "OUTSIDE CUTS": "#ff00ff",
     "HOLE": "#00ffff",
     "RABBET": "#00ff00",
+    "RABBET OTHER FACE": "#ff8000",     # half the stock deep, cut after the part is turned over (CNC-201)
     "INSIDE WINDOW": "#ff0000",
     "SCORE": "#ffe500",
     "ROUNDOVER": "#0066ff",     # contour with no offset, 1/8 in deep, pilotless 1/8 in roundover bit
@@ -332,11 +333,14 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
                         continue
                     if "HATCH_CUT" in fname:
                         # An access-panel cut file holds, in order: 0 the through opening,
-                        # 1 the shelf pocket, then the lip's screw holes.
+                        # 1 the shelf pocket, then the lip's screw holes. The back panel's
+                        # shelf is in its outside face and its edge step in its inside face,
+                        # so the shelf has a toolpath of its own (CNC-201).
                         if i == 0:
                             buffered["INSIDE WINDOW"].append(d_attr)
                         elif i == 1:
-                            buffered["RABBET"].append(d_attr)
+                            shelf = "RABBET OTHER FACE" if fname.startswith("BACK_PANEL") else "RABBET"
+                            buffered[shelf].append(d_attr)
                         elif _stroke_of(line) == COLOR_HOLES:
                             buffered["HOLE"].append(d_attr)
                     elif "HATCH_LID" in fname:

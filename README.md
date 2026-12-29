@@ -21,8 +21,8 @@ Each run writes a versioned output folder (`Box SVGs vNNN/`) containing:
 - **A combined master layout** — all parts bin-packed onto 48×48-inch artboards
   (auto-rotated for best fit, expandable to 48×96). Each part's paths are grouped
   under its name, and each path's color and name give the toolpath to apply:
-  outside cut, hole, rabbet pocket, inside window cut or score. The layout carries
-  no text.
+  outside cut, hole, rabbet pocket, rabbet pocket in the other face, inside window
+  cut or score. The layout carries no text.
 - **`config.json`** — the exact parameters that produced the run, so any output
   set can be regenerated or audited later.
 - **A Blender script** (`OPEN_ME_IN_TRIVISION_*.py`) that adds the assembled box to
@@ -122,6 +122,12 @@ a number) stops the run with one sentence naming the field, and nothing is
 written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
+
+**Rear access panel.** The back panel is cut from both faces. Cut its edge step,
+opening, holes and outline with the inside face up. Then turn the panel about its own
+vertical centerline, its top edge still at the top, line it up again on its edges, and
+cut the lid's recess, which is the `RABBET OTHER FACE` path. The layout may have turned
+the panel on the sheet, so go by the panel's top and not the sheet's.
 
 **Hinged lid.** With "Hinged lid" switched on, the front panel is
 cut to swing on a hinge in place of being glued in: its stepped plug is made

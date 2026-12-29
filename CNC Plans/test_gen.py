@@ -93,6 +93,7 @@ def run_test():
     test_cnc02_bottom_hatch()
     test_cnc04_nested_lid_routing()
     test_cnc202_cnc207_access_lids()
+    test_cnc201_back_panel_is_cut_from_both_faces()
     test_cnc05_sheet_edges()
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
@@ -347,6 +348,24 @@ def test_cnc202_cnc207_access_lids():
             assert len(lines) == (2 if label == "nested" else 0), lines
     print("  PASS [CNC-202, CNC-207] each access lid's step is the lip round its plug, and its corners enter their recess")
 
+
+
+def test_cnc201_back_panel_is_cut_from_both_faces():
+    # CNC-201: the lid's recess, in the back panel's outside face, has a toolpath of its own;
+    # the edge step, in the inside face, stays in RABBET, and a warning says to turn the panel.
+    cfg, warnings = C.config_from_form(form())
+    b = C.build_all(cfg, "T", warnings)
+    svg = b.files[b.master_key]
+    assert path_of(svg, "BACK_RABBET").count("M ") == 2, "the panel's edge and the plug's line"
+    shelf = rects(b.files["BACK_PANEL_HATCH_CUT.vT.svg"])[1]
+    x0, y0, x1, y1 = part_boxes(svg, "_RABBET_OTHER_FACE")["BACK_RABBET_OTHER_FACE"]
+    assert abs(x1 - x0 - shelf[2]) < 2e-4 and abs(y1 - y0 - shelf[3]) < 2e-4 and b.passed, b.report
+    assert sum(w.startswith(TURN_BACK_OVER) for w in b.warnings) == 1, b.warnings
+    cfg, warnings = C.config_from_form(form(hatch_enabled=False, depth="8", bottom_hatch_enabled=True, bottom_hatch_w="4",
+                                            bottom_hatch_x_pct="15"))
+    b = C.build_all(cfg, "T", warnings)
+    assert "OTHER_FACE" not in b.files[b.master_key] and not any(w.startswith(TURN_BACK_OVER) for w in b.warnings)
+    print("  PASS [CNC-201] the lid's recess in the back panel is its own toolpath, with the warning to turn the panel over")
 
 
 def test_cnc05_sheet_edges():
@@ -614,13 +633,14 @@ def test_cnc29_impossible_sizes_are_refused():
 
 
 LID_IN_OFFCUT = "Cut the rear access lid before the window"    # known before Generate since v1.77
+TURN_BACK_OVER = "Turn the back panel over for the lid's recess"
 
 
 def test_cnc30_starting_values_keep_the_rear_panel():
     # CNC-30: the starting values build with the rear access panel in place.
     assert C.FORM_DEFAULTS['hatch_raise'] == "0.27"
     cfg, warnings = C.config_from_form(form(window_w="30", window_h="30"))
-    assert cfg['HATCH_ENABLED'] and all(w.startswith(LID_IN_OFFCUT) for w in warnings), warnings
+    assert cfg['HATCH_ENABLED'] and all(w.startswith((LID_IN_OFFCUT, TURN_BACK_OVER)) for w in warnings), warnings
     b = C.build_all(cfg, "TEST", warnings)
     assert b.passed, b.report
     assert "BACK_PANEL_HATCH_CUT.vTEST.svg" in b.files and "HATCH_LID.vTEST.svg" in b.files, list(b.files)
@@ -714,7 +734,7 @@ def test_form_state_readouts():
         assert abs((said[3] if style == "pedestal" else said[0]) - (hi[0] - lo[0])) < 0.001, (style, said)
     cfg, warnings = C.config_from_form(dict(good, depth="12", stock_thk="15.2", finger_width="15.2"))
     cells, cell_mm = box_parts.box_joint(cfg)
-    assert (cells, round(cell_mm, 2), warnings) == (21, 14.51, []), (cells, cell_mm, warnings)
+    assert (cells, round(cell_mm, 2), len(warnings)) == (21, 14.51, 1), (cells, cell_mm, warnings)
     # Codex's hard case: 13 warnings at once.
     hard = dict(good, finger_width="5", window_w="41", window_h="41", hatch_width_pct="99", hatch_height_pct="99",
                 hatch_raise="0", bottom_hatch_enabled=True, bottom_hatch_w="40")
@@ -793,10 +813,10 @@ def test_codex_review_of_the_one_page_window():
         assert title in [n.title for n in form_state.gather(warnings)], warnings
 
     cfg, warnings = C.config_from_form(form_state.values_in_play(notched))
-    ramp = re.search(r"Ramp Angle of (\d+) degrees", warnings[0])[1]
+    ramp = re.search(r"Ramp Angle of (\d+) degrees", next(w for w in warnings if "notch" in w))[1]
     for angle, told in ((ramp, 0), (str(int(ramp) + 1), 1)):
         _, warnings = C.config_from_form(form_state.values_in_play(dict(notched, tilt_ramp_angle=angle)))
-        assert len(warnings) == told, (angle, warnings)
+        assert sum("notch" in w for w in warnings) == told, (angle, warnings)
 
     # The box with its own cleat, the wall's half hooked into the same space.
     cfg, _ = C.config_from_form(dict(good, cleats_enabled=True))
@@ -2015,7 +2035,7 @@ def test_hinged_lid_cut():
     gap = 0.08
     on_cfg, warnings = C.config_from_form(form(hinged_lid_enabled=True, lid_gap=str(gap), hinge_side="left", **base))
     assert on_cfg['HINGED_LID'] and on_cfg['HINGE_SIDE'] == "left"
-    assert all(w.startswith(LID_IN_OFFCUT) for w in warnings), warnings
+    assert all(w.startswith((LID_IN_OFFCUT, TURN_BACK_OVER)) for w in warnings), warnings
     on = C.build_all(on_cfg, "TEST")
     assert on.passed, on.report
     changed = {name for name in off.files if off.files[name] != on.files[name]}

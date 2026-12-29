@@ -126,6 +126,7 @@ _KINDS = (
     (4, r"^Window \w+ reduced", "Window made smaller"),
     (4, r"^Window \w+ [\d.]+", "Thin edge around the window"),
     (5, r"^The joint roundover is left out", "Machine roundover left out"),
+    (4, r"^Turn the back panel over", "Turn the back panel over for the lid's recess"),
     (4, r"^Cut the rear access lid before the window", "Cut the rear access lid before the window"),
     (3, r"^The bin fronts get a notch", "No hand slot in the bins"),
     (5, r"^An empty bin is nearly balanced", "Bins may fall open"),
@@ -150,6 +151,8 @@ def gather(warnings):
                 break
         if detail.startswith(title + ", or "):      # the rest of a sentence the title begins
             detail = "Or " + detail[len(title) + 5:]
+        elif detail.startswith(title + ". "):
+            detail = detail[len(title) + 2:]
         notice = found.setdefault((title or warning), Notice(rank, title or "Note", order=len(found)))
         notice.details.append(detail)
     smaller = found.get("Window made smaller")

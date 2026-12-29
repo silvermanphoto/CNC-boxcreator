@@ -30,7 +30,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.89"
+APP_VERSION = "1.90"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -407,6 +407,12 @@ def config_from_form(values):
     for problem in validate_rear_hatch(cfg):
         warnings.append("Rear access panel left out: " + problem)
         cfg['HATCH_ENABLED'] = False
+    if cfg['HATCH_ENABLED']:
+        # CNC-201: the edge step is in the panel's inside face and the lid's recess in its
+        # outside face. "Top", not "side to side": the layout may have turned the panel.
+        warnings.append("Turn the back panel over for the lid's recess. Cut everything else on it with the inside face "
+                        "up. Then turn it about its vertical centerline, its top edge still at the top, line it up "
+                        "again on its edges, and cut RABBET OTHER FACE.")
     if cfg['HATCH_ENABLED'] and hatch_lid_nests(*rear_hatch_lid_in(cfg), cfg):
         # CNC-13: once the window is cut, the offcut holding a nested lid is loose.
         warnings.append("Cut the rear access lid before the window, or tab the window: the lid comes out of its offcut.")
