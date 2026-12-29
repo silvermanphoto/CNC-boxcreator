@@ -92,6 +92,7 @@ def run_test():
     test_cnc02_rear_hatch()
     test_cnc02_bottom_hatch()
     test_cnc04_nested_lid_routing()
+    test_cnc202_cnc207_access_lids()
     test_cnc05_sheet_edges()
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
@@ -219,6 +220,14 @@ def circles(svg):
         r'<circle cx="([-\d.]+)" cy="([-\d.]+)" r="([-\d.]+)"', svg)]
 
 
+def lid_rects(svg):
+    """A lid file's outline and plug as (x, y, w, h), and the outer boundary of its step."""
+    outer, plug = [(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)) for xs, ys in
+                   (zip(*C.box_model.path_points(d)) for d in re.findall(r'<path d="([^"]*)"', svg)[:2])]
+    (boundary,) = rects(svg)
+    return outer, plug, boundary
+
+
 def test_cnc02_rear_hatch():
     # CNC-02 port of the January v1.26 rear access panel: 0.64" lip, four 9/32" holes centered
     # in the back panel's lip, 0.2" lid holes on the same centers, lid file named HATCH_LID;
@@ -234,7 +243,7 @@ def test_cnc02_rear_hatch():
     holes = circles(fb["BACK_PANEL_HATCH_CUT.vT.svg"])
     assert len(holes) == 4 and all(abs(r - 0.140625) < 2e-4 for _, _, r in holes), holes
     assert abs(holes[0][0] - (sx + 0.32)) < 2e-4 and abs(holes[0][1] - (sy + 0.32)) < 2e-4
-    (lx, ly, lw, lh), (px, py, pw, ph) = rects(fb["HATCH_LID.vT.svg"])
+    (lx, ly, lw, lh), (px, py, pw, ph), _ = lid_rects(fb["HATCH_LID.vT.svg"])
     fit = 0.4 / 25.4
     assert abs(lw - (sw - fit)) < 2e-4 and abs(pw - (ow - fit)) < 2e-4 and abs((px - lx) - 0.64) < 2e-4
     lid_holes = circles(fb["HATCH_LID.vT.svg"])
@@ -274,7 +283,7 @@ def test_cnc02_bottom_hatch():
     assert len(holes) == 4 and all(abs(r - 0.140625) < 2e-4 for _, _, r in holes), holes
     assert abs(holes[0][0] - (sx + 0.390625)) < 2e-4 and abs(holes[0][1] - (sy + 0.390625)) < 2e-4
     fit = 0.4 / 25.4
-    (lx, ly, lw, lh), (px, py, pw, ph) = rects(lid)
+    (lx, ly, lw, lh), (px, py, pw, ph), _ = lid_rects(lid)
     assert abs(lw - (sw - fit)) < 2e-4 and abs(lh - (sh - fit)) < 2e-4 and abs((px - lx) - 0.6) < 2e-4
     lid_c = circles(lid)
     lid_holes = [c for c in lid_c if abs(c[2] - 0.1) < 2e-4]
@@ -289,7 +298,7 @@ def test_cnc02_bottom_hatch():
     assert len(nema) == 1 and nema[0].count("A ") == 4, "NEMA 17 pocket path missing"
     svg = build(cfg)
     assert path_of(svg, "BOTTOM_HATCH_LID_OUTSIDE_CUTS").count("M ") == 1
-    assert path_of(svg, "BOTTOM_HATCH_LID_RABBET").count("M ") == 2, "lid step + motor pocket should be pockets"
+    assert path_of(svg, "BOTTOM_HATCH_LID_RABBET").count("M ") == 3, "the plug's line, the motor pocket and the step's outer boundary should be pockets"
     assert path_of(svg, "BOTTOM_HATCH_LID_HOLE").count("M ") == 8, "4 lid holes + 4 motor holes"
     assert path_of(svg, "BOTTOM_HOLE").count("M ") == 4, "the rail's four lip holes"
     ok, report = C.verify_dimensions(svg, C.CONFIG)
@@ -300,15 +309,43 @@ def test_cnc02_bottom_hatch():
 
 def test_cnc04_nested_lid_routing():
     # CNC-04: a rear-hatch lid nested in the front window keeps its toolpath types:
-    # one outside cut (the lid outline), one pocket (its step) and four holes.
+    # one outside cut (the lid outline), its step (the plug's line and the outer boundary)
+    # and four holes.
     cfg = copy.deepcopy(BASE)
     cfg.update({"HATCH_ENABLED": True, "HATCH_WIDTH_PCT": 50.0, "HATCH_HEIGHT_PCT": 33.0,
                 "HATCH_RAISE_IN": 0.0, "WINDOW_ENABLED": True})
     svg = build(cfg)
     names = [re.search(r'data-name="([^"]*)"', l).group(1)
              for l in svg.splitlines() if re.search(r'id="FRONT_\w+_\d+"', l)]
-    assert names.count("OUTSIDE CUTS") == 1 and names.count("RABBET") == 1 and names.count("HOLE") == 4, names
-    print("  PASS [CNC-04] nested lid: 1 outside cut, 1 pocket step, 4 holes")
+    assert names.count("OUTSIDE CUTS") == 1 and names.count("RABBET") == 2 and names.count("HOLE") == 4, names
+    print("  PASS [CNC-04] nested lid: 1 outside cut, 1 step of two lines, 4 holes")
+
+
+def test_cnc202_cnc207_access_lids():
+    # CNC-202: between a lid's two RABBET lines lies its whole lip and none of its plug, on
+    # the rear lid, a lid nested in the window and the bottom lid. CNC-207: each corner of
+    # the lid and its plug goes into the recess or opening the bit leaves for it.
+    for bit in ("0.125", "0.25", "0.5"):
+        for label, changes in (("both", dict(depth="8", bottom_hatch_enabled=True, bottom_hatch_w="4", bottom_hatch_x_pct="15")),
+                               ("nested", dict(window_w="30", window_h="30"))):
+            cfg, _ = C.config_from_form(form(tool_primary=bit, **changes))
+            b = C.build_all(cfg, "T")
+            assert b.passed, b.report
+            pairs = [("HATCH_LID.vT.svg", "BACK_PANEL_HATCH_CUT.vT.svg")]
+            pairs += [("BOTTOM_RAIL_HATCH_LID.vT.svg", "BOTTOM_RAIL_HATCH_CUT.vT.svg")] if label == "both" else []
+            for lid, cut in pairs:
+                outer, plug, step = lid_rects(b.files[lid])
+                assert all(abs(outer[i] - step[i] - o) < 2e-4 for i, o in ((0, 0.2), (1, 0.2), (2, -0.4), (3, -0.4))), (lid, outer, step)
+                assert plug[0] > outer[0] and plug[2] < outer[2], (lid, outer, plug)
+                opening, shelf = rects(b.files[cut])[:2]
+                radii = [float(r) for d in re.findall(r'<path d="([^"]*)"', b.files[lid])[:2] for r in re.findall(r"A ([\d.]+) ", d)]
+                assert len(radii) == 8 and min(radii) >= float(bit) / 2 - 1e-4, (lid, radii)
+                for piece, hole in ((outer, shelf), (plug, opening)):
+                    gap = (hole[2] - piece[2]) / 2      # the arc's middle against the recess's round corner
+                    assert gap >= -1e-4 and (min(radii) - float(bit) / 2) * (2 ** 0.5 - 1) + gap * 2 ** 0.5 >= -1e-4, (lid, bit, gap)
+            lines = [l for l in b.files[b.master_key].splitlines() if re.search(r'id="FRONT_RABBET_\d+"', l)]
+            assert len(lines) == (2 if label == "nested" else 0), lines
+    print("  PASS [CNC-202, CNC-207] each access lid's step is the lip round its plug, and its corners enter their recess")
 
 
 

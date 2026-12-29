@@ -2,7 +2,7 @@
 Carbide Create mills from, and checks that layout for parts off a sheet or overlapping."""
 
 import re
-from utils import convert_to_inches
+from utils import convert_to_inches, POCKET_OVERRUN_IN
 from box_parts import (CONFIG, f, STROKE_WIDTH, COLOR_HOLES, COLOR_RABBETS, COLOR_POCKETS,
                        hatch_lid_nests, bottom_hatch_lid_size_in)
 
@@ -481,7 +481,6 @@ def verify_dimensions(master_svg, config, extra_problems=None):
     # CNC-101: a hole, pocket, rebate, window or score that reaches past its own part's
     # outside cut is cut into a neighbor or into bare sheet. A pocket that runs out through
     # an edge may pass it by POCKET_OVERRUN_IN, as the table and bin parts draw them.
-    from table_parts import POCKET_OVERRUN_IN
     for part, name, box in features:
         o = outlines.get(part)
         tol = POCKET_OVERRUN_IN + 1e-4 if name == "RABBET" else 1e-4

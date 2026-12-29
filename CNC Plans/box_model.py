@@ -37,7 +37,7 @@ import re
 from bisect import bisect_left, bisect_right
 
 from box_parts import (CONFIG, ROUNDOVER_RADIUS, generate_front_bezel_parts, generate_rail_parts,
-                       generate_back_panel_parts, generate_french_cleats)
+                       generate_back_panel_parts, generate_french_cleats, lid_corner_radius_in)
 from sheet_layout import path_points
 from utils import MARGIN_INCHES, convert_to_inches
 
@@ -838,13 +838,26 @@ def _foot_section(x_from, x_to, edge, T, f):
     return clean_ring(pts)
 
 
+def _lid_boxes(lid_svg):
+    """(x, y, w, h) of a lid's outline and of its plug, the first two paths of its file."""
+    boxes = []
+    for pts in _paths(lid_svg)[:2]:
+        x0, y0 = _origin_of(pts)
+        boxes.append((x0, y0, max(p[0] for p in pts) - x0, max(p[1] for p in pts) - y0))
+    return boxes
+
+
 def _lid(name, thickness, outer, plug, cuts, radius, grain, origin, ex, ey, ez):
-    """An access panel's lid: a lip plate over a smaller plug, each half the stock."""
+    """An access panel's lid: a lip plate over a smaller plug, each half the stock, their
+    corners round as they are cut."""
     part = Part(name, thickness, grain, origin, ex, ey, ez)
     half = thickness / 2.0
     part.nominal = rect_ring(*outer)
-    sliced(part, None, cuts, radius,
-           steps=[(rect_ring(*plug), 0.0, half), (rect_ring(*outer), half, thickness)])
+
+    def rounded(box):       # a hole's corners are inside corners, so turned that way round they are rounded
+        return clean_ring(round_inside_corners(rect_ring(*box, hole=True), lid_corner_radius_in()))
+
+    sliced(part, None, cuts, radius, steps=[(rounded(plug), 0.0, half), (rounded(outer), half, thickness)])
     return part
 
 
@@ -972,11 +985,11 @@ def _build(cfg):
 
         lid_svg = _file(files, name + "_HATCH_LID")
         if lid_svg:
-            (lx, ly, lw, lh), (px, py, pw, ph) = _rects(lid_svg)[:2]
+            (lx, ly, lw, lh), (px, py, pw, ph) = _lid_boxes(lid_svg)
             circles = [(cx - lx, cy - ly, r) for cx, cy, r in _circles(lid_svg)]
             lid_cuts = [(circle_ring(cx, cy, r), half, T, False) for cx, cy, r in circles[:4]]
             lid_cuts += [(circle_ring(cx, cy, r), 0.0, T, False) for cx, cy, r in circles[4:]]
-            for pts in _paths(lid_svg):
+            for pts in _paths(lid_svg)[2:]:     # the motor's pocket
                 lid_cuts.append((_shift(pts, lx, ly), 0.0, pocket, True))
             # Centered in the shelf, plug up into the opening, wiring channel to the back.
             cx_box = -W / 2.0 + T + (sx - m) + sw / 2.0
@@ -1007,7 +1020,7 @@ def _build(cfg):
 
     if hatch:
         lid_svg = _file(files, "HATCH_LID")
-        (lx, ly, lw, lh), (px, py, pw, ph) = _rects(lid_svg)[:2]
+        (lx, ly, lw, lh), (px, py, pw, ph) = _lid_boxes(lid_svg)
         lid_cuts = [(circle_ring(cx - lx, cy - ly, r), half, T, False) for cx, cy, r in _circles(lid_svg)]
         top_z = H / 2.0 - (sy - oy) - (sh - lh) / 2.0
         parts.append(_lid("HATCH_LID", T, (0.0, 0.0, lw, lh), (px - lx, py - ly, pw, ph),

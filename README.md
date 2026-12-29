@@ -67,7 +67,8 @@ whole piece turns about its own center; zoomed in (up to 12 times), it turns abo
 double-click to return to the last view chosen above the picture. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
 corners for Carbide Create, except at the finger joints of the four rails (see
-"Joint roundover on the machine" below). A socket's corners are drawn at 1/8 in, the radius of the
+"Joint roundover on the machine" below) and on the access panels' lids, whose corners are round so that
+they drop into their recesses. A socket's corners are drawn at 1/8 in, the radius of the
 hand roundover, or at the bit's radius where that is larger, so each rounded finger fills its socket. It also shows the joints as they are after the hand
 step that follows the cut: every internal cut rounded over on both faces
 with a 1/8 in radius pilot roundover bit (Whiteside #1980) in a trim router, down each finger's side,

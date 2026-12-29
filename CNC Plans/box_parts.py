@@ -10,7 +10,7 @@ Nothing here imports the window."""
 
 import math
 from utils import (convert_to_inches, MARGIN_INCHES, CLEAT_MAX_LEN_IN, CLEAT_HOLE_FRACTIONS,
-                   REAR_HATCH_FLANGE_IN, BOTTOM_HATCH_FLANGE_IN)
+                   REAR_HATCH_FLANGE_IN, BOTTOM_HATCH_FLANGE_IN, POCKET_OVERRUN_IN)
 
 # ==============================================================================
 # CONSTANTS - Carbide Create Color Coding
@@ -249,6 +249,26 @@ def _rounded_path(points, radii, closed=True):
     if closed:
         cmds.append("Z")
     return " ".join(cmds)
+
+
+def lid_outline_d(x, y, w, h):
+    """An access lid's outline or its plug's, as one path with rounded corners. The recess
+    and the opening it drops into are cut with corners as round as the bit, so the lid's
+    are drawn at ROUNDOVER_RADIUS, or at the bit's radius where that is larger (CNC-207)."""
+    r = min(lid_corner_radius_in(), w / 2.0, h / 2.0)
+    return _rounded_path([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], [r] * 4)
+
+
+def lid_corner_radius_in():
+    return max(ROUNDOVER_RADIUS, convert_to_inches(CONFIG.get('TOOL_D_PRIMARY', 6.35)) / 2.0)
+
+
+def lid_step_boundary(x, y, w, h):
+    """The outer boundary of a lid's step, drawn past the lid's outline into the waste. With
+    the plug's line inside it, the pocket is the lip between the two (CNC-202: the plug's
+    line alone pocketed the plug). It is the last shape of a lid's file."""
+    o = POCKET_OVERRUN_IN
+    return create_rect(x - o, y - o, w + 2 * o, h + 2 * o, COLOR_RABBETS)
 
 
 def joint_cut_paths(path_d, stock_thk, with_roundover=True):
@@ -990,13 +1010,13 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
         lid_elements.append(create_svg_header(l_can_w, l_can_h, f"{rail_name}_HATCH_LID"))
 
         # Perimeter (shrunk for fit)
-        lid_elements.append(create_rect(lx, ly, lid_w, lid_h, COLOR_PERIMETER))
+        lid_elements.append(create_path(lid_outline_d(lx, ly, lid_w, lid_h), COLOR_PERIMETER))
 
         # Rabbet (Plug). Inner = Opening - fit so the plug enters the hole;
         # flange width preserved because outer and plug shrink equally.
         lr_x = lx + flange_w
         lr_y = ly + flange_w
-        lid_elements.append(create_rect(lr_x, lr_y, bh_w_in - gg_in, bh_h_in - gg_in, COLOR_RABBETS))
+        lid_elements.append(create_path(lid_outline_d(lr_x, lr_y, bh_w_in - gg_in, bh_h_in - gg_in), COLOR_RABBETS))
 
         # Lid holes on the rail holes' centers (smaller diameter). The lid is gg_in
         # smaller than the shelf, so from its own corner the offset is
@@ -1052,6 +1072,8 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
         m_off = nema_mount_in / 2.0
         for dx, dy in ((-m_off, -m_off), (m_off, -m_off), (-m_off, m_off), (m_off, m_off)):
             lid_elements.append(create_circle(cx + dx, cy + dy, nema_hole_r_in, COLOR_HOLES))
+
+        lid_elements.append(lid_step_boundary(lx, ly, lid_w, lid_h))
 
         lid_elements.append(create_svg_footer())
 
@@ -1209,13 +1231,13 @@ def generate_back_panel_parts(version):
         lid_elements.append(create_svg_header(lid_canvas_w, lid_canvas_h, f"HATCH_LID"))
 
         # Perimeter (Outer Size of Lid, shrunk for fit)
-        lid_elements.append(create_rect(lx, ly, lid_out_w, lid_out_h, COLOR_PERIMETER))
+        lid_elements.append(create_path(lid_outline_d(lx, ly, lid_out_w, lid_out_h), COLOR_PERIMETER))
 
         # Rabbet (Inner Cut to make the Step). Plug = opening - fit so it enters the hole;
         # flange width is preserved (= flange_w) because both outer and plug shrink equally.
         lid_rab_x = lx + flange_w
         lid_rab_y = ly + flange_w
-        lid_elements.append(create_rect(lid_rab_x, lid_rab_y, hatch_open_w - lid_fit, hatch_open_h - lid_fit, COLOR_RABBETS))
+        lid_elements.append(create_path(lid_outline_d(lid_rab_x, lid_rab_y, hatch_open_w - lid_fit, hatch_open_h - lid_fit), COLOR_RABBETS))
 
         # January v1.26: 0.2" lid holes on the same centers as the panel holes. The lid is
         # lid_fit smaller than the shelf, so measured from its own corner the offset is
@@ -1227,6 +1249,8 @@ def generate_back_panel_parts(version):
                        (lx + lid_hole_off, ly + lid_out_h - lid_hole_off),
                        (lx + lid_out_w - lid_hole_off, ly + lid_out_h - lid_hole_off)):
             lid_elements.append(create_circle(hx, hy, lid_hole_r, COLOR_HOLES))
+
+        lid_elements.append(lid_step_boundary(lx, ly, lid_out_w, lid_out_h))
 
         lid_elements.append(create_svg_footer())
         files[f"HATCH_LID.v{version}.svg"] = "\n".join(lid_elements)

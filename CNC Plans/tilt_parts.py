@@ -47,8 +47,8 @@ inside forever. There won't be much."), so nothing else is cut for it.
 import math
 
 from box_parts import f, create_path, create_circle, COLOR_PERIMETER, COLOR_HOLES, COLOR_POCKETS, COLOR_WINDOW
-from table_parts import Outline, _Collector, _svg, seat_radius, POCKET_OVERRUN_IN
-from utils import MARGIN_INCHES, convert_to_inches
+from table_parts import Outline, _Collector, _svg, seat_radius
+from utils import MARGIN_INCHES, POCKET_OVERRUN_IN, convert_to_inches
 
 TILT_GAP_IN = 0.125           # between a front and the case above it
 TILT_FOOT_GAP_IN = 0.1875     # under a front and its bin: the front's bottom corner dips as it opens

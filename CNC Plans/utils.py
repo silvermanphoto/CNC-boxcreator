@@ -17,6 +17,10 @@ CLEAT_HOLE_FRACTIONS = (0.05, 1 / 3, 2 / 3, 0.95)
 REAR_HATCH_FLANGE_IN = 0.64
 BOTTOM_HATCH_FLANGE_IN = 0.6
 
+# A pocket that runs out through an edge goes this far past it: under half the 0.5 in
+# between parts, so two such pockets never meet (v1.81).
+POCKET_OVERRUN_IN = 0.2
+
 def convert_to_inches(value_mm):
     """Convert mm to inches"""
     return value_mm / 25.4
