@@ -107,6 +107,7 @@ def run_test():
     test_cnc19_preview_hatch_matches_cut()
     test_cnc39_cnc40_motor_holes_and_center()
     test_cnc44_one_blender_script()
+    test_cnc211_blender_script_keeps_the_selection()
     test_cnc28_sheet_margins()
     test_cnc31_layout_check_measures_rectangles()
     test_cnc34_page_spans_every_sheet()
@@ -1246,6 +1247,65 @@ def test_cnc44_one_blender_script():
         for key, on in (("CLEATS_ENABLED", cleats), ("HATCH_ENABLED", rear), ("BOTTOM_HATCH_ENABLED", bottom)):
             assert f"'{key}': {on}," in files["OPEN_ME_IN_TRIVISION_vT.py"], (key, on)
     print("  PASS [CNC-44] one Blender script; it draws the cleats and access panels the box has, and no others")
+
+
+def test_cnc211_blender_script_keeps_the_selection():
+    # CNC-211: the script works in Object mode with nothing of the scene selected, and puts
+    # the mode, the selection and the active object back, also when it stops with an error.
+    # The function is run from the generated script on a stand-in for Blender.
+    import ast
+    from types import SimpleNamespace as NS
+
+    class Thing:
+        def __init__(self, chosen):
+            self.chosen, self.mode = chosen, 'OBJECT'
+
+        def select_get(self):
+            return self.chosen
+
+        def select_set(self, on):
+            self.chosen = on
+
+    class Things(list):
+        active = None
+
+    cfg, warnings = C.config_from_form(form(width="24", height="18", depth="6"))
+    tree = ast.parse(C.build_all(cfg, "T", warnings).files["OPEN_ME_IN_TRIVISION_vT.py"])
+    keep = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "add_box_keeping_the_selection")
+    assert ast.unparse(tree.body[-1].body[0]) == "add_box_keeping_the_selection()"
+    for mode, has_active, fails in (('OBJECT', True, False), ('EDIT', True, False), ('EDIT', True, True), ('OBJECT', False, False)):
+        prism, twin, other = Thing(True), Thing(True), Thing(False)
+        things = Things([prism, twin, other])
+        things.active = prism if has_active else None
+        prism.mode = twin.mode = mode
+
+        def mode_set(mode):
+            for t in things:
+                if t.chosen or t is things.active:
+                    t.mode = mode
+
+        space = {'bpy': NS(context=NS(view_layer=NS(objects=things)), ops=NS(object=NS(mode_set=mode_set)))}
+        exec(compile(ast.Module([keep], []), "script", "exec"), space)
+        seen = []
+
+        def work():
+            seen.append([(t.chosen, t.mode) for t in things])
+            part = Thing(True)
+            things.append(part)
+            things.active = part
+            if fails:
+                raise RuntimeError("stopped")
+
+        space['create_shadowbox_assembly'] = work
+        try:
+            space['add_box_keeping_the_selection']()
+            assert not fails
+        except RuntimeError:
+            assert fails
+        assert seen == [[(False, 'OBJECT')] * 3], (mode, seen)
+        assert [t.chosen for t in things] == [True, True, False, False] and things.active is (prism if has_active else None)
+        assert [t.mode for t in things] == [mode, mode, 'OBJECT', 'OBJECT'], [t.mode for t in things]
+    print("  PASS [CNC-211] the Blender script leaves what was selected alone, and selected again, in the mode it found")
 
 
 def test_cnc39_cnc40_motor_holes_and_center():

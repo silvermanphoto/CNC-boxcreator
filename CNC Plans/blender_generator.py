@@ -444,6 +444,30 @@ def create_hatch_lid(name, w, h, thk, flange_w, collection):
     bm.free()
     return obj
 
+def add_box_keeping_the_selection():
+    """Add the box in Object mode with nothing selected, then put back the mode, the
+    selection and the active object. The steps that apply a transform or set an origin act
+    on everything selected, so a part of the scene left selected lost its pivot and
+    rotation (CNC-211)."""
+    layer = bpy.context.view_layer
+    active = layer.objects.active
+    mode = active.mode if active else 'OBJECT'
+    if mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    selected = [obj for obj in layer.objects if obj.select_get()]
+    for obj in layer.objects:
+        obj.select_set(False)
+    try:
+        create_shadowbox_assembly()
+    finally:
+        for obj in layer.objects:
+            obj.select_set(False)
+        for obj in selected:
+            obj.select_set(True)
+        layer.objects.active = active
+        if mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode=mode)
+
 def create_shadowbox_assembly():
     print("=" * 60)
     print("Creating Shadowbox in TRIVISION Mode")
@@ -680,6 +704,6 @@ def create_shadowbox_assembly():
                         space.shading.use_scene_world = True
 
 if __name__ == "__main__":
-    create_shadowbox_assembly()
+    add_box_keeping_the_selection()
 '''
     return script

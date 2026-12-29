@@ -17,6 +17,7 @@
 - The review and fix reports in the project root are public along with the repo. New review reports go in the private overseer folder named above.
 
 ## Current state (2026-12-29)
+- v1.95, **CNC-211**: the Blender script runs in Object mode with nothing selected and then puts back the mode, the selection and the active object (`add_box_keeping_the_selection`); before, a selected part of the open scene lost its pivot and rotation. Tested with a stand-in for `bpy`, not yet in Blender.
 - v1.94, **CNC-209**: a part longer than the 48.7 in the bit travels (`MACHINE_REACH_IN` in `sheet_layout.py`, his Shapeoko 5 Pro 4 x 4; the bit's width counts) brings one warning naming it, in the window, the result dialog and the table and bin notes. It is not a layout problem: a long part can be cut by sliding the sheet.
 - v1.93, **CNC-205**: bins whose ramp would run through the pivot pin's hole (a low ramp in a shallow case) are refused with a sentence naming Ramp Angle and Depth (`tilt_dims`).
 - v1.92, **CNC-208**: the bench's sockets are wider than its fingers by the Glue Gap, as a box's are; they were twice that (`_finger_spans`).
