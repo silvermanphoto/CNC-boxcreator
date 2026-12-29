@@ -211,9 +211,10 @@ def _finger_checks(cfg, warnings, d):
     if cfg['GLUE_GAP_IN'] >= d['cell'] / 2:
         raise InputError(f"{_label('table_glue_gap')} ({cfg['GLUE_GAP_IN']:.4f} in) must be less than half a finger "
                          f"({d['cell'] / 2:.4f} in).")
-    if cfg['TOOL_D_IN'] > d['cell'] + cfg['GLUE_GAP_IN'] + 1e-9:
+    socket = d['cell'] + cfg['GLUE_GAP_IN'] / 2
+    if cfg['TOOL_D_IN'] > socket + 1e-9:
         warnings.append(f"The {_label('table_tool')} ({cfg['TOOL_D_IN']:.4g} in) is wider than a socket in the corners "
-                        f"({d['cell'] + cfg['GLUE_GAP_IN']:.3f} in), so it cannot cut them. Use a smaller bit or "
+                        f"({socket:.3f} in), so it cannot cut them. Use a smaller bit or "
                         f"a larger {_label('table_finger_width')}.")
 
 

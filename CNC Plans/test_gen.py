@@ -95,6 +95,7 @@ def run_test():
     test_cnc202_cnc207_access_lids()
     test_cnc201_back_panel_is_cut_from_both_faces()
     test_cnc203_pedestal_seats_under_its_top()
+    test_cnc208_bench_sockets_are_one_glue_gap_wider()
     test_cnc05_sheet_edges()
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
@@ -388,6 +389,33 @@ def test_cnc203_pedestal_seats_under_its_top():
                   if (y0 > y) != (y1 > y)]
             assert max(xs) - min(xs) <= arm + 1e-9, (changes, panel, max(xs) - min(xs), arm)
     print("  PASS [CNC-203] the pedestal's X goes the full half stock into the pocket under its top")
+
+
+def test_cnc208_bench_sockets_are_one_glue_gap_wider():
+    # CNC-208: a socket in the bench's top is wider than the side's finger by the Glue Gap,
+    # and a socket in the side than the top's finger, as in a box. Read from the cut files.
+    for gap in (0.0, 0.01, 0.03):
+        cfg, _ = TB.table_config_from_form(style_form("waterfall", table_glue_gap=str(gap)))
+        files = TB.build_table(cfg, "T").files
+
+        def widths(stem):
+            """The widths across the depth of an end's fingers and of the sockets between
+            them, half a stock in from the end. The two outer spans are left out: the top's
+            are fingers at the bench's edges, narrowed on one side only."""
+            ring = C.box_model.path_points(re.search(r'<path d="([^"]*)"', files[stem + "_PERIMETER.vT.svg"]).group(1))
+            x = min(p[0] for p in ring) + cfg['STOCK_IN'] / 2
+            ys = sorted(y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]) if (x0 > x) != (x1 > x))
+            spans = [b - a for a, b in zip(ys, ys[1:])]
+            return spans[2:-1:2], spans[1:-1:2]
+
+        top_fingers, top_sockets = widths("BENCH_TOP")
+        side_fingers, side_sockets = widths("BENCH_SIDE_LEFT")
+        assert min(map(len, (top_fingers, top_sockets, side_fingers, side_sockets))) > 3
+        for sockets, fingers in ((top_sockets, side_fingers), (side_sockets, top_fingers)):
+            for s in sockets:
+                for fw in fingers:
+                    assert abs(s - fw - gap) < 3e-4, (gap, sockets, fingers)
+    print("  PASS [CNC-208] each of the bench's sockets is wider than its finger by the Glue Gap")
 
 
 def test_cnc05_sheet_edges():
@@ -2929,6 +2957,8 @@ def test_tilt_bins_refuse_what_cannot_be_built():
              (dict(tilt_open_angle="60", tilt_ramp_angle="35", tilt_ledge="7", depth="18", height="30"),
               "leaves no room for the bin to swing"),
              (dict(tilt_ramp_angle="75", depth="6", height="60"), "there is no room for the ramp"),
+             (dict(height="30", depth="9", tilt_ramp_angle="35", tilt_open_angle="20"),      # CNC-205
+              "at a Ramp Angle of 35 degrees the ramp runs into the pivot pin. Enter a steeper Ramp Angle or a larger Depth."),
              (dict(tilt_ramp_angle="80", tilt_ledge="1.3", depth="5.5", height="80"), "no room under the ramp for the stop pin's slot")]
     for changes, sentence in cases:
         said = input_error(console_form(**changes))

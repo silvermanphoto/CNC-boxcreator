@@ -17,6 +17,8 @@
 - The review and fix reports in the project root are public along with the repo. New review reports go in the private overseer folder named above.
 
 ## Current state (2026-12-29)
+- v1.93, **CNC-205**: bins whose ramp would run through the pivot pin's hole (a low ramp in a shallow case) are refused with a sentence naming Ramp Angle and Depth (`tilt_dims`).
+- v1.92, **CNC-208**: the bench's sockets are wider than its fingers by the Glue Gap, as a box's are; they were twice that (`_finger_spans`).
 - v1.91, **CNC-203**: the pedestal's panels stand upright for the half stock (and 1/32 in) that sits in the pocket under the top (`seat_v` in `pedestal_panel`); sloping to the very top edge, they stopped in the pocket 0.3 in short.
 - v1.90, **CNC-201**: the back panel's shelf for the rear lid is cut in its outside face and its edge step in its inside face, so the shelf has its own toolpath, `RABBET OTHER FACE`, and a warning says how to turn the panel over. The bottom rail's shelf stays in `RABBET` (same face as the rest of the rail's cuts). Do not move the shelf to the inside face: that would trap the lid.
 - v1.89 fixes two findings of the review on Opus 5.6 (its report is in the private overseer folder, `reviews/2026-12-opus-5-6/`). **CNC-202**: both access lids' step is now two `RABBET` lines, the plug's and an outer boundary 0.2 in past the lid (`lid_step_boundary`, the last shape of a lid's file); the plug's line alone pocketed the plug and left the lip. **CNC-207**: the lid's outline and plug have round corners (`lid_outline_d`), so they drop into recesses the bit leaves round. They are paths now, not rects: `box_model._lid_boxes` reads them.

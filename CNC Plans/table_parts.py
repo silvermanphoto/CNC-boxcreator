@@ -524,13 +524,15 @@ def waterfall_dims(cfg):
 
 def _finger_spans(d, keep_even):
     """The spans across the depth where a part keeps its finger: (from, to) for each
-    cell it keeps, narrowed by half the Glue Gap on each inner side."""
+    cell it keeps, narrowed by a quarter of the Glue Gap on each inner side. The mating
+    part is narrowed alike, so each socket is wider than its finger by the Glue Gap, as in
+    a box (CNC-208: half on each side made it twice the gap)."""
     n, c, g = d['cells'], d['cell'], d['gap']
     spans = []
     for i in range(n):
         if (i % 2 == 0) == keep_even:
-            a = i * c + (g / 2 if i > 0 else 0.0)
-            b = (i + 1) * c - (g / 2 if i < n - 1 else 0.0)
+            a = i * c + (g / 4 if i > 0 else 0.0)
+            b = (i + 1) * c - (g / 4 if i < n - 1 else 0.0)
             spans.append((a, b))
     return spans
 
@@ -584,7 +586,7 @@ def waterfall_roundover_problem(d):
     need = 2 * ROUNDOVER_RADIUS
     if d['T'] < need - 1e-9:
         return f"the stock is {d['T']:.3f} in thick and the roundover needs {need:g} in"
-    finger = d['cell'] - d['gap']
+    finger = d['cell'] - d['gap'] / 2
     if finger < need - 1e-9:
         return f"each finger is {finger:.3f} in wide and the roundover bit needs {need:g} in"
     return None
