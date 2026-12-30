@@ -38,8 +38,6 @@ def generate_trivision_script(version, config, rail_paths, geom_front, geom_back
     
     # Extract front bezel rim width
     front_rim_width_in = config.get('FRONT_RIM_WIDTH_IN', 0.3)
-    if 'FRONT_RIM_WIDTH_M' in config:
-         front_rim_width_in = config['FRONT_RIM_WIDTH_M'] / 0.0254
 
     # Convert to meters for Blender
     total_width_m = total_width_in * 0.0254
@@ -263,6 +261,29 @@ def create_simple_box(name, width_m, height_m, depth_m, collection):
     obj.dimensions = (width_m, depth_m, height_m)
     return obj
 
+def create_stepped_panel(name, width_m, height_m, thickness_m, rim_width_m, outward, collection):
+    """A front (outward -1) or back (outward +1) panel, centered on the origin. The outer half
+    of its thickness is width x height and covers the rails' edges; the inner half is
+    rim_width_m smaller on every side and sits inside the rails (CNC-213)."""
+    mesh = bpy.data.meshes.new(name + "_mesh")
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    bm = bmesh.new()
+    rings = []
+    for step, y in ((0, thickness_m/2), (0, 0), (rim_width_m, 0), (rim_width_m, -thickness_m/2)):
+        hw, hh = width_m/2 - step, height_m/2 - step
+        rings.append([bm.verts.new((x, y * outward, z)) for x, z in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))])
+    bm.faces.new(rings[0][::-1])
+    for near, far in zip(rings, rings[1:]):
+        for i in range(4):
+            j = (i + 1) % 4
+            bm.faces.new([near[i], near[j], far[j], far[i]])
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    return obj
+
 def create_cylinder_cutter(name, radius_m, depth_m, collection, segments=32):
     mesh = bpy.data.meshes.new(name + "_mesh")
     obj = bpy.data.objects.new(name, mesh)
@@ -339,7 +360,7 @@ def remove_hole_cap_faces(obj, hole_positions, y_front, y_back):
     return len(faces_to_delete)
 
 def create_front_bezel_with_window(name, width_m, height_m, thickness_m, window_w_m, window_h_m, rim_width_m, collection):
-    obj = create_simple_box(name, width_m, height_m, thickness_m, collection)
+    obj = create_stepped_panel(name, width_m, height_m, thickness_m, rim_width_m, -1, collection)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
@@ -375,7 +396,7 @@ def create_front_bezel_with_window(name, width_m, height_m, thickness_m, window_
     return obj
 
 def create_back_panel_with_holes(name, width_m, height_m, thickness_m, hole_positions, hole_radius_m, rim_width_m, collection):
-    obj = create_simple_box(name, width_m, height_m, thickness_m, collection)
+    obj = create_stepped_panel(name, width_m, height_m, thickness_m, rim_width_m, 1, collection)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
@@ -528,7 +549,7 @@ def create_shadowbox_assembly():
         cw = min(CONFIG['TOTAL_WIDTH_IN'] * 0.80, {CLEAT_MAX_LEN_IN}) * 0.0254
         ch = 4.0 * 0.0254
         screw_row_z = (total_h / 2.0) - (total_h / 3.0)
-        cleat_y = (box_d / 2.0) + stock_thk
+        cleat_y = (box_d / 2.0) + stock_thk/2   # the back panel's outside face
         cleat_z = screw_row_z - (ch / 2.0)
 
         parts['CLEAT_BOX'] = create_french_cleat("OUTSIDE_CLEAT_BOX", cw, ch, stock_thk, collection, is_wall_part=False)
@@ -562,8 +583,9 @@ def create_shadowbox_assembly():
     parts['BOTTOM'].location = (0, 0, -half_h + stock_thk/2)
     parts['LEFT'].location = (-finger_tip_x + stock_thk/2, 0, 0)
     parts['RIGHT'].location = (finger_tip_x - stock_thk/2, 0, 0)
-    parts['FRONT'].location = (0, -half_d - stock_thk/2, 0)
-    parts['BACK'].location = (0, half_d + stock_thk/2, 0)
+    # As cut: half of each panel's thickness sits inside the rails (CNC-213).
+    parts['FRONT'].location = (0, -half_d, 0)
+    parts['BACK'].location = (0, half_d, 0)
 
     # ACCESS PANELS (CNC-19). Cut once every part sits in its assembled place: the
     # cutters use assembled coordinates, and before that each part is still at the
@@ -608,7 +630,7 @@ def create_shadowbox_assembly():
         h_open_h = CONFIG['REAR_HATCH_OPEN_H_M']
         flange_w = CONFIG['REAR_HATCH_FLANGE_M']
         hatch_z = -half_h + CONFIG['REAR_HATCH_OPEN_BOTTOM_M'] + (h_open_h/2)
-        panel_mid_y = half_d + stock_thk/2
+        panel_mid_y = half_d
 
         # Opening, through the panel.
         cutter = create_simple_box("Hatch_Opening_Cut", h_open_w, h_open_h, stock_thk * 3, collection)
@@ -616,7 +638,7 @@ def create_shadowbox_assembly():
         apply_boolean_difference(parts['BACK'], cutter, delete_cutter=True)
         # Shelf: the outer half of the panel, the opening plus the lip each side.
         pocket_cutter = create_simple_box("Hatch_Pocket_Cut", h_open_w + 2*flange_w, h_open_h + 2*flange_w, stock_thk, collection)
-        pocket_cutter.location = (0, half_d + stock_thk, hatch_z)
+        pocket_cutter.location = (0, half_d + stock_thk/2, hatch_z)
         apply_boolean_difference(parts['BACK'], pocket_cutter, delete_cutter=True)
 
         # Lid: its lip plate outward in the shelf, its plug inward in the opening.

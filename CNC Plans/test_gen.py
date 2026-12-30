@@ -9,7 +9,7 @@ switch on stand-in fields.
 
 Run:  ../venv/bin/python3 test_gen.py     (from the "CNC Plans" folder)
 """
-import os, re, json, copy, sys, math, tempfile
+import contextlib, io, os, re, json, copy, sys, math, tempfile
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,6 +110,7 @@ def run_test():
     test_cnc44_one_blender_script()
     test_cnc211_blender_script_keeps_the_selection()
     test_cnc212_blender_window_is_cut()
+    test_cnc213_blender_box_is_as_deep_as_the_real_one()
     test_cnc28_sheet_margins()
     test_cnc31_layout_check_measures_rectangles()
     test_cnc34_page_spans_every_sheet()
@@ -1394,7 +1395,7 @@ def test_cnc212_blender_window_is_cut():
     cfg, warnings = C.config_from_form(form(width="40", height="30", depth="7", window_w="20", window_h="12"))
     space, meshes = script_names(C.build_all(cfg, "T", warnings).files["OPEN_ME_IN_TRIVISION_vT.py"])
     m, conf, cuts = 0.0254, space["CONFIG"], []
-    space["create_simple_box"] = MagicMock()
+    space["create_stepped_panel"] = MagicMock()
     space["min"] = space["max"] = lambda values: 0.0
     space["apply_boolean_difference"] = lambda part, cutter, delete_cutter: cuts.append(meshes[-1])
     space["create_front_bezel_with_window"]("F", 40 * m, 30 * m, 15 / 1000, conf["WINDOW_WIDTH_M"], conf["WINDOW_HEIGHT_M"],
@@ -1403,6 +1404,79 @@ def test_cnc212_blender_window_is_cut():
     want = 20 * 12 * 3 * 15 / 25.4
     assert abs(cuts[0].saved_volume / m ** 3 - want) < 0.01, (cuts[0].saved_volume / m ** 3, want)
     print("  PASS [CNC-212] the window's cutter in the Blender script is the window's size, its faces outward")
+
+
+def test_cnc213_blender_box_is_as_deep_as_the_real_one():
+    # CNC-213: in the Blender script each panel sits half its thickness inside the rails, as
+    # cut, and its inner half is smaller by the panel's own edge step. The assembly is run
+    # with a stand-in for each part that keeps its place; Y is front to back, front below 0.
+    from types import SimpleNamespace as NS
+    from unittest.mock import MagicMock
+    m = 0.0254
+
+    class Part:
+        def __init__(self, name, *args):
+            self.name, self.args, self.rotation_euler = name, args, NS(z=0.0)
+            self.dimensions, self.location, self.matrix_world = NS(x=1.0), (0, 0, 0), MagicMock()
+
+        def __setattr__(self, name, value):
+            if isinstance(value, tuple) and name in ("location", "rotation_euler"):
+                value = NS(x=value[0], y=value[1], z=value[2])
+            object.__setattr__(self, name, value)
+
+        def select_set(self, on):
+            pass
+
+    for lid, gap in ((False, "0"), (True, "0.5")):
+        cfg, warnings = C.config_from_form(form(
+            width="40", height="30", depth="7", window_w="20", window_h="12", cleats_enabled=True, hinged_lid_enabled=lid,
+            glue_gap=gap, glue_gap_unit="mm", hatch_enabled=True, hatch_width_pct="50", hatch_height_pct="33", hatch_raise="0.5"))
+        T = C.convert_to_inches(cfg["STOCK_THICKNESS"])
+        space, meshes = script_names(C.build_all(cfg, "T", warnings).files["OPEN_ME_IN_TRIVISION_vT.py"])
+        stepped_panel, front, back = (space.get(n) for n in ("create_stepped_panel", "create_front_bezel_with_window",
+                                                             "create_back_panel_with_holes"))
+        made, cuts = {}, []
+
+        def keep(name, *args, **kwargs):
+            made[name] = Part(name, *args)
+            return made[name]
+
+        for name in ("create_rail_with_rabbets", "create_front_bezel_with_window", "create_back_panel_with_holes",
+                     "create_french_cleat", "create_hatch_lid", "create_simple_box", "create_cylinder_cutter"):
+            space[name] = keep
+        space["create_plywood_materials"] = lambda: (None, None)
+        space["apply_end_grain_materials"] = lambda *args: None
+        space["parse_svg_path"] = lambda path: []
+        space["apply_boolean_difference"] = lambda part, cutter, delete_cutter: cuts.append((part.name, cutter))
+        space["bpy"].data.objects.new = lambda name, data: Part(name)
+        with contextlib.redirect_stdout(io.StringIO()):
+            space["create_shadowbox_assembly"]()
+        assert cfg["HATCH_ENABLED"] and cfg["CLEATS_ENABLED"] and bool(cfg["HINGED_LID"]) is lid, warnings
+        # The script turns the finished box half round, so front and back have changed sides.
+        y = {name: -part.location.y / m for name, part in made.items()}
+        near = lambda a, b: abs(a - b) < 1e-4
+        front_y, back_y = y["OUTSIDE_FRONT_BEZEL"], y["OUTSIDE_BACK_PANEL"]
+        assert near(back_y - front_y + T, 7 + T) and near(back_y - front_y - T, 7 - T), (front_y, back_y)
+        assert near(y["OUTSIDE_HATCH_LID"], back_y), "the rear lid is flush with the back panel"
+        assert near(y["OUTSIDE_CLEAT_BOX"], back_y + T / 2) and near(y["OUTSIDE_CLEAT_WALL"], back_y + T / 2)
+        opening, shelf = (cutter for part, cutter in cuts if part == "OUTSIDE_BACK_PANEL")
+        assert near(opening.location.y / m, back_y) and near(shelf.location.y / m - shelf.args[2] / m / 2, back_y)
+
+        # Each panel as built: a closed solid, full size outside and stepped in on the inside.
+        space["create_stepped_panel"], space["bpy"].data.objects = stepped_panel, MagicMock()
+        for build, part, out, rim in ((front, made["OUTSIDE_FRONT_BEZEL"], -1, cfg["FRONT_RIM_WIDTH_IN"]),
+                                      (back, made["OUTSIDE_BACK_PANEL"], 1, cfg["BACK_RIM_WIDTH_IN"])):
+            meshes.clear()
+            space["min"] = space["max"] = lambda values: 0.0
+            build(part.name, *part.args)
+            panel = meshes[0]
+            assert panel.closed()
+            for side, step in ((out, 0.0), (-out, rim)):
+                face = [p for p in panel.points if near(p[1] / m, side * T / 2)]
+                assert len(face) == 4 and all(near(abs(p[0]) / m, 20 - step) and near(abs(p[2]) / m, 15 - step) for p in face), (part.name, face)
+            want = T / 2 * (40 * 30 + (40 - 2 * rim) * (30 - 2 * rim))
+            assert abs(panel.saved_volume / m ** 3 - want) < 0.01, (panel.saved_volume / m ** 3, want)
+    print("  PASS [CNC-213] a 7 in box in 15 mm stock is 7.591 in front to back in the Blender script, 6.409 in clear inside")
 
 
 def test_cnc39_cnc40_motor_holes_and_center():

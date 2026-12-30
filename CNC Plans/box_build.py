@@ -31,7 +31,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.97"
+APP_VERSION = "1.98"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -380,9 +380,6 @@ def config_from_form(values):
     else:
         cfg['WINDOW_WIDTH_IN'] = 0.0
         cfg['WINDOW_HEIGHT_IN'] = 0.0
-
-    # Frame width beside the window, in meters, for the Blender script.
-    cfg['FRONT_RIM_WIDTH_M'] = (total_w_in - cfg.get('WINDOW_WIDTH_IN', 0)) / 2 * 0.0254
 
     # Motor pocket position along the bottom rail, in millimeters from the rail's outer
     # end. Blank is the middle of the rail (CNC-40: it was 0.4155 of the inside width, 3.9 in
