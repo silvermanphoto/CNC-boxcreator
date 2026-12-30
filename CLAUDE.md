@@ -17,6 +17,7 @@
 - The review and fix reports in the project root are public along with the repo. New review reports go in the private overseer folder named above.
 
 ## Current state (2026-12-29)
+- v1.97, **CNC-212**: the window cutter's faces are turned outward before the cut; inward, Blender 5.3.1 cut nothing and the front was solid. Tested on a stand-in for `bpy` (`script_names` in `test_gen.py`), not in Blender.
 - v1.96, **CNC-206**: beside the master, one SVG for each toolpath (`TOOLPATH_...`, from `nest_and_write`), with the master's page and positions and a black outline of each sheet to line them up, so each can go on its own layer in Carbide Create, which appears to drop names and colors on import. The cleats' countersinks are now a toolpath of their own, `COUNTERSINK` (a quarter of the stock deep; they were in `RABBET`, half). Not checked: an import into Carbide Create, of the master or of these.
 - v1.95, **CNC-211**: the Blender script runs in Object mode with nothing selected and then puts back the mode, the selection and the active object (`add_box_keeping_the_selection`); before, a selected part of the open scene lost its pivot and rotation. Tested with a stand-in for `bpy`, not yet in Blender.
 - v1.94, **CNC-209**: a part longer than the 48.7 in the bit travels (`MACHINE_REACH_IN` in `sheet_layout.py`, his Shapeoko 5 Pro 4 x 4; the bit's width counts) brings one warning naming it, in the window, the result dialog and the table and bin notes. It is not a layout problem: a long part can be cut by sliding the sheet.

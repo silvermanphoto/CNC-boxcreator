@@ -109,6 +109,7 @@ def run_test():
     test_cnc39_cnc40_motor_holes_and_center()
     test_cnc44_one_blender_script()
     test_cnc211_blender_script_keeps_the_selection()
+    test_cnc212_blender_window_is_cut()
     test_cnc28_sheet_margins()
     test_cnc31_layout_check_measures_rectangles()
     test_cnc34_page_spans_every_sheet()
@@ -1336,6 +1337,72 @@ def test_cnc211_blender_script_keeps_the_selection():
         assert [t.chosen for t in things] == [True, True, False, False] and things.active is (prism if has_active else None)
         assert [t.mode for t in things] == [mode, mode, 'OBJECT', 'OBJECT'], [t.mode for t in things]
     print("  PASS [CNC-211] the Blender script leaves what was selected alone, and selected again, in the mode it found")
+
+
+class ScriptMesh:
+    """Stands in for one bmesh of the generated Blender script: it keeps the points and the
+    faces, and turns the faces outward when the script asks."""
+    def __init__(self):
+        from types import SimpleNamespace as NS
+        self.points, self.loops, self.outward = [], [], False
+        self.verts = NS(new=lambda co: self.points.append(co) or len(self.points) - 1)
+        self.faces = type("Faces", (list,), {"new": lambda _, loop: self.loops.append(list(loop))})()
+
+    def to_mesh(self, mesh):
+        self.saved_volume = abs(self.volume()) if self.outward else self.volume()
+
+    def free(self):
+        pass
+
+    def volume(self):
+        """Below zero when the faces point inward."""
+        total = 0.0
+        for loop in self.loops:
+            a = self.points[loop[0]]
+            for j, k in zip(loop[1:], loop[2:]):
+                b, c = self.points[j], self.points[k]
+                total += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2])
+                          + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
+        return total
+
+    def closed(self):
+        """Every edge is shared by two faces that run along it in opposite directions."""
+        edges = [(a, b) for loop in self.loops for a, b in zip(loop, loop[1:] + loop[:1])]
+        return len(set(edges)) == len(edges) and all((b, a) in edges for a, b in edges)
+
+
+def script_names(script):
+    """What the generated Blender script defines, with stand-ins for Blender's modules and
+    the meshes it builds from here on in the list `meshes`."""
+    from types import SimpleNamespace as NS
+    from unittest.mock import MagicMock, patch
+    meshes = []
+
+    def recalc(bm, faces):
+        bm.outward = True
+
+    bmesh = NS(new=lambda: meshes.append(ScriptMesh()) or meshes[-1], ops=NS(recalc_face_normals=recalc))
+    space = {"__name__": "script"}
+    with patch.dict(sys.modules, bpy=MagicMock(), bmesh=bmesh, mathutils=MagicMock()):
+        exec(compile(script, "script", "exec"), space)
+    return space, meshes
+
+
+def test_cnc212_blender_window_is_cut():
+    # CNC-212: Blender 5.3 cuts nothing with a cutter whose faces point inward.
+    from unittest.mock import MagicMock
+    cfg, warnings = C.config_from_form(form(width="40", height="30", depth="7", window_w="20", window_h="12"))
+    space, meshes = script_names(C.build_all(cfg, "T", warnings).files["OPEN_ME_IN_TRIVISION_vT.py"])
+    m, conf, cuts = 0.0254, space["CONFIG"], []
+    space["create_simple_box"] = MagicMock()
+    space["min"] = space["max"] = lambda values: 0.0
+    space["apply_boolean_difference"] = lambda part, cutter, delete_cutter: cuts.append(meshes[-1])
+    space["create_front_bezel_with_window"]("F", 40 * m, 30 * m, 15 / 1000, conf["WINDOW_WIDTH_M"], conf["WINDOW_HEIGHT_M"],
+                                            conf["FRONT_RIM_WIDTH_M"], MagicMock())
+    assert len(cuts) == 1 and cuts[0].closed()
+    want = 20 * 12 * 3 * 15 / 25.4
+    assert abs(cuts[0].saved_volume / m ** 3 - want) < 0.01, (cuts[0].saved_volume / m ** 3, want)
+    print("  PASS [CNC-212] the window's cutter in the Blender script is the window's size, its faces outward")
 
 
 def test_cnc39_cnc40_motor_holes_and_center():

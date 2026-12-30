@@ -366,12 +366,12 @@ def create_front_bezel_with_window(name, width_m, height_m, thickness_m, window_
         bm.faces.new([verts[2], verts[6], verts[7], verts[3]])
         bm.faces.new([verts[0], verts[3], verts[7], verts[4]])
         bm.faces.new([verts[1], verts[5], verts[6], verts[2]])
+        # Blender 5.3 cuts nothing with a cutter whose faces point inward (CNC-212).
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         bm.to_mesh(cutter_mesh)
         bm.free()
         window_cutter.location = (0, bezel_center_y, 0)
         apply_boolean_difference(obj, window_cutter, delete_cutter=True)
-        # removed v1.13: remove_inner_cap_faces(obj, window_w/2, window_w/2) 
-        # (Boolean difference works correctly, manual removal was deleting walls)
     return obj
 
 def create_back_panel_with_holes(name, width_m, height_m, thickness_m, hole_positions, hole_radius_m, rim_width_m, collection):
