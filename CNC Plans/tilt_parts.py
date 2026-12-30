@@ -750,6 +750,8 @@ def assembly_notes(cfg, d, version):
         f"     case side's two holes: the one nearer the front is the pivot ({d['front'] - P[0]:.3f} in back from the front",
         f"     edge, {P[1]:.3f} in above the opening's floor), the other the stop ({d['front'] - S[0]:.3f} in back,",
         f"     {S[1]:.3f} in up). Glue each dowel in the case side only; the bin turns on it.",
+        "  4. Fasten the case to a wall stud through the back panel near its top before loading it. With the bins",
+        "     open, weight on a front can tip it forward.",
         "",
         "HOW IT SITS",
         f"  Empty, a bin {'shuts by itself when let go' if bal['shuts_itself'] else 'stays open when let go'}: "

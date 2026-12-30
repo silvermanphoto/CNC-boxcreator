@@ -2901,6 +2901,10 @@ def test_tilt_bins_off_change_nothing_and_on_build():
         assert path in ids, path
     notes = on.files["TILT_BINS_ASSEMBLY_NOTES.vTEST.txt"]
     assert "No dogbones" in notes and "inner face up" in notes and "outside face up" in notes
+    # CNC-214: about 44 lb on an open front tips the empty console, so every set with bins says to fasten it.
+    single = C.build_all(C.config_from_form(console_form(height="18", tilt_bins_count="1"))[0], "TEST", []).files["TILT_BINS_ASSEMBLY_NOTES.vTEST.txt"]
+    for text in (notes, single):
+        assert "Fasten the case to a wall stud through the back panel near its top before loading it." in " ".join(text.split())
     d = TILT.tilt_dims(cfg)
     assert abs(d['overall_depth'] - 11.5) < 1e-6 and abs(d['oh'] - (33 - 3 * d['T']) / 2) < 1e-9
     assert d['sole'] > 12.0, f"only {d['sole']:.2f} in of ramp for a shoe"
