@@ -19,10 +19,15 @@ class BinPacker:
     each turned whichever way fits. A 48 x 48 in sheet grows to 48 x 96 in before a new
     sheet is opened. Every part keeps `gap` from its neighbors and from all four edges of
     the sheet (CNC-28: the right and bottom edges had none, so an outside cut could run
-    off the plywood)."""
+    off the plywood).
 
-    def __init__(self, gap=PART_GAP):
+    With `halves`, a row on a 96 in sheet that would lie across its middle goes wholly to
+    one side of it where there is room (CNC-210). `order` ranks the parts, largest first."""
+
+    def __init__(self, gap=PART_GAP, halves=False, order=max):
         self.gap = gap
+        self.halves = halves
+        self.order = order
         self.sheets = []     # each: {'w', 'h', 'items': [placement], 'shelves': [{'y', 'h', 'current_x'}]}
         self.unplaced = []   # CNC-11: items too big for any 48 x 96 in sheet
         self.add_sheet(SHEET_W, SHEET_H)
@@ -33,7 +38,7 @@ class BinPacker:
     def pack_items(self, items):
         """Place every item: {'id', 'w', 'h', ...}. Placements land in each sheet's
         'items' as {'item', 'x', 'y', 'w', 'h', 'rotated'}."""
-        for item in sorted(items, key=lambda x: max(x['w'], x['h']), reverse=True):
+        for item in sorted(items, key=lambda x: self.order(x['w'], x['h']), reverse=True):
             if any(self._fit_item_in_sheet(sheet, item) for sheet in self.sheets):
                 continue
             if self._fit_by_growing_a_sheet(item):
@@ -71,6 +76,7 @@ class BinPacker:
         gap = self.gap
         right_limit = sheet['w'] - gap + 1e-9
         bottom_limit = sheet['h'] - gap + 1e-9
+        by_height = sorted(orientations, key=lambda o: o[1])
 
         # An existing shelf with room.
         for w_curr, h_curr, rotated in orientations:
@@ -82,16 +88,17 @@ class BinPacker:
 
         # Otherwise a new shelf below the last one, in the orientation that makes the
         # lower shelf. A new shelf starts at x = gap, so the part ends at gap + width.
-        if sheet['shelves']:
-            last_shelf = sheet['shelves'][-1]
-            y_start = last_shelf['y'] + last_shelf['h'] + gap
-        else:
-            y_start = gap
-        for w_curr, h_curr, rotated in sorted(orientations, key=lambda o: o[1]):
-            if y_start + h_curr <= bottom_limit and gap + w_curr <= right_limit:
-                sheet['shelves'].append({'y': y_start, 'h': h_curr, 'current_x': gap})
-                self._place_in_shelf(sheet, len(sheet['shelves']) - 1, w_curr, h_curr, item, rotated)
-                return True
+        # Each space is where a shelf may lie, from its first inch to its last.
+        spaces = [(gap, bottom_limit)]
+        if self.halves and sheet['h'] > SHEET_H:
+            spaces = [(gap, SHEET_H - gap + 1e-9), (SHEET_H + gap, bottom_limit)] + spaces
+        for first, last in spaces:
+            y_start = max([first] + [s['y'] + s['h'] + gap for s in sheet['shelves'] if s['y'] < last])
+            for w_curr, h_curr, rotated in by_height:
+                if y_start + h_curr <= last and gap + w_curr <= right_limit:
+                    sheet['shelves'].append({'y': y_start, 'h': h_curr, 'current_x': gap})
+                    self._place_in_shelf(sheet, len(sheet['shelves']) - 1, w_curr, h_curr, item, rotated)
+                    return True
         return False
 
     def _place_in_shelf(self, sheet, shelf_idx, w, h, item, rotated):
@@ -99,6 +106,73 @@ class BinPacker:
         sheet['items'].append({'item': item, 'x': shelf['current_x'], 'y': shelf['y'],
                                'w': w, 'h': h, 'rotated': rotated})
         shelf['current_x'] += w + self.gap
+
+    def plywood(self):
+        """What the nesting takes: parts left out, square inches of sheet, sheets."""
+        return len(self.unplaced), sum(s['w'] * s['h'] for s in self.sheets), len(self.sheets)
+
+    def across_the_middle(self, sheets=None):
+        """How many parts lie across the middle of a 96 in sheet that could lie to one side."""
+        return sum(1 for s in sheets or self.sheets if s['h'] > SHEET_H for p in s['items']
+                   if p['y'] < SHEET_H < p['y'] + p['h'] and max(p['w'], p['h']) <= SHEET_H - 2 * self.gap)
+
+
+def nest(parts):
+    """The parts nested: a BinPacker. Joel's rule (CNC-210): a piece stays on one side of the
+    sheet's middle whenever that takes no more plywood, so that he cuts one half, slides the
+    sheet 48 in and cuts the other. The plain nesting stays where no part crosses the middle."""
+    plain = BinPacker()
+    plain.pack_items(parts)
+    if not plain.across_the_middle():
+        return plain
+    def by_halves(parts):
+        """Nested by halves, ranked by the longer side as the plain nesting is, and by the shorter."""
+        tries = [BinPacker(halves=True, order=order) for order in (max, min)]
+        for t in tries:
+            t.pack_items(parts)
+        return tries
+
+    tries = [plain] + [t for t in by_halves(parts) if all(a <= b for a, b in zip(t.plywood(), plain.plywood()))]
+    # Where the whole job will not go by halves in that much plywood, one sheet of it may.
+    for t in tries:
+        for i, sheet in enumerate(t.sheets):
+            if not t.across_the_middle([sheet]):
+                continue
+            for alone in by_halves([p['item'] for p in sheet['items']]):
+                if (not alone.unplaced and len(alone.sheets) == 1
+                        and alone.across_the_middle() < t.across_the_middle([t.sheets[i]])):
+                    t.sheets[i] = alone.sheets[0]
+    return min(tries, key=lambda t: t.across_the_middle())
+
+
+def slide_lines(sheet, bit_in):
+    """Where to slide a sheet longer than the bit travels: the fewest lines across it, in inches
+    from its top edge on the layout, that no part crosses and that leave each part between two
+    of them within the bit's reach. The sheet's middle is used where it is clear."""
+    rows = []                       # [top, bottom] of each band of parts
+    for top, bottom in sorted((p['y'], p['y'] + p['h']) for p in sheet['items']):
+        if rows and top < rows[-1][1]:
+            rows[-1][1] = max(rows[-1][1], bottom)
+        else:
+            rows.append([top, bottom])
+    lines = []
+    start = rows[0][0] if rows else 0
+    for above, row in zip(rows, rows[1:]):
+        if row[1] - start + bit_in > MACHINE_REACH_IN + 1e-9:
+            lines.append(SHEET_H if above[1] < SHEET_H < row[0] else (above[1] + row[0]) / 2)
+            start = row[0]
+    return lines
+
+
+def slide_notes(sheets, bit_in):
+    """A sentence for each sheet that must be slid, for the result and the shop notes (CNC-210)."""
+    notes = []
+    for n, sheet in enumerate(sheets, 1):
+        lines = slide_lines(sheet, bit_in)
+        if lines:
+            at = " and ".join(f"{round(y, 2):g}" for y in lines)
+            notes.append(f"Slide sheet {n} at {at} in, measured from the top of the layout. No part crosses there.")
+    return notes
 
 
 def reach_warnings(sizes, bit_in):
@@ -227,12 +301,13 @@ def _part(name, files, w_in, h_in, x_shift=0):
 
 
 def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right, geom_back, cleat_data,
-                                   problems=None, extra_parts=()):
+                                   problems=None, extra_parts=(), slides=None):
     """The master layout: every part nested on its sheets, as one flat SVG. Each part is
     a group holding one path per toolpath, named and colored for it; there is no text.
     Layout faults (a part past a sheet edge, a part too big for any sheet) are appended
     to `problems` when a list is given. `f_front` is None for a box with no front panel
-    (tilt-out bins); `extra_parts` are further parts to nest, made by _part."""
+    (tilt-out bins); `extra_parts` are further parts to nest, made by _part; `slides` is
+    nest_and_write's."""
     total_w = convert_to_inches(CONFIG['TOTAL_WIDTH'])
     total_h = convert_to_inches(CONFIG['TOTAL_HEIGHT'])
     box_d = convert_to_inches(CONFIG['BOX_DEPTH'])
@@ -281,7 +356,8 @@ def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_lef
     parts_to_pack.extend(extra_parts)
 
     svg_contents = cleat_data.get('svg_contents', {}) if cleat_data else {}
-    svg, by_toolpath = nest_and_write(parts_to_pack, f"MASTER_LAYOUT_COMBINED_v{version}", svg_contents, problems)
+    svg, by_toolpath = nest_and_write(parts_to_pack, f"MASTER_LAYOUT_COMBINED_v{version}", svg_contents, problems,
+                                      slides, convert_to_inches(CONFIG['TOOL_D_PRIMARY']))
     return {f"MASTER_LAYOUT_COMBINED_v{version}.svg": svg, **toolpath_files(by_toolpath, version)}
 
 
@@ -290,10 +366,11 @@ def toolpath_files(by_toolpath, version):
     return {f"TOOLPATH_{name.replace(' ', '_')}.v{version}.svg": svg for name, svg in by_toolpath.items()}
 
 
-def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
+def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None, slides=None, bit_in=0.25):
     """Nest the parts (each made by _part) on their sheets and write the master layout
     as one flat SVG. Shared by the box and the table. A part's files may name an entry of
-    `svg_contents` in place of their text (the cleats do).
+    `svg_contents` in place of their text (the cleats do). Where to slide each sheet, with a
+    bit `bit_in` wide, is appended to `slides` when a list is given.
 
     Returns (master, by_toolpath): the layout's text, and for each toolpath in it a layout
     of that toolpath's shapes alone. Carbide Create appears to drop the master's names and
@@ -301,8 +378,9 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None):
     page and positions, and one outline of each sheet, which is not cut, to line them up."""
     svg_contents = svg_contents or {}
     # 2. NEST THEM
-    packer = BinPacker(gap=PART_GAP)
-    packer.pack_items(parts_to_pack)
+    packer = nest(parts_to_pack)
+    if slides is not None:
+        slides.extend(slide_notes(packer.sheets, bit_in))
     if problems is not None:
         problems.extend(sheet_edge_problems(packer.sheets))  # CNC-05
         for item in packer.unplaced:                          # CNC-11

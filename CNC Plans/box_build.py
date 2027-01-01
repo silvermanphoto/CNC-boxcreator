@@ -31,7 +31,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.100"
+APP_VERSION = "1.101"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -532,14 +532,17 @@ def build_all(config, version, warnings=()):
             for i in range(p['count']):
                 name = p['id'] if p['count'] == 1 else f"{p['id']}_{i + 1}"
                 extra_parts.append(_part(name, p['files'], p['w'], p['h']))
-        files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = (
-            tilt_parts.assembly_notes(CONFIG, tilt_dims, version) + reach_notes(warnings))
 
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
+    slides = []            # where to slide each sheet the router does not reach the end of
     master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
                                             geom_back, cleat_data, problems=layout_problems,
-                                            extra_parts=extra_parts)
+                                            extra_parts=extra_parts, slides=slides)
     files.update(master)
+    if tilt:
+        files[f"TILT_BINS_ASSEMBLY_NOTES.v{version}.txt"] = (
+            tilt_parts.assembly_notes(CONFIG, tilt_dims, version) + "".join(f"\n{s}\n" for s in slides)
+            + reach_notes(warnings))
     master_key = f"MASTER_LAYOUT_COMBINED_v{version}.svg"
 
     files[f"VISUALIZATION_COMBINED_RAILS.v{version}.svg"] = generate_combined_visualization(version, rail_paths)
@@ -549,6 +552,7 @@ def build_all(config, version, warnings=()):
             version, CONFIG, rail_paths, geom_front, geom_back)
 
     passed, report = verify_dimensions(files.get(master_key), CONFIG, extra_problems=layout_problems)
+    report = "\n".join([report] + slides)
     return Build(files, master_key, warnings, layout_problems, passed, report)
 
 

@@ -456,11 +456,13 @@ def build_table(cfg, version, warnings=()):
         for i in range(p['count']):
             name = p['id'] if p['count'] == 1 else f"{p['id']}_{i + 1}"
             to_pack.append(_part(name, p['files'], p['w'], p['h']))
-    problems = []
+    problems, slides = [], []
     master_key = f"TABLE_MASTER_LAYOUT_v{version}.svg"
-    files[master_key], by_toolpath = nest_and_write(to_pack, f"TABLE_MASTER_LAYOUT_v{version}", problems=problems)
+    files[master_key], by_toolpath = nest_and_write(to_pack, f"TABLE_MASTER_LAYOUT_v{version}", problems=problems,
+                                                    slides=slides, bit_in=cfg['TOOL_D_IN'])
     files.update(toolpath_files(by_toolpath, version))
     passed, report = verify_dimensions(files[master_key], cfg, extra_problems=problems)
+    report = "\n".join([report] + slides)
     files[f"TABLE_ASSEMBLY_NOTES.v{version}.txt"] = assembly_notes(cfg, d, version, report) + reach_notes(warnings)
     return Build(files, master_key, warnings, problems, passed, report)
 

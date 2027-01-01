@@ -102,6 +102,7 @@ def run_test():
     test_cnc06_bottom_rail_checks()
     test_cnc10_rear_hatch_checks()
     test_cnc11_oversize_parts()
+    test_cnc210_parts_keep_to_one_half_of_a_sheet()
     test_cnc12_motor_pocket_fits_motor()
     test_cnc13_nesting_clearance()
     test_cnc14_cleat_holes_symmetric()
@@ -670,6 +671,53 @@ def test_cnc28_sheet_margins():
     probs = C.sheet_edge_problems(fake)
     assert len(probs) == 1 and "FRONT sits within 0.5 in of the edge" in probs[0], probs
     print("  PASS [CNC-28] 0.5 in kept at every sheet edge on three box sizes; a 47.3 in panel is reported")
+
+
+def test_cnc210_parts_keep_to_one_half_of_a_sheet():
+    """A part stays on one side of a 96 in sheet's middle where that takes no more plywood,
+    and the result and the shop notes say where to slide the sheet."""
+    import sheet_layout, table_build
+    nested = []
+    nest = sheet_layout.nest
+
+    def watched(parts):
+        nested.append((parts, nest(parts)))
+        return nested[-1][1]
+
+    def across(packer):
+        return [p['item']['id'] for s in packer.sheets for p in s['items'] if p['y'] < 48 < p['y'] + p['h']]
+
+    sheet_layout.nest = watched
+    try:
+        cfg, warnings = C.config_from_form(dict(C.FORM_DEFAULTS))
+        box = C.build_all(cfg, "S", warnings)
+        cfg, warnings = table_build.table_config_from_form(dict(table_build.TABLE_FORM_DEFAULTS))
+        table = table_build.build_table(cfg, "S", warnings)
+        cfg, warnings = C.config_from_form(form(width="42", height="40", depth="12", tilt_bins_enabled=True))
+        bins = C.build_all(cfg, "S", warnings)
+    finally:
+        sheet_layout.nest = nest
+    (parts, packer), (_, a_frame), (_, _) = nested
+    assert [s['h'] for s in packer.sheets] == [96.0, 48.0] and not across(packer), across(packer)
+    plain = C.BinPacker()
+    plain.pack_items(parts)
+    assert across(plain) and plain.plywood() == packer.plywood()
+    assert box.passed and "Slide sheet 1 at 48 in, measured" in box.report and "sheet 2" not in box.report
+    # The A-frame's five big parts do not go one to a half in two sheets: the second sheet does.
+    assert len(a_frame.sheets) == 2 and len(across(a_frame)) == 1, across(a_frame)
+    for n in (1, 2):
+        assert f"Slide sheet {n} at " in table.report
+        assert f"Slide sheet {n} at " in table.files["TABLE_ASSEMBLY_NOTES.vS.txt"]
+        assert f"Slide sheet {n} at " in bins.files["TILT_BINS_ASSEMBLY_NOTES.vS.txt"]
+    # The lines cross no part and leave no more between them than the bit travels.
+    for _, p in nested:
+        for sheet in p.sheets:
+            lines = [0] + sheet_layout.slide_lines(sheet, 0.25) + [sheet['h']]
+            for lo, hi in zip(lines, lines[1:]):
+                here = [i for i in sheet['items'] if lo < i['y'] + i['h'] / 2 < hi]
+                assert all(lo < i['y'] and i['y'] + i['h'] < hi for i in here)
+                assert max(i['y'] + i['h'] for i in here) - min(i['y'] for i in here) + 0.25 <= 48.7
+    print("  PASS [CNC-210] parts keep to one half of a sheet, and the result says where to slide it")
 
 
 def test_cnc31_layout_check_measures_rectangles():

@@ -19,7 +19,9 @@ Each run writes a versioned output folder (`Box SVGs vNNN/`) containing:
   files per part (left/right/top/bottom rails, front bezel, back panel), so each
   toolpath can be assigned its own depth and tool in CAM.
 - **A combined master layout** — all parts bin-packed onto 48×48-inch artboards
-  (auto-rotated for best fit, expandable to 48×96). Each part's paths are grouped
+  (auto-rotated for best fit, expandable to 48×96). On a 48×96 sheet a part stays on one
+  side of the middle whenever that takes no more plywood, and the result says where to
+  slide the sheet. Each part's paths are grouped
   under its name, and each path's color and name give the toolpath to apply:
   outside cut, hole, rabbet pocket, rabbet pocket in the other face, inside window
   cut, countersink or score. The layout carries no text.
