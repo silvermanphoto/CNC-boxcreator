@@ -9,6 +9,7 @@ warnings; window_widgets draws the controls. The layout was worked out with Code
 2026-12-22 (see SESSION-NOTES.md under ONE PAGE)."""
 
 import json
+import os
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from tkinter import font as tkfont
@@ -61,6 +62,9 @@ class BoxCreatorApp(tk.Tk):
 
         # Settings file path
         self.settings_file = current_path / "cnc_generator_settings.json"
+        # The form as it stood when the window was closed, or before Restore: a design not
+        # generated yet. The next window opens on it (CNC-215).
+        self.unfinished_file = current_path / "cnc_generator_unfinished.json"
         # A face photograph for the Wood view kept outside the project: the settings
         # file's "wood_photo" names the prepared tile (wood_view.make_face_tile). It has
         # no form field, so it is carried from each load to the next save.
@@ -92,10 +96,12 @@ class BoxCreatorApp(tk.Tk):
         for key in self.unit_map:
             self.vars[key].trace_add('write', lambda *_, k=key: self._written(k))
 
-        self.load_settings()
+        self.load_last_design()
         self.setup_ui()
 
         self._sync_last_units()
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.createcommand("::tk::mac::Quit", self.close)       # Command-Q, and a quit asked for by another program
 
     def _written(self, key):
         self.exact.pop(key, None)
@@ -124,18 +130,29 @@ class BoxCreatorApp(tk.Tk):
                               if typed_as and self.vars[key].get() == shown}
         return values
 
-    def load_settings(self):
-        """Load settings from JSON file if it exists."""
+    def load_last_design(self):
+        """What the window opens on: the unfinished design when it is newer than the last one
+        generated, which the settings file holds."""
+        try:
+            unfinished = self.unfinished_file.stat().st_mtime_ns
+            newer = not self.settings_file.exists() or unfinished > self.settings_file.stat().st_mtime_ns
+        except OSError:
+            newer = False               # there is none
+        if not (newer and self.load_settings(self.unfinished_file)):
+            self.load_settings()
+
+    def load_settings(self, path=None):
+        """Load the settings file, or the one at `path`, if it exists. True if it was read."""
         self.placing = True
         try:
-            self._load_settings()
+            return self._load_settings(path or self.settings_file)
         finally:
             self.placing = False
 
-    def _load_settings(self):
-        if self.settings_file.exists():
+    def _load_settings(self, path):
+        if path.exists():
             try:
-                with open(self.settings_file, 'r') as f:
+                with open(path, 'r') as f:
                     data = json.load(f)
                 self.wood_photo = str(data.get('wood_photo') or "")
 
@@ -172,23 +189,48 @@ class BoxCreatorApp(tk.Tk):
                 self.style_sizes = dict(data.get('style_sizes') or {})
                 self.sized = set(data['sized'] if 'sized' in data else
                                  (k for k in self.unit_map if (k, self.typed(k)) not in starting))
-                print(f"Loaded settings from {self.settings_file}")
+                print(f"Loaded settings from {path}")
+                return True
             except Exception as e:
                 print(f"Failed to load settings: {e}")
+        return False
 
-    def save_settings(self):
-        """Save current settings to JSON file."""
+    def settings(self):
+        """The whole form as the settings file holds it."""
         data = self.form_values()
         data['sized'], data['style_sizes'] = sorted(self.sized), self.style_sizes
         if self.wood_photo:
             data['wood_photo'] = self.wood_photo
+        return data
 
+    def save_settings(self, path=None):
+        """Save the form to the settings file, or to `path`. The file is replaced whole, so a
+        run that is stopped partway leaves the last one."""
+        path = path or self.settings_file
+        part = path.with_name(path.name + ".part")
         try:
-            with open(self.settings_file, 'w') as f:
-                json.dump(data, f, indent=4)
-            print(f"Saved settings to {self.settings_file}")
+            with open(part, 'w') as f:
+                json.dump(self.settings(), f, indent=4)
+            os.replace(part, path)
+            print(f"Saved settings to {path}")
         except Exception as e:
             print(f"Failed to save settings: {e}")
+
+    def close(self):
+        """Close the window, never asking: the design in the form is kept for the next one."""
+        self.save_settings(self.unfinished_file)
+        self.tk.call("destroy", ".")
+
+    def _keep_unfinished(self):
+        """Write the unfinished design if the form differs from the settings file."""
+        try:
+            with open(self.settings_file, 'r') as f:
+                saved = json.load(f)
+        except (OSError, ValueError):
+            saved = None
+        now = json.loads(json.dumps(self.settings()))
+        if not isinstance(saved, dict) or any(saved.get(k, v) != v for k, v in now.items()):
+            self.save_settings(self.unfinished_file)
 
     # --------------------------------------------------------------------------
     # The page
@@ -863,7 +905,9 @@ class BoxCreatorApp(tk.Tk):
             self.path_field.show_end()
 
     def reset_to_defaults(self):
-        """Bring back the last saved settings, or the starting values when there are none."""
+        """Bring back the last saved settings, or the starting values when there are none.
+        What was in the form is written to the unfinished design's file first."""
+        self._keep_unfinished()
         self.exact.clear()
         if self.settings_file.exists():
             self.load_settings()

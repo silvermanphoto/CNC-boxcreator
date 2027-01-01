@@ -118,6 +118,7 @@ def run_test():
     test_cnc29_impossible_sizes_are_refused()
     test_cnc30_starting_values_keep_the_rear_panel()
     test_cnc33_unit_switch_tracks_blank_fields()
+    test_cnc215_closing_keeps_an_unfinished_design()
     test_form_state_reads_only_the_fields_in_play()
     test_form_state_readouts()
     test_codex_review_of_the_one_page_window()
@@ -848,6 +849,62 @@ def test_cnc33_unit_switch_tracks_blank_fields():
     assert abs(float(box_window.BoxCreatorApp.typed(app, "window_w")) - 0.59) < 1e-12
     print("  PASS [CNC-33] a blank field follows the unit switch, an unreadable one refuses it, and 0.59 in is "
           "still 0.59 in after 20 switches")
+
+
+def test_cnc215_closing_keeps_an_unfinished_design():
+    """What was typed since the last Generate is kept when the window closes and shown by
+    the next one; Restore brings back the last design generated. The window's own methods on
+    stand-in fields; no window opens."""
+    import tempfile
+    from pathlib import Path
+    import box_window
+
+    class Field:
+        def __init__(self, v): self.v = v
+        def get(self): return self.v
+        def set(self, v): self.v = v
+
+    class Tk:
+        closed = False
+        def call(self, *words): self.closed = words == ("destroy", ".")
+
+    def window(folder):
+        app = box_window.BoxCreatorApp.__new__(box_window.BoxCreatorApp)
+        app.tk, app.wood_photo = Tk(), ""
+        app.settings_file = folder / "cnc_generator_settings.json"
+        app.unfinished_file = folder / "cnc_generator_unfinished.json"
+        app.vars = {'width': Field("40"), 'width_unit': Field("in"), 'table_style': Field("a_frame")}
+        app.unit_map, app.exact, app.sized, app.style_sizes = {'width': 'width_unit'}, {}, set(), {}
+        app._sync_last_units = app._show_table_rows = app.show_creator = lambda: None
+        app.load_last_design()
+        return app
+
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        app = window(folder)
+        app.vars['width'].set("42")
+        app.save_settings()                             # what Generate does
+        app.vars['width'].set("37.5")
+        app.close()
+        assert app.tk.closed
+        app = window(folder)
+        assert app.vars['width'].get() == "37.5"
+        app.reset_to_defaults()
+        assert app.vars['width'].get() == "42"
+        app.vars['width'].set("31")
+        app.reset_to_defaults()                         # typed over by Restore: written first
+        app.reset_to_defaults()                         # nothing typed since: left as it is
+        assert app.vars['width'].get() == "42" and json.loads(app.unfinished_file.read_text())['width'] == "31"
+        app.close()
+        assert window(folder).vars['width'].get() == "42", "a design put back with Restore did not stay"
+        # A design generated since, or an unfinished one that cannot be read: the settings file.
+        app.vars['width'].set("29")
+        app.save_settings()
+        assert window(folder).vars['width'].get() == "29"
+        app.unfinished_file.write_text('{"width": "9')
+        assert window(folder).vars['width'].get() == "29"
+        assert sorted(p.name for p in folder.iterdir()) == ["cnc_generator_settings.json", "cnc_generator_unfinished.json"]
+    print("  PASS [CNC-215] closing keeps an unfinished design and Restore brings back the last one generated")
 
 
 def test_form_state_reads_only_the_fields_in_play():
