@@ -1,5 +1,5 @@
 """Sheet layout: nests the parts on 48 in wide sheets, writes the master layout that
-Carbide Create mills from, and checks that layout for parts off a sheet or overlapping."""
+the CAM program takes, and checks that layout for parts off a sheet or overlapping."""
 
 import random
 import re
@@ -13,7 +13,10 @@ SHEET_H_LONG = 96.0   # ... growing to a full 48 x 96 in sheet when a part needs
 PART_GAP = 0.5        # between parts, and from every edge of a sheet; a pocket may run POCKET_OVERRUN_IN into it
 SHEET_GAP = 4.0       # between sheets on the master layout's page
 HALVES_TRIES = 1500   # nestings tried to keep every part on one side of a sheet's middle; under half a second
-MACHINE_REACH_IN = 48.7     # how far the bit travels each way on Joel's Shapeoko 5 Pro 4 x 4
+# How far the bit travels on Joel's Onefinity Gen 2 Elite Foreman (4 x 4). The maker gives a cutting
+# area of 49 in across by 49.125 in front to back (onefinitycnc.com/product-page/gen2eliteseries,
+# read 2027-01-01); the smaller figure serves both ways, since a sheet can lie either way.
+MACHINE_REACH_IN = 49.0
 
 
 class BinPacker:
@@ -313,7 +316,7 @@ def sheet_edge_problems(sheets, margin=PART_GAP):
 
 
 # The master layout's toolpaths: data-name -> stroke color, in the order they are written
-# within each part. Carbide Create's toolpath for each is its data-name.
+# within each part. The toolpath for each is its data-name.
 TOOLPATH_COLORS = {
     "OUTSIDE CUTS": "#ff00ff",
     "HOLE": "#00ffff",
@@ -404,7 +407,7 @@ def _part(name, files, w_in, h_in, x_shift=0):
     return {'id': name, 'files': files, 'w': w_in, 'h': h_in, 'x_shift': x_shift}
 
 
-def generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right, geom_back, cleat_data,
+def generate_master_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right, geom_back, cleat_data,
                                    problems=None, extra_parts=(), slides=None):
     """The master layout: every part nested on its sheets, as one flat SVG. Each part is
     a group holding one path per toolpath, named and colored for it; there is no text.
@@ -477,7 +480,7 @@ def nest_and_write(parts_to_pack, title, svg_contents=None, problems=None, slide
     bit `bit_in` wide, is appended to `slides` when a list is given.
 
     Returns (master, by_toolpath): the layout's text, and for each toolpath in it a layout
-    of that toolpath's shapes alone. Carbide Create appears to drop the master's names and
+    of that toolpath's shapes alone. A CAM program may drop the master's names and
     colors on import, so each of these can go on a layer of its own (CNC-206). All have the master's
     page and positions, and one outline of each sheet, which is not cut, to line them up."""
     svg_contents = svg_contents or {}

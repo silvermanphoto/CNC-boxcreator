@@ -433,7 +433,7 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
     named = {"FRONT": "front panel", "BACK": "back panel", "TOP": "top rail", "BOTTOM": "bottom rail", "LEFT": "left rail",
              "RIGHT": "right rail", "BACK_PANEL_HATCH_LID": "rear access lid", "BOTTOM_HATCH_LID": "bottom access lid"}
     bins = dict(width="60", height="40", depth="11.5", stock_thk="18", tilt_bins_enabled=True)
-    cases = [(C, form(), 0), (C, form(width="50"), 4), (C, form(width="48.4"), 0), (C, form(width="48.4", tool_primary="0.5"), 4),
+    cases = [(C, form(), 0), (C, form(width="50"), 4), (C, form(width="48.7"), 0), (C, form(width="48.7", tool_primary="0.5"), 4),
              (C, form(width="90", hatch_width_pct="60"), 5), (C, form(**bins), 7), (C, form(width="24", height="90"), 4)]
     cases += [(TB, style_form(style), 0) for style in TB.STYLE_STARTS]
     cases += [(TB, style_form("four_leg", table_length="60", table_width="30", table_height="30"), 2)]
@@ -443,7 +443,7 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
         bit = cfg['TOOL_D_PRIMARY'] / 25.4 if module is C else cfg['TOOL_D_IN']
         long = set()
         for pid, (x0, y0, x1, y1) in part_boxes(b.files[b.master_key]).items():
-            if max(x1 - x0, y1 - y0) + bit > 48.7:
+            if max(x1 - x0, y1 - y0) + bit > 49:
                 pid = pid[:-len("_OUTSIDE_CUTS")]
                 long.add(named.get(pid) or re.sub(r"_\d+$", "", pid).lower().replace("_", " "))
         said = [w for w in b.warnings if w.startswith("Parts longer than the router reaches: ")]
@@ -453,7 +453,7 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
             assert "Parts longer than the router reaches" in [n.title for n in form_state.gather(warnings)]
         notes = [text for name, text in b.files.items() if name.endswith(".txt")]
         assert all((said[0] in text) if said else "router reaches" not in text for text in notes), notes
-    print(f"  PASS [CNC-209] parts past 48.7 in are named in one warning and in the notes: {len(cases)} designs")
+    print(f"  PASS [CNC-209] parts past 49 in are named in one warning and in the notes: {len(cases)} designs")
 
 
 def test_cnc206_one_layout_for_each_toolpath():
@@ -740,7 +740,7 @@ def test_cnc210_parts_keep_to_one_half_of_a_sheet():
             for lo, hi in zip(lines, lines[1:]):
                 here = [i for i in sheet['items'] if lo < i['y'] + i['h'] / 2 < hi]
                 assert all(lo < i['y'] and i['y'] + i['h'] < hi for i in here)
-                assert max(i['y'] + i['h'] for i in here) - min(i['y'] for i in here) + 0.25 <= 48.7
+                assert max(i['y'] + i['h'] for i in here) - min(i['y'] for i in here) + 0.25 <= 49
     print("  PASS [CNC-210] parts keep to one half of a sheet, and the result says where to slide it")
 
 

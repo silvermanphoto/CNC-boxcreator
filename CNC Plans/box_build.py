@@ -22,7 +22,7 @@ from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_ro
                        generate_combined_visualization, hatch_lid_nests, rear_hatch_lid_in,
                        bottom_hatch_lid_size_in,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
-from sheet_layout import _part, generate_master_carbide_layout, reach_notes, reach_warnings, verify_dimensions
+from sheet_layout import _part, generate_master_layout, reach_notes, reach_warnings, verify_dimensions
 import tilt_parts
 
 # The app's name, shown in the window's title and heading and written into the generated
@@ -31,7 +31,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.103"
+APP_VERSION = "1.104"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -535,7 +535,7 @@ def build_all(config, version, warnings=()):
 
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
     slides = []            # where to slide each sheet the router does not reach the end of
-    master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
+    master = generate_master_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
                                             geom_back, cleat_data, problems=layout_problems,
                                             extra_parts=extra_parts, slides=slides)
     files.update(master)

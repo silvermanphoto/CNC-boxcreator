@@ -6,7 +6,7 @@ draws a box. Lengths are inches; the table stands on z = 0, centered on x and y,
 its length along x and its front at -y.
 
 As in the box's model, an inside corner the cut files leave square is rounded to the
-bit's radius here. Pockets are half the stock deep, as Carbide Create is set to cut
+bit's radius here. Pockets are half the stock deep, as the CAM program is set to cut
 them. No joint has a dogbone (see table_parts).
 
 The waterfall bench's corners are the box's joint and are built by the box's own

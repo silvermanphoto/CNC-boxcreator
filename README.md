@@ -3,8 +3,9 @@
 A desktop tool that turns box dimensions into CNC-ready cut files. Enter stock
 thickness, tool diameter, joint sizing, and panel options in a GUI; get back a
 folder of labeled SVG toolpath files — one per part plus a nested master layout —
-ready to import into Carbide Create (or any CAM package that reads SVG) and cut
-on a Shapeoko-class router.
+ready to import into a CAM package that reads SVG (VCarve, Aspire or Carveco, for
+example) and cut on a 4 x 4 foot CNC router. The reach it checks against is that of a
+Onefinity Gen 2 Elite Foreman.
 
 Built to fabricate museum-style **shadowbox frames**: four rails joined with CNC-cut
 box (finger) joints, a rabbeted front bezel with a display window, and a rabbeted
@@ -72,7 +73,7 @@ Ctrl to zoom, or pinch. With a mouse, drag to turn, drag with Shift to move, and
 whole piece turns about its own center; zoomed in (up to 12 times), it turns about the wood under the pointer;
 double-click to return to the last view chosen above the picture. The Wood view rounds every inside
 corner to the bit's radius, as the router will cut it; the SVG files keep square
-corners for Carbide Create, except at the finger joints of the four rails (see
+corners for the CAM program, except at the finger joints of the four rails (see
 "Joint roundover on the machine" below) and on the access panels' lids, whose corners are round so that
 they drop into their recesses. A socket's corners are drawn at 1/8 in, the radius of the
 hand roundover, or at the bit's radius where that is larger, so each rounded finger fills its socket. It also shows the joints as they are after the hand
@@ -90,10 +91,9 @@ reach from above. Each rail's outline is drawn with its joint corners rounded to
 the foot corners of every socket and the two corners of every finger's end. Corners on a
 rail's two long edges stay square. Each rail also has a `ROUNDOVER` file, and the master
 layout a `ROUNDOVER` path for each rail, in bright blue: one closed loop around each
-socket. In Carbide Create give it a Contour toolpath with No Offset, 0.125 in deep, and
+socket. In the CAM program give it a toolpath that runs on the line, with no offset, 0.125 in deep, and
 a point-cutting roundover bit of 1/8 in radius with no pilot (Whiteside 1568 and Amana
-56125 are two; Carbide Create has no roundover tool shape, so its preview will not show
-the rounded edge). The bit's point follows the loop and rounds the outside face along
+56125 are two). The bit's point follows the loop and rounds the outside face along
 both sides and the foot of the socket. Each side of a loop runs straight to the
 finger's end and the loop closes across the socket's mouth, which is waste, so the bit
 never turns along a finger's end: that edge is the box's corner edge and stays square.
@@ -128,7 +128,7 @@ a number) stops the run with one sentence naming the field, and nothing is
 written. A feature that does not fit the box, such as a hanging cleat on a box
 under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
-A part longer than the 48.7 inches a Shapeoko 5 Pro 4 x 4 can reach is named in a
+A part longer than the 49 inches a Onefinity Gen 2 Elite Foreman can reach is named in a
 warning: move the sheet partway through its cut, or enter a smaller size.
 
 **Rear access panel.** The back panel is cut from both faces. Cut its edge step,

@@ -26,7 +26,7 @@ Lengths are inches. The box is centered on the origin: X across the width, Y fro
 front (-) to the back (+), Z up.
 
 Three things the cut files do not say are assumed here, for the picture only:
-  - a pocket is half the stock deep, a countersink a quarter (Carbide Create sets these);
+  - a pocket is half the stock deep, a countersink a quarter (the CAM program sets these);
   - the bottom rail's motor pocket is on its outer face, the face its access panel's
     shelf is cut from;
   - the bottom lid's wiring channel points to the back of the box.
