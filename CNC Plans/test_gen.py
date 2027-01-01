@@ -706,6 +706,29 @@ def test_cnc210_parts_keep_to_one_half_of_a_sheet():
     assert box.passed and "Slide sheet 1 at 48 in, measured" in box.report and "sheet 2" not in box.report
     # The A-frame's five big parts do not go one to a half in two sheets: the second sheet does.
     assert len(a_frame.sheets) == 2 and len(across(a_frame)) == 1, across(a_frame)
+    # Where rows cannot keep every part to one side, other places for them are tried. In the last
+    # box seven parts do not go beside the two big ones in three halves, so one lies between those.
+    for left, sizes in ((0, dict(width="20", height="41", depth="12")),
+                        (0, dict(width="46", height="41", depth="12", tilt_bins_enabled=True)),
+                        (1, dict(width="40", height="40", depth="10"))):
+        sheet_layout.nest = watched
+        try:
+            cfg, warnings = C.config_from_form(form(**sizes))
+            assert C.build_all(cfg, "S", warnings).passed
+        finally:
+            sheet_layout.nest = nest
+        parts, packer = nested[-1]
+        plain = C.BinPacker()
+        plain.pack_items(parts)
+        assert len(across(plain)) > left == len(across(packer)), (sizes, across(packer))
+        assert packer.plywood() == plain.plywood()
+        assert sorted(p["item"]["id"] for s in packer.sheets for p in s["items"]) == sorted(p["id"] for p in parts)
+        for s in packer.sheets:
+            for i, a in enumerate(s["items"]):
+                assert min(a["x"], a["y"], 48 - a["x"] - a["w"], s["h"] - a["y"] - a["h"]) >= 0.5 - 1e-6
+                assert all(max(b["x"] - a["x"] - a["w"], a["x"] - b["x"] - b["w"],
+                               b["y"] - a["y"] - a["h"], a["y"] - b["y"] - b["h"]) >= 0.5 - 1e-6
+                           for b in s["items"][i + 1:])
     for n in (1, 2):
         assert f"Slide sheet {n} at " in table.report
         assert f"Slide sheet {n} at " in table.files["TABLE_ASSEMBLY_NOTES.vS.txt"]

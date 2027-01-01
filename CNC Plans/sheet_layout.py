@@ -1,6 +1,7 @@
 """Sheet layout: nests the parts on 48 in wide sheets, writes the master layout that
 Carbide Create mills from, and checks that layout for parts off a sheet or overlapping."""
 
+import random
 import re
 from utils import convert_to_inches, POCKET_OVERRUN_IN
 from box_parts import (CONFIG, f, STROKE_WIDTH, COLOR_HOLES, COLOR_RABBETS, COLOR_POCKETS,
@@ -11,6 +12,7 @@ SHEET_H = 48.0        # and starts 48 in long ...
 SHEET_H_LONG = 96.0   # ... growing to a full 48 x 96 in sheet when a part needs it
 PART_GAP = 0.5        # between parts, and from every edge of a sheet; a pocket may run POCKET_OVERRUN_IN into it
 SHEET_GAP = 4.0       # between sheets on the master layout's page
+HALVES_TRIES = 1500   # nestings tried to keep every part on one side of a sheet's middle; under half a second
 MACHINE_REACH_IN = 48.7     # how far the bit travels each way on Joel's Shapeoko 5 Pro 4 x 4
 
 
@@ -120,7 +122,8 @@ class BinPacker:
 def nest(parts):
     """The parts nested: a BinPacker. Joel's rule (CNC-210): a piece stays on one side of the
     sheet's middle whenever that takes no more plywood, so that he cuts one half, slides the
-    sheet 48 in and cuts the other. The plain nesting stays where no part crosses the middle."""
+    sheet 48 in and cuts the other. The plain nesting stays where no part crosses the middle.
+    Rows by halves are tried first, then nest_in_halves, which finds what rows cannot."""
     plain = BinPacker()
     plain.pack_items(parts)
     if not plain.across_the_middle():
@@ -142,7 +145,108 @@ def nest(parts):
                 if (not alone.unplaced and len(alone.sheets) == 1
                         and alone.across_the_middle() < t.across_the_middle([t.sheets[i]])):
                     t.sheets[i] = alone.sheets[0]
-    return min(tries, key=lambda t: t.across_the_middle())
+    best = min(tries, key=lambda t: t.across_the_middle())
+    return nest_in_halves(parts, best) or best
+
+
+def nest_in_halves(parts, best, tries=HALVES_TRIES):
+    """The parts nested in no more plywood than `best` with fewer of them across a sheet's
+    middle, or None where no try does that. Here a part goes into any free rectangle of a half
+    sheet, not only into a row; many orders of the parts are tried, the same ones every time.
+    Parts longer than half a sheet have to cross and go first."""
+    gap = best.gap
+    parts = [p for p in parts if not any(p is u for u in best.unplaced)]
+    halves = round(sum(s['h'] for s in best.sheets) / SHEET_H)
+    lengths = [SHEET_H_LONG] * (halves // 2) + [SHEET_H] * (halves % 2)
+    half_space = SHEET_H - 2 * gap + 1e-9
+    long_parts = [p for p in parts if max(p['w'], p['h']) > half_space]
+    short = [p for p in parts if max(p['w'], p['h']) <= half_space]
+    # Two parts over half as wide as a half sheet, both ways, never share one.
+    big = sum(1 for p in short if 2 * min(p['w'], p['h']) + gap > half_space)
+    fewest_possible = max(0, big - halves)
+    fewest, sheets = best.across_the_middle(), None
+
+    def one_try(order, rank, outward):
+        """Every part placed in turn: (sheets, parts that had to cross), or (None, the part that
+        found no room). A free rectangle is (left, top, right, bottom) and holds a part and the
+        gap to its right and below it. With `outward`, parts in a second half go to its far end,
+        so that a part which has to cross finds the room left about the middle."""
+        laid = [{'w': SHEET_W, 'h': h, 'items': [], 'shelves': []} for h in lengths]
+        whole = [[(gap, gap, SHEET_W, h)] for h in lengths]
+        half = [[(gap, top + gap, SHEET_W, top + SHEET_H) for top in (0.0, SHEET_H) if top < h] for h in lengths]
+        crossed = []
+        for part in order:
+            is_long = max(part['w'], part['h']) > half_space
+            for free in ((whole,) if is_long else (half, whole)):
+                spot = None
+                for n, rects in enumerate(free):
+                    for left, top, right, bottom in rects:
+                        for w, h, rotated in ((part['w'], part['h'], False), (part['h'], part['w'], True)):
+                            spare_w, spare_h = right - left - w - gap, bottom - top - h - gap
+                            if spare_w >= -1e-9 and spare_h >= -1e-9:
+                                score = rank(n, left, top, w, h, spare_w, spare_h)
+                                if spot is None or score < spot[0]:
+                                    y = bottom - h - gap if outward and top >= SHEET_H else top
+                                    spot = (score, n, left, y, w, h, rotated)
+                if spot:
+                    break
+            if not spot:
+                return None, [part]
+            _, n, x, y, w, h, rotated = spot
+            laid[n]['items'].append({'item': part, 'x': x, 'y': y, 'w': w, 'h': h, 'rotated': rotated})
+            if not is_long and y < SHEET_H < y + h:
+                crossed.append(part)
+                if len(crossed) >= fewest:
+                    return None, crossed
+            for free in (whole, half):
+                free[n] = _free_after(free[n], x, y, x + w + gap, y + h + gap)
+        return laid, crossed
+
+    ranks = (lambda n, x, y, w, h, sw, sh: (min(sw, sh), max(sw, sh)),        # the closest fit
+             lambda n, x, y, w, h, sw, sh: (n, y >= SHEET_H, y + h, x),       # the nearest the top
+             lambda n, x, y, w, h, sw, sh: (n, y >= SHEET_H, min(sw, sh)))    # the closest fit in the first half with room
+    sizes = (lambda p: max(p['w'], p['h']), lambda p: min(p['w'], p['h']), lambda p: p['w'] * p['h'])
+    orders = [sorted(short, key=size, reverse=True) for size in sizes]
+    long_parts.sort(key=sizes[0], reverse=True)
+    shuffler = random.Random(210)
+    for n in range(tries):
+        if fewest <= fewest_possible:
+            break
+        order = orders[n // len(ranks) % len(orders)]
+        laid, trouble = one_try(long_parts + order, ranks[n % len(ranks)],
+                                outward=n // len(ranks) % 2 == 1)
+        if laid:
+            fewest, sheets = len(trouble), laid
+        # Next time round this order, the part that found no room goes earlier, and two others trade places.
+        if n % len(ranks) == len(ranks) - 1 and len(order) > 1:
+            for part in trouble:
+                at = next((i for i, p in enumerate(order) if p is part), 0)
+                order.insert(shuffler.randint(0, at), order.pop(at))
+            i, j = shuffler.sample(range(len(order)), 2)
+            order[i], order[j] = order[j], order[i]
+    if sheets is None:
+        return None
+    packer = BinPacker(gap)
+    packer.sheets = [s for s in sheets if s['items']]
+    for s in packer.sheets:
+        if all(p['y'] + p['h'] < SHEET_H for p in s['items']):
+            s['h'] = SHEET_H
+    packer.unplaced = best.unplaced
+    return packer
+
+
+def _free_after(rects, left, top, right, bottom):
+    """The free rectangles once the one given is taken: each as large as it can be."""
+    pieces = []
+    for x0, y0, x1, y1 in rects:
+        if left >= x1 or right <= x0 or top >= y1 or bottom <= y0:
+            pieces.append((x0, y0, x1, y1))
+            continue
+        pieces += [r for r in ((x0, y0, left, y1), (right, y0, x1, y1), (x0, y0, x1, top), (x0, bottom, x1, y1))
+                   if r[2] - r[0] > 1e-9 and r[3] - r[1] > 1e-9]
+    pieces = list(dict.fromkeys(pieces))
+    return [a for a in pieces if not any(b is not a and b[0] <= a[0] and b[1] <= a[1] and b[2] >= a[2] and b[3] >= a[3]
+                                         for b in pieces)]
 
 
 def slide_lines(sheet, bit_in):
