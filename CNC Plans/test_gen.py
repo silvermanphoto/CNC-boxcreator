@@ -127,6 +127,7 @@ def run_test():
     test_cnc41_short_box_leaves_cleats_out()
     test_cnc32_bottom_panel_errors_surface()
     test_cnc35_failed_run_leaves_no_folder()
+    test_cnc107_a_failed_layout_check_marks_the_folder()
     test_cnc101_motor_x_stays_on_the_rail()
     test_cnc102_glue_gap_is_kept_under_half_a_finger()
     test_cnc103_rear_panel_clears_the_cleat_body()
@@ -1168,6 +1169,25 @@ def test_cnc35_failed_run_leaves_no_folder():
         assert os.listdir(tmp) == [], os.listdir(tmp)
         assert C.next_version(out) == 1
     print("  PASS [CNC-35] a run that fails leaves no folder and does not use up the number")
+
+
+def test_cnc107_a_failed_layout_check_marks_the_folder():
+    # CNC-107: a set that failed the layout check says so on disk, in the folder's name and in
+    # a text file, and still uses up its number; a set that passed is named as before.
+    sign = "0 DO NOT CUT - layout check failed.txt"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = C.require_output_folder(tmp)
+        for module, make, bad, good, name in (
+                (C, C.generate, form(width="100"), form(), "Box SVGs"),
+                (TB, TB.generate_table, table_form(table_length="100"), table_form(), "Table SVGs")):
+            read = module.config_from_form if module is C else module.table_config_from_form
+            _, d1, b1 = make(*read(bad), out)
+            _, d2, b2 = make(*read(good), out)
+            assert not b1.passed and b2.passed, (b1.report, b2.report)
+            assert (d1.name, d2.name) == (f"{name} v1 DO NOT CUT", f"{name} v2"), (d1, d2)
+            assert "LAYOUT CHECK FAILED" in (d1 / sign).read_text(encoding="utf-8")
+            assert sorted(os.listdir(d1))[0] == sign and not (d2 / sign).exists()
+    print("  PASS [CNC-107] a set that fails the layout check says DO NOT CUT in its folder's name and in a file")
 
 
 def test_cnc101_motor_x_stays_on_the_rail():

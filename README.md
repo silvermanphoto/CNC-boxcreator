@@ -130,6 +130,8 @@ under 6 inches high, is left out and listed under WARNINGS in the result dialog.
 On the master layout every part keeps half an inch from each edge of its sheet.
 A part longer than the 49 inches a Onefinity Gen 2 Elite Foreman can reach is named in a
 warning: move the sheet partway through its cut, or enter a smaller size.
+If the layout check fails, the set is still written, but its folder's name ends in
+`DO NOT CUT` and a text file at its top says what is wrong.
 
 **Rear access panel.** The back panel is cut from both faces. Cut its edge step,
 opening, holes and outline with the inside face up. Then turn the panel about its own
