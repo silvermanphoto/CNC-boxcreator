@@ -160,6 +160,7 @@ def run_test():
     test_table_generate_writes_a_table_folder()
     test_table_draws_off_screen()
     test_table_styles_build_and_pass_the_layout_check()
+    test_cnc204_a_frame_top_is_screwed_to_both_trestles()
     test_table_styles_parts_meet_without_overlap()
     test_table_styles_joints_are_filled()
     test_bench_joints_are_rounded_with_no_dogbones()
@@ -2669,6 +2670,24 @@ def test_table_styles_build_and_pass_the_layout_check():
     svg = TB.build_table(TB.table_config_from_form(style_form("pedestal"))[0], "S").files["TABLE_MASTER_LAYOUT_vS.svg"]
     assert list(part_boxes(svg, "_RABBET")) == ["TABLE_TOP_RABBET"]
     print(f"  PASS [Table] every style builds and passes the layout check: {', '.join(seen)} parts")
+
+
+def test_cnc204_a_frame_top_is_screwed_to_both_trestles():
+    """The A-frame's top is held down: each cleat touches its trestle (glued there), its
+    screws are clear of the stretcher under its middle, and the notes say to drive them."""
+    for changes in ({}, {'table_width': "18", 'table_stock': "12"}, {'table_length': "70", 'table_width': "40"}):
+        cfg, model = _style_model("a_frame", **changes)
+        d = TP.a_frame_dims(cfg)
+        for side, xs in (("LEFT", -1), ("RIGHT", 1)):
+            (x0, y0, _), (x1, _, top) = model.part(f"TOP_CLEAT_{side}").bounds()
+            inner = model.part(f"TRESTLE_{side}_2").bounds()[0 if xs > 0 else 1][0]      # the trestle's inner face
+            assert abs((x1 if xs > 0 else x0) - inner) < 1e-6 and abs(top - d['Hp']) < 1e-6, (changes, side)
+            # Room for a screwdriver's handle, 1.2 in across, beside the stretcher.
+            at = [y0 + w for _, w in TP.cleat_holes(d)]
+            assert len(at) == 4 and min(abs(y) for y in at) > d['T'] / 2 + 0.6, (changes, at)
+        notes = TB.build_table(cfg, "S").files["TABLE_ASSEMBLY_NOTES.vS.txt"]
+        assert "Fasten it to both trestles with #8 pan head screws" in notes and "loose" not in notes
+    print("  PASS [CNC-204] the A-frame's top is screwed to cleats glued to both trestles")
 
 
 def _style_model(style, **changes):

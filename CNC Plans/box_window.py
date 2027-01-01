@@ -375,7 +375,7 @@ class BoxCreatorApp(tk.Tk):
     # What each table style is, behind its info dot.
     TABLE_STYLE_NOTES = {
         "four_leg": "Legs are three layers, glued. Aprons are tenoned into them.",
-        "a_frame": "Each trestle is two layers, glued. The top lifts off. Apron Height is the stretchers'.",
+        "a_frame": "Each trestle is two layers, glued. The top screws on from below. Apron Height is the stretchers'.",
         "waterfall": "Finger jointed at both corners. Apron Height is the back rail's.",
         "pedestal": "For a 6 to 12 in top. A Corner Radius of half the top makes it round.",
     }

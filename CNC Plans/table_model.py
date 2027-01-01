@@ -127,7 +127,7 @@ def _a_frame_model(cfg):
         parts.append(st)
     holes = cleat_holes(d)
     for xs, side in ((-1, "LEFT"), (1, "RIGHT")):
-        inner = xs * (Lf / 2 - TRESTLE_LAYERS * T - 1 / 32)
+        inner = xs * (Lf / 2 - TRESTLE_LAYERS * T)         # glued to the trestle
         x0 = inner if xs < 0 else inner - CLEAT_W_IN
         cleat = _place(f"TOP_CLEAT_{side}", T, 1, (x0, -d['cleat_len'] / 2, Hp - T), X, Y, Z)
         ring, _ = _flat(cleat, rect_outline(CLEAT_W_IN, d['cleat_len']))

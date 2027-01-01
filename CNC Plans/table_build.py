@@ -282,10 +282,10 @@ def _a_frame_notes(cfg, d, version, sheets_report):
     T = d['T']
     lines = _head(cfg, d, version, "A-FRAME TRESTLE TABLE") + [
         "CUT LIST",
-        f"  1  TABLE_TOP          {d['L']:.3f} x {d['W']:.3f} in, corners rounded {d['R']:.3f} in; loose, lifts off",
+        f"  1  TABLE_TOP          {d['L']:.3f} x {d['W']:.3f} in, corners rounded {d['R']:.3f} in; screwed on, comes off",
         f"  4  TRESTLE_PANEL      {d['F']:.3f} x {d['Hp']:.3f} in; two glued face to face make each trestle",
         f"  2  STRETCHER          {d['stretcher_len']:.3f} x {d['A']:.3f} in, through tenons {TRESTLE_TENON_PROUD_IN} in proud",
-        f"  2  TOP_CLEAT          {1.5:.3f} x {d['cleat_len']:.3f} in, three counterbored screw holes each",
+        f"  2  TOP_CLEAT          {1.5:.3f} x {d['cleat_len']:.3f} in, four counterbored screw holes each",
         "",
         "TOOLPATHS (the master layout's data-names; each is also a file of its own, TOOLPATH_...)",
         "  OUTSIDE CUTS   every outline, through the stock, with tabs",
@@ -307,9 +307,13 @@ def _a_frame_notes(cfg, d, version, sheets_report):
         "     offcut through both mortises keeps them true while the glue sets).",
         "  2. The stretchers through both trestles, tenons standing out evenly; glue in the mortises.",
         "     Ease the tenons' proud ends with a block plane or sandpaper.",
-        "  3. Top face down, the base upside down on it with the overhang even. Set each cleat just",
-        f"     inside a trestle's top (1/32 in clear) and screw it up into the top with #8 pan heads no",
-        f"     longer than {T / 2 + 0.6 * T:.2f} in. The top now lifts off and drops back in place.",
+        "  3. A cleat on each trestle's inner face, between the trestle's sloping edges: counterbores",
+        "     facing the floor, its upper face level with the trestle's top. Glue its long edge to the",
+        "     trestle, clamp it, and let it dry before the top goes on.",
+        "  4. Top face down on a blanket, the base upside down on it with the overhang even. Do not glue",
+        f"     the top. Fasten it to both trestles with #8 pan head screws through the cleats, all eight,",
+        f"     {T / 2 + 0.6 * T:.2f} in long at most; 3/4 in screws suit 18 mm stock. Without them the top tips when",
+        "     someone leans on its edge. To take the top off, undo the eight screws.",
         "", sheets_report]
     return "\n".join(lines) + "\n"
 

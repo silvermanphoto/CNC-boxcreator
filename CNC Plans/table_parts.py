@@ -362,14 +362,16 @@ def _four_leg_parts(cfg, version):
 # ==============================================================================
 # A-FRAME TRESTLES
 # ==============================================================================
-# Two trestles under a loose top. Each trestle is two A-shaped panels glued face to
+# Two trestles under a top that screws to them. Each trestle is two A-shaped panels glued face to
 # face: splayed legs, a cap band under the top, a spreader band lower down, an arched
 # opening between the legs and a window between the bands. Two stretchers join the
 # trestles, each with a through tenon at both ends that passes through a mortise in the
 # cap or spreader band and stands TRESTLE_TENON_PROUD_IN proud of the trestle's outer
-# face. Two cleats screwed under the top sit just inside the trestles, so the top lifts
-# off but cannot slide. Lengths along the table are x, across it y; a panel is drawn
-# with u across the table and v up from the floor (SVG y = height - v).
+# face. A cleat is glued to each trestle's inner face, level with its top, and screws up
+# through the cleats hold the top, which comes off with a screwdriver. A loose top tipped
+# under 29 lb on its long edge and slid front to back (CNC-204). Lengths along the table
+# are x, across it y; a panel is drawn with u across the table and v up from the floor
+# (SVG y = height - v).
 
 TRESTLE_LAYERS = 2
 TRESTLE_LEG_IN = 3.5            # each leg's width, measured level
@@ -382,7 +384,9 @@ TRESTLE_WINDOW_R_IN = 1.0
 TRESTLE_LEAST_OPENING_IN = 3.0
 STRETCHER_SHOULDER_IN = 0.5     # above and below each through tenon
 CLEAT_W_IN = 1.5
-CLEAT_HOLES = 3
+# The screws, as fractions of the cleat's length: two each side of the upper stretcher, which
+# passes 1/8 in under the cleat's middle and would block a screwdriver there.
+CLEAT_HOLE_FRACTIONS = (1 / 8, 5 / 16, 11 / 16, 7 / 8)
 
 
 def a_frame_dims(cfg):
@@ -467,8 +471,7 @@ def stretcher_outline(d):
 
 
 def cleat_holes(d):
-    n = CLEAT_HOLES
-    return [(CLEAT_W_IN / 2, d['cleat_len'] * (k + 1) / (n + 1)) for k in range(n)]
+    return [(CLEAT_W_IN / 2, d['cleat_len'] * k) for k in CLEAT_HOLE_FRACTIONS]
 
 
 def _a_frame_parts(cfg, version):
