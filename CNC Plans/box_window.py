@@ -320,7 +320,7 @@ class BoxCreatorApp(tk.Tk):
     # --- The box -----------------------------------------------------------------
 
     CALIPERS = "Measure it with calipers. The joints are cut to this number."
-    ROUTER_BIT = "Checked against the narrowest cut. The bit's offset is set in Carbide Create."
+    ROUTER_BIT = "Checked against the narrowest cut. The bit's offset is set in the CAM program."
     GLUE_GAP = "How much wider a socket is than its finger."
 
     def _stock_rows(self, parent, stock, bit, gap):

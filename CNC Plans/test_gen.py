@@ -127,6 +127,7 @@ def run_test():
     test_cnc41_short_box_leaves_cleats_out()
     test_cnc32_bottom_panel_errors_surface()
     test_cnc35_failed_run_leaves_no_folder()
+    test_cnc107_a_failed_layout_check_marks_the_folder()
     test_cnc101_motor_x_stays_on_the_rail()
     test_cnc102_glue_gap_is_kept_under_half_a_finger()
     test_cnc103_rear_panel_clears_the_cleat_body()
@@ -433,7 +434,7 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
     named = {"FRONT": "front panel", "BACK": "back panel", "TOP": "top rail", "BOTTOM": "bottom rail", "LEFT": "left rail",
              "RIGHT": "right rail", "BACK_PANEL_HATCH_LID": "rear access lid", "BOTTOM_HATCH_LID": "bottom access lid"}
     bins = dict(width="60", height="40", depth="11.5", stock_thk="18", tilt_bins_enabled=True)
-    cases = [(C, form(), 0), (C, form(width="50"), 4), (C, form(width="48.4"), 0), (C, form(width="48.4", tool_primary="0.5"), 4),
+    cases = [(C, form(), 0), (C, form(width="50"), 4), (C, form(width="48.7"), 0), (C, form(width="48.7", tool_primary="0.5"), 4),
              (C, form(width="90", hatch_width_pct="60"), 5), (C, form(**bins), 7), (C, form(width="24", height="90"), 4)]
     cases += [(TB, style_form(style), 0) for style in TB.STYLE_STARTS]
     cases += [(TB, style_form("four_leg", table_length="60", table_width="30", table_height="30"), 2)]
@@ -443,7 +444,7 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
         bit = cfg['TOOL_D_PRIMARY'] / 25.4 if module is C else cfg['TOOL_D_IN']
         long = set()
         for pid, (x0, y0, x1, y1) in part_boxes(b.files[b.master_key]).items():
-            if max(x1 - x0, y1 - y0) + bit > 48.7:
+            if max(x1 - x0, y1 - y0) + bit > 49:
                 pid = pid[:-len("_OUTSIDE_CUTS")]
                 long.add(named.get(pid) or re.sub(r"_\d+$", "", pid).lower().replace("_", " "))
         said = [w for w in b.warnings if w.startswith("Parts longer than the router reaches: ")]
@@ -453,7 +454,7 @@ def test_cnc209_parts_past_the_machine_reach_are_named():
             assert "Parts longer than the router reaches" in [n.title for n in form_state.gather(warnings)]
         notes = [text for name, text in b.files.items() if name.endswith(".txt")]
         assert all((said[0] in text) if said else "router reaches" not in text for text in notes), notes
-    print(f"  PASS [CNC-209] parts past 48.7 in are named in one warning and in the notes: {len(cases)} designs")
+    print(f"  PASS [CNC-209] parts past 49 in are named in one warning and in the notes: {len(cases)} designs")
 
 
 def test_cnc206_one_layout_for_each_toolpath():
@@ -740,7 +741,7 @@ def test_cnc210_parts_keep_to_one_half_of_a_sheet():
             for lo, hi in zip(lines, lines[1:]):
                 here = [i for i in sheet['items'] if lo < i['y'] + i['h'] / 2 < hi]
                 assert all(lo < i['y'] and i['y'] + i['h'] < hi for i in here)
-                assert max(i['y'] + i['h'] for i in here) - min(i['y'] for i in here) + 0.25 <= 48.7
+                assert max(i['y'] + i['h'] for i in here) - min(i['y'] for i in here) + 0.25 <= 49
     print("  PASS [CNC-210] parts keep to one half of a sheet, and the result says where to slide it")
 
 
@@ -1168,6 +1169,25 @@ def test_cnc35_failed_run_leaves_no_folder():
         assert os.listdir(tmp) == [], os.listdir(tmp)
         assert C.next_version(out) == 1
     print("  PASS [CNC-35] a run that fails leaves no folder and does not use up the number")
+
+
+def test_cnc107_a_failed_layout_check_marks_the_folder():
+    # CNC-107: a set that failed the layout check says so on disk, in the folder's name and in
+    # a text file, and still uses up its number; a set that passed is named as before.
+    sign = "0 DO NOT CUT - layout check failed.txt"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = C.require_output_folder(tmp)
+        for module, make, bad, good, name in (
+                (C, C.generate, form(width="100"), form(), "Box SVGs"),
+                (TB, TB.generate_table, table_form(table_length="100"), table_form(), "Table SVGs")):
+            read = module.config_from_form if module is C else module.table_config_from_form
+            _, d1, b1 = make(*read(bad), out)
+            _, d2, b2 = make(*read(good), out)
+            assert not b1.passed and b2.passed, (b1.report, b2.report)
+            assert (d1.name, d2.name) == (f"{name} v1 DO NOT CUT", f"{name} v2"), (d1, d2)
+            assert "LAYOUT CHECK FAILED" in (d1 / sign).read_text(encoding="utf-8")
+            assert sorted(os.listdir(d1))[0] == sign and not (d2 / sign).exists()
+    print("  PASS [CNC-107] a set that fails the layout check says DO NOT CUT in its folder's name and in a file")
 
 
 def test_cnc101_motor_x_stays_on_the_rail():

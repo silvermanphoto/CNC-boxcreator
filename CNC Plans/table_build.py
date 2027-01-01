@@ -11,7 +11,8 @@ import json
 import math
 import re
 
-from box_build import Build, InputError, require_output_folder, set_mac_label
+from box_build import (Build, InputError, output_folder, require_output_folder, set_mac_label,
+                       write_failed_check)
 from sheet_layout import _part, nest_and_write, reach_notes, reach_warnings, toolpath_files, verify_dimensions
 from table_parts import (ROUNDOVER_RADIUS, generate_table_parts, table_dims, brace_problem, LEG_LAYERS,
                          LEAST_APRON_SPAN_IN, LEAST_TENON_HEIGHT_IN, LEAST_LEG_BELOW_APRON_IN,
@@ -470,7 +471,7 @@ def build_table(cfg, version, warnings=()):
 def next_table_version(out_path):
     """One more than the highest "Table SVGs vN" folder already in the output folder."""
     found = [int(m.group(1)) for child in out_path.iterdir() if child.is_dir()
-             for m in [re.match(r'Table SVGs v(\d+)$', child.name)] if m]
+             for m in [re.match(r'Table SVGs v(\d+)\b', child.name)] if m]
     return max(found) + 1 if found else 1
 
 
@@ -479,12 +480,13 @@ def generate_table(cfg, warnings, out_path):
     The folder is made only once everything is built. Returns (version, folder, Build)."""
     version = next_table_version(out_path)
     build = build_table(cfg, version, warnings)
-    out_dir = out_path / f"Table SVGs v{version}"
+    out_dir = output_folder(out_path, f"Table SVGs v{version}", build.passed)
     out_dir.mkdir(parents=True, exist_ok=True)
+    write_failed_check(out_dir, build)
     for fname, content in build.files.items():
         with open(out_dir / fname, 'w', encoding='utf-8') as fh:
             fh.write(content)
-        if fname == build.master_key:
+        if fname == build.master_key and build.passed:
             set_mac_label(str((out_dir / fname).absolute()), 6)
     with open(out_dir / "config.json", "w", encoding='utf-8') as fh:
         json.dump(cfg, fh, indent=4)

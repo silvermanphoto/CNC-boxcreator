@@ -22,7 +22,7 @@ from box_parts import (CONFIG, BOTTOM_HATCH_HEIGHT_IN, CLEAT_HEIGHT_IN, joint_ro
                        generate_combined_visualization, hatch_lid_nests, rear_hatch_lid_in,
                        bottom_hatch_lid_size_in,
                        validate_motor_pocket, validate_bottom_hatch, validate_rear_hatch)
-from sheet_layout import _part, generate_master_carbide_layout, reach_notes, reach_warnings, verify_dimensions
+from sheet_layout import _part, generate_master_layout, reach_notes, reach_warnings, verify_dimensions
 import tilt_parts
 
 # The app's name, shown in the window's title and heading and written into the generated
@@ -31,7 +31,7 @@ APP_NAME = "JLS CNC Box Creator"
 
 # Shown in the window's title and corner badge. One step per commit that changes the
 # output or the window.
-APP_VERSION = "1.103"
+APP_VERSION = "1.105"
 
 # The form's fields: name -> starting value. Values are text exactly as typed; switches
 # are True/False. A *_unit field holds "in" or "mm" for the field it follows.
@@ -535,7 +535,7 @@ def build_all(config, version, warnings=()):
 
     layout_problems = []   # parts placed past a sheet edge or too big for any sheet
     slides = []            # where to slide each sheet the router does not reach the end of
-    master = generate_master_carbide_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
+    master = generate_master_layout(version, f_front, f_back, f_top, f_bot, f_left, f_right,
                                             geom_back, cleat_data, problems=layout_problems,
                                             extra_parts=extra_parts, slides=slides)
     files.update(master)
@@ -600,14 +600,32 @@ def set_mac_label(filepath, color_idx):
         pass
 
 
+FAILED_MARK = " DO NOT CUT"        # ends the name of a folder whose layout check failed
+
+
+def output_folder(out_path, name, passed):
+    """The new folder for one output set. A set whose layout check failed says so in the
+    folder's own name, where the files are picked up days later (CNC-107)."""
+    return out_path / (name if passed else name + FAILED_MARK)
+
+
+def write_failed_check(out_dir, build):
+    """In a set whose layout check failed, a text file at the top of the folder with what
+    the check found (CNC-107)."""
+    if not build.passed:
+        with open(out_dir / "0 DO NOT CUT - layout check failed.txt", 'w', encoding='utf-8') as fh:
+            fh.write(build.report + "\n")
+
+
 def write_output(out_dir, build, config):
     """Write every built file, plus config.json, into out_dir."""
+    write_failed_check(out_dir, build)
     for fname, content in build.files.items():
         full_path = out_dir / fname
         with open(full_path, 'w', encoding='utf-8') as fh:
             fh.write(content)
-        # A green Finder label on the two files to open first.
-        if "OPEN_ME_IN_TRIVISION" in fname or "MASTER_LAYOUT_COMBINED" in fname or "TILT_BINS_ASSEMBLY_NOTES" in fname:
+        # A green Finder label on the files to open first; none on a layout not to be cut.
+        if build.passed and ("OPEN_ME_IN_TRIVISION" in fname or "MASTER_LAYOUT_COMBINED" in fname or "TILT_BINS_ASSEMBLY_NOTES" in fname):
             set_mac_label(str(full_path.absolute()), 6)
     with open(out_dir / "config.json", "w", encoding='utf-8') as fh:
         json.dump(config, fh, indent=4)
@@ -617,8 +635,8 @@ def generate(config, warnings, out_path):
     """Build one output set from settings and write it to a new "Box SVGs vN" folder
     inside out_path. Returns (version, folder, Build)."""
     version = next_version(out_path)
-    out_dir = out_path / f"Box SVGs v{version}"
     build = build_all(config, version, warnings)
+    out_dir = output_folder(out_path, f"Box SVGs v{version}", build.passed)
     # The folder is made only once everything is built, so a run that fails leaves no
     # empty folder behind and does not use up the number (CNC-35).
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -3,7 +3,7 @@ both access panels and the hanging cleats, plus the checks that say whether a fe
 
 Every generate_* function reads the shared CONFIG dictionary (millimeters, except keys
 ending _IN, which are inches) and returns {file name: SVG text} for one part. Geometry is
-nominal: Carbide Create applies the bit offsets. The one exception is the finger joints
+nominal: the CAM program applies the bit offsets. The one exception is the finger joints
 of a rail's cut file, which carry Joel's 1/8 in roundover (ROUNDOVER_RADIUS): the outline's
 joint corners are rounded and a ROUNDOVER file holds the line a roundover bit follows.
 Nothing here imports the window."""
@@ -13,7 +13,7 @@ from utils import (convert_to_inches, MARGIN_INCHES, CLEAT_MAX_LEN_IN, CLEAT_HOL
                    REAR_HATCH_FLANGE_IN, BOTTOM_HATCH_FLANGE_IN, POCKET_OVERRUN_IN)
 
 # ==============================================================================
-# CONSTANTS - Carbide Create Color Coding
+# CONSTANTS - Color Coding
 # ==============================================================================
 COLOR_PERIMETER = "#ff0000"  # Red - outer cuts and finger joints
 COLOR_HOLES = "#0000ff"      # Blue - circular holes
@@ -81,7 +81,7 @@ def f(val):
 # ==============================================================================
 
 def create_svg_header(width_in, height_in, title):
-    """Create SVG header with inches units for Carbide Create compatibility."""
+    """Create SVG header with its size in inches, which the CAM program reads."""
     # The group's id and data-name become the layer name when Illustrator imports the file.
     layer_name = title
 
@@ -109,7 +109,7 @@ def create_rect(x, y, w, h, color):
     return f'  <rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" fill="none" stroke="{color}" stroke-width="{STROKE_WIDTH}"/>'
 
 # ==============================================================================
-# GEOMETRY GENERATION - Carbide Optimized
+# GEOMETRY GENERATION
 # ==============================================================================
 
 def compute_finger_layout(edge_len_mm, target_width_mm):
@@ -1079,7 +1079,7 @@ def generate_rail_parts(rail_name, is_horizontal, has_motor_pocket, version):
         lid_elements.append(create_svg_footer())
 
         # We add this to `files` but we want to pack it separately.
-        # We'll detect it in `generate_master_carbide_layout` by name "BOTTOM_RAIL_HATCH_LID".
+        # We'll detect it in `generate_master_layout` by name "BOTTOM_RAIL_HATCH_LID".
         files[f"{rail_name}_HATCH_LID.v{version}.svg"] = "\n".join(lid_elements)
 
     return files, path_d
